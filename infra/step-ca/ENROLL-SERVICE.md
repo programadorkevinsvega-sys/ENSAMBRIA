@@ -226,6 +226,15 @@ chmod +x /usr/local/bin/aws_signing_helper
 aws_signing_helper version
 ```
 
+Para instalar AWS CLI v2 si no está en la VM:
+
+```bash
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+cd /tmp && unzip awscliv2.zip
+sudo /tmp/aws/install
+aws --version  # debe responder aws-cli/2.x.x
+```
+
 ---
 
 ### Paso 3 — En la VM del servicio: configurar el perfil AWS
@@ -318,6 +327,7 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 - [ ] Certificado firmado por `ENSAMBRIA Staging Intermediate CA` con CN correcto
 - [ ] `notAfter` es 30 días desde la emisión
 - [ ] `openssl verify -CAfile ca-bundle.crt service.crt` responde `OK`
+- [ ] AWS CLI v2 instalado (`aws --version` responde `aws-cli/2.x.x`)
 - [ ] `aws_signing_helper` instalado en la VM
 - [ ] Rol IAM y profile de Roles Anywhere verificados o creados en `aws-stack-2`
 - [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `965010002417`

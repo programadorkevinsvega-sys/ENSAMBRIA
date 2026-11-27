@@ -194,6 +194,40 @@ por el intermediate. Siempre usar el bundle root + intermediate para verificar.
 
 ---
 
+### Paso 2b — Orden obligatorio después de tener los certificados verificados
+
+Una vez que `openssl verify` dice `OK` para todos los certificados, el orden es
+**estricto** — no instalar el servicio antes de tener las credenciales AWS funcionando:
+
+1. Crear rol IAM y profile de Roles Anywhere si no existen para este servicio
+2. Instalar `aws_signing_helper` en la VM
+3. Configurar el perfil AWS con `aws_signing_helper`
+4. Verificar credenciales — **ambas** pruebas (acceso correcto + acceso denegado)
+5. Instalar y arrancar el servicio (Redis, NATS, etc.)
+6. Instalar el timer de renovación del certificado
+
+**No instalar el servicio antes del paso 4.** Un servicio sin identidad AWS verificada
+queda incompleto y tendrás que volver a tocar la configuración.
+
+Para verificar si ya existe un rol y profile para el servicio antes de crear nada:
+
+```bash
+aws --profile aws-stack-2 rolesanywhere list-profiles --output table
+aws --profile aws-stack-2 iam list-roles \
+  --query "Roles[?contains(RoleName,'ensambria')].RoleName" --output table
+```
+
+Para instalar `aws_signing_helper` si no está en la VM:
+
+```bash
+curl -sL https://rolesanywhere.amazonaws.com/releases/1.2.1/X86_64/Linux/aws_signing_helper \
+  -o /usr/local/bin/aws_signing_helper
+chmod +x /usr/local/bin/aws_signing_helper
+aws_signing_helper version
+```
+
+---
+
 ### Paso 3 — En la VM del servicio: configurar el perfil AWS
 
 Consultar `.github/skills/mtls-aws-workload-identity/SKILL.md` para:
@@ -283,9 +317,12 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 - [ ] Clave privada generada en la VM del servicio y nunca copiada fuera
 - [ ] Certificado firmado por `ENSAMBRIA Staging Intermediate CA` con CN correcto
 - [ ] `notAfter` es 30 días desde la emisión
+- [ ] `openssl verify -CAfile ca-bundle.crt service.crt` responde `OK`
 - [ ] `aws_signing_helper` instalado en la VM
+- [ ] Rol IAM y profile de Roles Anywhere verificados o creados en `aws-stack-2`
 - [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `965010002417`
 - [ ] Prueba de acceso denegado fuera del scope falla con `AccessDeniedException`
+- [ ] Servicio instalado y arrancado **después** de verificar credenciales AWS
 - [ ] Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
 - [ ] Ejecución manual del service reporta días restantes sin errores
 - [ ] Archivos temporales eliminados de `/run/step-ca/requests/` en `secretos`

@@ -34,7 +34,33 @@ en `secretos` y nunca debe copiarse a otra VM. El flujo correcto es:
 Correcto — `step` no se instala en el host de `secretos`. Siempre usar el contenedor
 `step-ca-cli` a través de Docker Compose. Ver comandos exactos más abajo.
 
-### Error 4 — "Voy a crear el Trust Anchor / Profile / Rol en AWS"
+### Error 4 — "openssl verify falla con el root CA"
+
+Los certificados de servicio los firma el **intermediate CA**, no el root directamente.
+`openssl verify -CAfile root_ca.crt service.crt` siempre falla. Siempre verificar
+con un bundle que contenga root + intermediate:
+
+```bash
+cat root_ca.crt intermediate_ca.crt > ca-bundle.crt
+openssl verify -CAfile ca-bundle.crt service.crt
+```
+
+### Error 5 — "sudo echo '...' > /archivo no funciona"
+
+La redirección `>` la ejecuta el shell sin privilegios, no sudo. Usar siempre `tee`:
+
+```bash
+# MAL — la redirección no eleva privilegios
+sudo echo "contenido" > /etc/archivo
+
+# BIEN
+echo "contenido" | sudo tee /etc/archivo > /dev/null
+
+# BIEN — para comandos complejos
+sudo bash -c 'comando > /etc/archivo'
+```
+
+### Error 6 — "Voy a crear el Trust Anchor / Profile / Rol en AWS"
 
 Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `965010002417`).
 Leer `.github/skills/mtls-aws-workload-identity/SKILL.md` antes de tocar AWS.
@@ -124,14 +150,47 @@ Repetir para cada CSR adicional (p.ej. `server.csr` → `server.crt`).
 
 **Verificar el certificado desde la VM del servicio:**
 
+Primero obtener los certificados públicos de la CA desde Parameter Store e instalarlos.
+El intermediate es necesario porque todos los certificados de servicio los firma el
+intermediate, no el root directamente:
+
 ```bash
+# Obtener root CA
+aws --profile aws-stack-2 ssm get-parameter \
+  --name /ensambria/staging/pki/step-ca/root-ca-pem \
+  --query "Parameter.Value" --output text \
+  | tee ${CERT_DIR}/root_ca.crt > /dev/null
+
+# Obtener intermediate CA
+# IMPORTANTE: usar tee, nunca "sudo echo > archivo" — la redirección > no eleva privilegios
+aws --profile aws-stack-2 ssm get-parameter \
+  --name /ensambria/staging/pki/step-ca/intermediate-ca-pem \
+  --query "Parameter.Value" --output text \
+  | tee ${CERT_DIR}/intermediate_ca.crt > /dev/null
+
+# Crear bundle para verificación — root + intermediate en un solo archivo
+cat ${CERT_DIR}/root_ca.crt ${CERT_DIR}/intermediate_ca.crt \
+  > ${CERT_DIR}/ca-bundle.crt
+```
+
+Verificar la cadena completa con el bundle (no solo con el root):
+
+```bash
+# Verificar cadena — debe decir "OK"
+openssl verify -CAfile ${CERT_DIR}/ca-bundle.crt ${CERT_DIR}/service.crt
+
+# Verificar subject, issuer y fechas
 openssl x509 -in ${CERT_DIR}/service.crt -noout -subject -issuer -dates
 ```
 
 Debe mostrar:
+- `${CERT_DIR}/service.crt: OK` — cadena válida
 - `subject=CN=<servicio>.<fqdn>` — identidad correcta
 - `issuer=ENSAMBRIA Staging Intermediate CA` — firmado por el intermediate
 - `notAfter` — 30 días desde ahora
+
+**Error común:** usar solo el root en `-CAfile` falla porque el certificado fue emitido
+por el intermediate. Siempre usar el bundle root + intermediate para verificar.
 
 ---
 

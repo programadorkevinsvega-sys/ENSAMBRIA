@@ -1,0 +1,247 @@
+# Enrolamiento de un servicio en mTLS e IAM Roles Anywhere
+
+Usa este documento cada vez que un nuevo servicio, VM o backend necesite
+identidad mTLS y credenciales AWS temporales en ENSAMBRIA staging.
+Aplica a Redis, NATS, backend-core, backend-business, workers, BFFs — cualquier proceso.
+
+---
+
+## Antes de empezar — lee esto o cometerás los mismos errores
+
+### Error 1 — "Necesito SSH a step-ca para emitir certificados"
+
+**Falso.** step-ca expone un endpoint HTTPS en `secretos.tail4eafc5.ts.net:9000`
+precisamente para firmar certificados de forma remota. SSH a esa VM **no es necesario**
+para emitir certificados.
+
+La confusión ocurre porque step-ca-vm y PostgreSQL están en la misma VM (`secretos`),
+así que ese agente nunca cruzó red. Cualquier otro servicio en otra VM debe usar el
+endpoint HTTPS, no SSH.
+
+### Error 2 — "Necesito la contraseña del provisioner en la VM del servicio"
+
+**Falso.** La contraseña del provisioner vive en `/run/step-ca/provisioner-password`
+en `secretos` y nunca debe copiarse a otra VM. El flujo correcto es:
+
+- **Opción A (recomendada):** copiar el CSR a `secretos` y firmarlo con el contenedor
+  `step-ca-cli` que ya tiene acceso a la contraseña. Luego copiar el certificado firmado
+  de vuelta al servicio.
+- **Opción B:** generar un token de un solo uso en `secretos` con `step ca token` y
+  usarlo desde la VM del servicio con `step ca sign --token`.
+
+### Error 3 — "step no está instalado en el host"
+
+Correcto — `step` no se instala en el host de `secretos`. Siempre usar el contenedor
+`step-ca-cli` a través de Docker Compose. Ver comandos exactos más abajo.
+
+### Error 4 — "Voy a crear el Trust Anchor / Profile / Rol en AWS"
+
+Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `965010002417`).
+Leer `.github/skills/mtls-aws-workload-identity/SKILL.md` antes de tocar AWS.
+Nunca trabajar en el perfil `default` (cuenta `939529920494`).
+
+---
+
+## Procedimiento completo
+
+### Variables a definir antes de empezar
+
+```bash
+SERVICE_NAME="redis"                          # nombre corto del servicio
+VM_IP="<ip-tailscale-de-la-vm>"              # IP Tailscale de la VM del servicio
+VM_USER="ubuntu"                              # usuario SSH de la VM del servicio
+VM_FQDN="<host>.tail4eafc5.ts.net"           # FQDN Tailscale de la VM del servicio
+CERT_DIR="/etc/ensambria/credentials/${SERVICE_NAME}"
+```
+
+---
+
+### Paso 1 — En la VM del servicio: generar clave privada y CSR
+
+SSH a la VM del servicio y ejecutar como root:
+
+```bash
+mkdir -p /etc/ensambria/credentials/${SERVICE_NAME}
+chmod 0700 /etc/ensambria/credentials/${SERVICE_NAME}
+
+# Clave privada — nunca sale de esta VM
+openssl ecparam -name prime256v1 -genkey -noout \
+  -out /etc/ensambria/credentials/${SERVICE_NAME}/service.key
+chmod 0600 /etc/ensambria/credentials/${SERVICE_NAME}/service.key
+
+# CSR — el CN debe identificar unívocamente este servicio en esta VM
+openssl req -new \
+  -key /etc/ensambria/credentials/${SERVICE_NAME}/service.key \
+  -subj "/O=ENSAMBRIA Staging/CN=${SERVICE_NAME}.${VM_FQDN}" \
+  -out /etc/ensambria/credentials/${SERVICE_NAME}/service.csr
+```
+
+Si el servicio necesita un certificado servidor TLS además del certificado de identidad
+Roles Anywhere (como Redis o PostgreSQL), generar una segunda clave y CSR con el mismo
+patrón usando un nombre distinto, por ejemplo `server.key` / `server.csr`.
+
+---
+
+### Paso 2 — En secretos.tail4eafc5.ts.net: firmar los CSR
+
+SSH a `secretos` como root y ejecutar:
+
+```bash
+# Preparar directorio de requests con permisos correctos para el contenedor
+chown root:1000 /run/step-ca/requests/
+chmod 0775 /run/step-ca/requests/
+
+# Copiar el CSR desde la VM del servicio
+scp ${VM_USER}@${VM_IP}:${CERT_DIR}/service.csr \
+    /run/step-ca/requests/${SERVICE_NAME}-service.csr
+chown 1000:1000 /run/step-ca/requests/${SERVICE_NAME}-service.csr
+
+# Firmar con el contenedor step-ca-cli
+docker compose \
+  --env-file /etc/ensambria/step-ca/step-ca.env \
+  -f /etc/ensambria/step-ca/compose.yml \
+  --profile cli run --rm --no-deps \
+  step-ca-cli \
+  ca sign \
+  --ca-url https://secretos.tail4eafc5.ts.net:9000 \
+  --root /home/step/certs/root_ca.crt \
+  --provisioner ensambria-step-ca-admin \
+  --provisioner-password-file /run/secrets/provisioner-password \
+  --not-after 720h \
+  /requests/${SERVICE_NAME}-service.csr \
+  /requests/${SERVICE_NAME}-service.crt
+
+# Copiar el certificado firmado de vuelta a la VM del servicio
+scp /run/step-ca/requests/${SERVICE_NAME}-service.crt \
+    ${VM_USER}@${VM_IP}:${CERT_DIR}/service.crt
+
+# Limpiar — nunca dejar CSR ni certificados ajenos en requests/
+rm /run/step-ca/requests/${SERVICE_NAME}-service.csr \
+   /run/step-ca/requests/${SERVICE_NAME}-service.crt
+```
+
+Repetir para cada CSR adicional (p.ej. `server.csr` → `server.crt`).
+
+**Verificar el certificado desde la VM del servicio:**
+
+```bash
+openssl x509 -in ${CERT_DIR}/service.crt -noout -subject -issuer -dates
+```
+
+Debe mostrar:
+- `subject=CN=<servicio>.<fqdn>` — identidad correcta
+- `issuer=ENSAMBRIA Staging Intermediate CA` — firmado por el intermediate
+- `notAfter` — 30 días desde ahora
+
+---
+
+### Paso 3 — En la VM del servicio: configurar el perfil AWS
+
+Consultar `.github/skills/mtls-aws-workload-identity/SKILL.md` para:
+- Decidir si el servicio puede usar un profile existente o necesita uno nuevo.
+- Los ARNs exactos del Trust Anchor, Profile y Rol.
+
+Configurar `/root/.aws/config`:
+
+```bash
+mkdir -p /root/.aws
+
+cat >> /root/.aws/config <<EOF
+
+[profile ensambria-staging]
+region = us-east-1
+credential_process = /usr/local/bin/aws_signing_helper credential-process \
+  --certificate ${CERT_DIR}/service.crt \
+  --private-key ${CERT_DIR}/service.key \
+  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931 \
+  --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/<PROFILE-ID> \
+  --role-arn arn:aws:iam::965010002417:role/ensambria-staging-<servicio>-vm \
+  --region us-east-1
+EOF
+
+chmod 0600 /root/.aws/config
+```
+
+---
+
+### Paso 4 — Verificar credenciales y aislamiento
+
+Ambas pruebas son obligatorias:
+
+```bash
+# Debe devolver el rol correcto en la cuenta 965010002417
+AWS_PROFILE=ensambria-staging aws sts get-caller-identity
+
+# Debe fallar con AccessDeniedException — confirma mínimo privilegio
+AWS_PROFILE=ensambria-staging aws ssm get-parameter \
+  --name /ensambria/production/pki/step-ca/url 2>&1 | grep AccessDenied
+```
+
+Si la segunda prueba no falla, el rol tiene permisos demasiado amplios — revisar
+la política IAM antes de continuar.
+
+---
+
+### Paso 5 — Instalar renovación automática del certificado
+
+Desde la máquina local con el repositorio:
+
+```bash
+scp infra/step-ca/renew-vm-cert.sh \
+    root@${VM_IP}:/usr/local/sbin/ensambria-renew-vm-cert
+scp infra/step-ca/systemd/ensambria-renew-vm-cert.service \
+    infra/step-ca/systemd/ensambria-renew-vm-cert.timer \
+    root@${VM_IP}:/etc/systemd/system/
+```
+
+En la VM del servicio:
+
+```bash
+chmod 0755 /usr/local/sbin/ensambria-renew-vm-cert
+
+# Si el directorio de certificados es distinto al default (step-ca-vm),
+# agregar VM_CERT_DIR al archivo de entorno:
+echo "VM_CERT_DIR=${CERT_DIR}" >> /etc/ensambria/step-ca/step-ca.env
+
+systemctl daemon-reload
+systemctl enable ensambria-renew-vm-cert.timer
+systemctl start ensambria-renew-vm-cert.timer
+
+# Verificar que el timer arrancó y que el script reporta días restantes
+systemctl list-timers ensambria-renew-vm-cert.timer --no-pager
+systemctl start ensambria-renew-vm-cert.service
+journalctl -u ensambria-renew-vm-cert.service -n 10 --no-pager
+```
+
+El timer verifica diariamente a las 03:00 ± 1h y renueva cuando quedan menos de 15 días.
+
+---
+
+## Checklist de aceptación
+
+Marcar cada punto antes de declarar el enrolamiento completo:
+
+- [ ] Clave privada generada en la VM del servicio y nunca copiada fuera
+- [ ] Certificado firmado por `ENSAMBRIA Staging Intermediate CA` con CN correcto
+- [ ] `notAfter` es 30 días desde la emisión
+- [ ] `aws_signing_helper` instalado en la VM
+- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `965010002417`
+- [ ] Prueba de acceso denegado fuera del scope falla con `AccessDeniedException`
+- [ ] Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
+- [ ] Ejecución manual del service reporta días restantes sin errores
+- [ ] Archivos temporales eliminados de `/run/step-ca/requests/` en `secretos`
+
+---
+
+## Referencia rápida de recursos AWS existentes en aws-stack-2
+
+| Recurso | ARN |
+|---|---|
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
+| Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
+| Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
+
+Para un servicio nuevo que no sea step-ca ni postgres, seguir el Paso 2 de
+`.github/skills/mtls-aws-workload-identity/SKILL.md` para crear su propio rol y profile.

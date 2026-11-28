@@ -13,7 +13,12 @@ class NatsNativeObservabilityTests(unittest.TestCase):
         return (NATIVE / name).read_text(encoding="utf-8")
 
     def test_shell_syntax(self) -> None:
-        for script in ("install-native.sh", "prometheus-nats-exporter.sh.tmpl"):
+        for script in (
+            "install-native.sh",
+            "nats-certificate-renew.sh",
+            "refresh-runtime-secrets.sh",
+            "prometheus-nats-exporter.sh.tmpl",
+        ):
             result = subprocess.run(
                 ["bash", "-n", str(NATIVE / script)],
                 check=False,
@@ -32,6 +37,49 @@ class NatsNativeObservabilityTests(unittest.TestCase):
         self.assertIn("verify_and_map: true", config)
         self.assertNotIn("cluster {", config)
         self.assertNotIn("routes:", config)
+
+    def test_shared_jetstream_stream_has_an_explicit_bounded_retention_contract(self) -> None:
+        stream = json.loads((NATIVE / "streams" / "ensambria.json").read_text(encoding="utf-8"))
+        self.assertEqual(stream["name"], "ENSAMBRIA")
+        self.assertEqual(stream["subjects"], ["ensambria.>"])
+        self.assertEqual(stream["retention"], "limits")
+        self.assertEqual(stream["storage"], "file")
+        self.assertEqual(stream["num_replicas"], 1)
+        self.assertEqual(stream["max_age"], 30 * 24 * 60 * 60 * 1_000_000_000)
+        self.assertEqual(stream["max_bytes"], 8 * 1024**3)
+        self.assertEqual(stream["max_msg_size"], 1024**2)
+        self.assertEqual(stream["max_consumers"], 64)
+        self.assertEqual(stream["duplicate_window"], 120 * 1_000_000_000)
+        self.assertEqual(stream["discard"], "new")
+        self.assertTrue(stream["deny_delete"])
+        self.assertTrue(stream["deny_purge"])
+        self.assertIn("cada otra aplicación obtiene un stream propio", self.read("README.md").lower())
+
+    def test_certificate_renewal_is_mtls_atomic_and_rolls_back_on_bad_health(self) -> None:
+        renewal = self.read("nats-certificate-renew.sh")
+        service = self.read("nats-certificate-renew.service")
+        timer = self.read("nats-certificate-renew.timer")
+        installer = self.read("install-native.sh")
+        self.assertIn("--mtls", renewal)
+        self.assertIn("--out \"$staged\"", renewal)
+        self.assertIn("checkend \"$RENEW_BEFORE_SECONDS\"", renewal)
+        self.assertIn("mv -fT", renewal)
+        self.assertIn("rollback", renewal)
+        self.assertIn("health check failed", renewal)
+        self.assertNotIn("provisioner-password", renewal)
+        self.assertIn("ReadWritePaths=/etc/ensambria/credentials/nats /run/lock", service)
+        self.assertIn("ExecStart=/bin/bash /usr/local/sbin/ensambria-nats-certificate-renew", service)
+        self.assertIn("OnCalendar=daily", timer)
+        self.assertIn("step_linux_0.31.0", installer)
+        self.assertIn("STEP_SHA256=", installer)
+
+    def test_acl_refresh_accepts_multiple_products_with_deny_by_default(self) -> None:
+        refresh = self.read("refresh-runtime-secrets.sh")
+        self.assertIn("default_permissions", refresh)
+        self.assertIn("deny_count", refresh)
+        self.assertNotIn("core-outbox-relay", refresh)
+        self.assertNotIn("platform-tenant-onboarding", refresh)
+        self.assertNotIn("ensambria.core.tenant.created.v1", refresh)
 
     def test_services_are_hardened_and_limited(self) -> None:
         nats_service = self.read("nats-native.service")
@@ -190,14 +238,15 @@ class NatsNativeObservabilityTests(unittest.TestCase):
 
     def test_installer_pins_official_binaries_with_checksums(self) -> None:
         installer = self.read("install-native.sh")
-        for version in ("v2.15.3", "v0.20.3", "v1.13.1", "v0.8.7"):
+        for version in ("v2.15.3", "v0.20.3", "v1.13.1", "v0.8.7", "v0.5.2"):
             self.assertIn(version, installer)
-        self.assertEqual(installer.count("sha256sum --check --status"), 4)
+        self.assertEqual(installer.count("sha256sum --check --status"), 6)
         for variable in (
             "NATS_SHA256",
             "EXPORTER_SHA256",
             "NODE_EXPORTER_SHA256",
             "PROCESS_EXPORTER_SHA256",
+            "NATSCLI_SHA256",
         ):
             self.assertRegex(installer, re.compile(rf"{variable}=[a-f0-9]{{64}}"))
 

@@ -62,9 +62,15 @@ fi
 
 log "renovando certificado..."
 
-# Regenerar CSR con la clave existente (no rotar la clave privada)
-SUBJECT=$(openssl x509 -in "$CERT" -noout -subject | sed 's/subject=//')
-openssl req -new -key "$KEY" -subj "$SUBJECT" -out "$CSR"
+# Regenerar CSR con la clave existente y conservar la identidad DNS del leaf.
+# La trust policy IAM valida tanto el CN como el SAN DNS.
+SUBJECT=$(openssl x509 -in "$CERT" -noout -subject -nameopt RFC2253 | sed 's/^subject=//')
+CERT_CN=$(openssl x509 -in "$CERT" -noout -subject -nameopt RFC2253 | sed -n 's/^subject=.*CN=\([^,]*\).*$/\1/p')
+SAN_LINE=$(openssl x509 -in "$CERT" -noout -ext subjectAltName | sed -n '2{s/[[:space:]]//g;p}')
+[[ "$CERT_CN" =~ ^[A-Za-z0-9.-]+$ && "$SAN_LINE" == "DNS:$CERT_CN" ]] || \
+  die "the existing IAM identity certificate must have one DNS SAN matching its CN"
+openssl req -new -key "$KEY" -subj "$SUBJECT" \
+  -addext "subjectAltName=DNS:$CERT_CN" -out "$CSR"
 
 # Copiar CSR al directorio de requests de step-ca-cli
 REQUESTS_DIR=/run/step-ca/requests
@@ -88,6 +94,11 @@ docker compose \
   --provisioner-password-file /run/secrets/provisioner-password \
   --not-after "$VM_CERT_NOT_AFTER" \
   /requests/renew.csr /requests/renew.crt
+
+openssl x509 -in "$REQUESTS_DIR/renew.crt" -noout -subject -nameopt RFC2253 | \
+  grep -F "CN=$CERT_CN" >/dev/null || die "renewed certificate CN changed"
+openssl x509 -in "$REQUESTS_DIR/renew.crt" -noout -checkhost "$CERT_CN" >/dev/null 2>&1 || \
+  die "renewed certificate DNS SAN changed"
 
 # Instalar atómicamente el nuevo certificado
 cp "$REQUESTS_DIR/renew.crt" "$VM_CERT_DIR/service.crt.new"

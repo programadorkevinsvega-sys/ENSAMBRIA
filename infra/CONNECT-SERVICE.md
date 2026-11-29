@@ -392,6 +392,226 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 | Rol NATS VM | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
 | Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
 
+---
+
+## Cómo conectar un backend Rust en runtime
+
+### Regla fundamental
+
+Las contraseñas y credenciales **nunca van en `.env`, archivos de configuración
+ni en el repositorio**. El backend las lee de AWS Secrets Manager al arrancar,
+las guarda en memoria y las usa para construir los connection pools. Si el
+proceso reinicia, vuelve a leer de AWS.
+
+### Qué va en el `.env` del backend
+
+Solo referencias y coordenadas — nunca valores secretos:
+
+```env
+# Perfil AWS — el proceso usa su certificado mTLS para obtener credenciales
+AWS_PROFILE=ensambria-staging
+
+# IDs de secretos en Secrets Manager
+POSTGRES_SECRET_ID=ensambria/staging/postgres/backend-core
+REDIS_SECRET_ID=ensambria/staging/redis/acl
+NATS_SECRET_ID=ensambria/staging/nats/backend-core
+
+# Hosts y puertos (no secretos)
+POSTGRES_HOST=postgres.tail4eafc5.ts.net
+POSTGRES_PORT_WRITE=5432
+POSTGRES_PORT_READ=5433
+POSTGRES_DBNAME=ensambria
+REDIS_HOST=100.83.115.18
+REDIS_PORT=6379
+NATS_HOST=nats.tail4eafc5.ts.net
+NATS_PORT=4222
+
+# Rutas a certificados mTLS del backend (generados al enrolar la VM)
+TLS_CA_BUNDLE=/etc/ensambria/credentials/backend-core/ca-bundle.crt
+TLS_CERT=/etc/ensambria/credentials/backend-core/service.crt
+TLS_KEY=/etc/ensambria/credentials/backend-core/service.key
+```
+
+### Flujo de arranque del backend
+
+```
+1. Leer variables de entorno (hosts, puertos, secret IDs, rutas TLS)
+2. Llamar a AWS Secrets Manager con AWS_PROFILE=ensambria-staging
+3. Parsear el JSON del secreto → obtener usuario y contraseña
+4. Construir connection strings en memoria
+5. Inicializar pools de conexión con TLS/mTLS
+6. Arrancar el servidor
+```
+
+Las credenciales nunca tocan disco, nunca aparecen en logs, nunca van al repo.
+
+### Ejemplo Rust — leer secreto y construir pool PostgreSQL
+
+```rust
+use aws_config::BehaviorVersion;
+use aws_sdk_secretsmanager::Client;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct PostgresSecret {
+    username: String,
+    password: String,
+}
+
+async fn build_pg_pool(config: &AppConfig) -> Result<PgPool, Error> {
+    // 1. Leer credenciales de AWS Secrets Manager
+    let aws_cfg = aws_config::defaults(BehaviorVersion::latest()).load().await;
+    let sm_client = Client::new(&aws_cfg);
+
+    let secret = sm_client
+        .get_secret_value()
+        .secret_id(&config.postgres_secret_id)
+        .send()
+        .await?;
+
+    let creds: PostgresSecret = serde_json::from_str(
+        secret.secret_string().unwrap_or_default()
+    )?;
+
+    // 2. Construir connection string con mTLS
+    let conn_str = format!(
+        "postgresql://{}:{}@{}:{}/{}?\
+         sslmode=verify-full&\
+         sslrootcert={}&\
+         sslcert={}&\
+         sslkey={}",
+        creds.username,
+        creds.password,
+        config.postgres_host,
+        config.postgres_port_write,
+        config.postgres_dbname,
+        config.tls_ca_bundle,
+        config.tls_cert,
+        config.tls_key,
+    );
+
+    // 3. Crear pool — las credenciales quedan solo en memoria
+    PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&conn_str)
+        .await
+        .map_err(Into::into)
+}
+```
+
+Para la réplica de lectura, usar el mismo secreto pero `postgres_port_read = 5433`.
+
+### Ejemplo Rust — leer secreto y conectar Redis con TLS
+
+```rust
+use redis::AsyncCommands;
+
+async fn build_redis_client(config: &AppConfig) -> Result<redis::Client, Error> {
+    let aws_cfg = aws_config::defaults(BehaviorVersion::latest()).load().await;
+    let sm_client = Client::new(&aws_cfg);
+
+    let secret = sm_client
+        .get_secret_value()
+        .secret_id(&config.redis_secret_id)
+        .send()
+        .await?;
+
+    #[derive(Deserialize)]
+    struct RedisSecret { username: String, password: String }
+    let creds: RedisSecret = serde_json::from_str(
+        secret.secret_string().unwrap_or_default()
+    )?;
+
+    // rediss:// activa TLS; el cliente debe configurar el CA bundle
+    let url = format!(
+        "rediss://{}:{}@{}:{}",
+        creds.username, creds.password,
+        config.redis_host, config.redis_port
+    );
+
+    redis::Client::open(url).map_err(Into::into)
+}
+```
+
+### Ejemplo Rust — leer secreto y conectar NATS con mTLS
+
+```rust
+use async_nats::ConnectOptions;
+
+async fn build_nats_client(config: &AppConfig) -> Result<async_nats::Client, Error> {
+    let aws_cfg = aws_config::defaults(BehaviorVersion::latest()).load().await;
+    let sm_client = Client::new(&aws_cfg);
+
+    let secret = sm_client
+        .get_secret_value()
+        .secret_id(&config.nats_secret_id)
+        .send()
+        .await?;
+
+    #[derive(Deserialize)]
+    struct NatsSecret { username: String, password: String }
+    let creds: NatsSecret = serde_json::from_str(
+        secret.secret_string().unwrap_or_default()
+    )?;
+
+    ConnectOptions::new()
+        .tls_client_config(
+            build_tls_config(
+                &config.tls_ca_bundle,
+                &config.tls_cert,
+                &config.tls_key,
+            )?
+        )
+        .user_and_password(creds.username, creds.password)
+        .connect(format!("tls://{}:{}", config.nats_host, config.nats_port))
+        .await
+        .map_err(Into::into)
+}
+```
+
+### Qué crear en AWS antes de arrancar el backend
+
+Antes de arrancar un backend nuevo en staging, crear su secreto en Secrets Manager
+desde la máquina local con el perfil `aws-stack-2`:
+
+```bash
+# PostgreSQL — usuario específico para este backend
+aws --profile aws-stack-2 secretsmanager create-secret \
+  --name "ensambria/staging/postgres/backend-core" \
+  --secret-string '{"username":"backend_core","password":"<contraseña-generada>"}' \
+  --tags Key=ManagedBy,Value=ENSAMBRIA Key=Environment,Value=staging
+
+# NATS — usuario ACL para este backend
+aws --profile aws-stack-2 secretsmanager create-secret \
+  --name "ensambria/staging/nats/backend-core" \
+  --secret-string '{"username":"CN=backend-core","password":"<contraseña-generada>"}' \
+  --tags Key=ManagedBy,Value=ENSAMBRIA Key=Environment,Value=staging
+```
+
+Redis usa un secreto compartido (`ensambria/staging/redis/acl`) — todos los
+backends que usan Redis leen el mismo secreto con el usuario `ensambria-cache`.
+
+### Qué NO hacer nunca
+
+```env
+# MAL — contraseñas en .env
+POSTGRES_PASSWORD=mi_contraseña_secreta
+REDIS_PASSWORD=otra_contraseña
+
+# MAL — connection string con credenciales
+DATABASE_URL=postgresql://user:password@host/db
+```
+
+```rust
+// MAL — credenciales hardcodeadas en código
+let conn = PgPool::connect("postgresql://user:hardcoded@host/db").await?;
+
+// MAL — loguear credenciales
+tracing::info!("Connecting with password: {}", creds.password);
+```
+
+---
+
 ## Documentos relacionados
 
 - `infra/step-ca/ENROLL-SERVICE.md` — enrolar una VM nueva en mTLS e IAM Roles Anywhere

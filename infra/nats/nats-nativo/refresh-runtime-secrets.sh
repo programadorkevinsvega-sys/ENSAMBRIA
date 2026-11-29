@@ -5,7 +5,10 @@ umask 077
 die() { printf 'nats-secret-refresh: %s\n' "$1" >&2; exit 1; }
 [[ $(id -u) -eq 0 ]] || die 'must run as root'
 command -v aws >/dev/null 2>&1 || die 'AWS CLI v2 is required'
-AWS_PROFILE=${NATS_AWS_PROFILE:-ensambria-staging-nats}
+
+# Perfil canónico: ensambria-staging. El alias ensambria-staging-nats se mantiene
+# por compatibilidad con instalaciones anteriores.
+AWS_PROFILE=${NATS_AWS_PROFILE:-ensambria-staging}
 NATS_DIR=/etc/ensambria/nats
 CREDENTIALS_DIR=/etc/ensambria/credentials/nats
 
@@ -37,9 +40,10 @@ fetch_secret() {
   temp_file=$(mktemp "${destination}.XXXXXX")
   if ! AWS_PROFILE="$AWS_PROFILE" aws secretsmanager get-secret-value \
     --secret-id "$secret_name" --query SecretString --output text > "$temp_file"; then
+    rm -f "$temp_file"
     die "could not fetch required secret: $secret_name"
   fi
-  [[ -s "$temp_file" ]] || die "required secret is empty: $secret_name"
+  [[ -s "$temp_file" ]] || { rm -f "$temp_file"; die "required secret is empty: $secret_name"; }
   if [[ "$destination" == "$NATS_DIR/authorization.conf" ]]; then
     validate_authorization_file "$temp_file"
   fi
@@ -48,21 +52,80 @@ fetch_secret() {
   mv -f "$temp_file" "$destination"
 }
 
-fetch_secret ensambria/staging/nats/authorization-runtime-v1 "$NATS_DIR/authorization.conf" nats
-fetch_secret ensambria/staging/nats/exporter-auth-runtime-v1 "$CREDENTIALS_DIR/exporter-auth.env" nats-exporter
-fetch_secret ensambria/staging/nats/node-exporter-auth-runtime-v1 "$CREDENTIALS_DIR/node-exporter-auth.env" node-exporter
-fetch_secret ensambria/staging/nats/process-exporter-auth-runtime-v1 "$CREDENTIALS_DIR/process-exporter-auth.env" process-exporter
+# Leer valor de un env-file sin ejecutarlo
+read_env_value() {
+  local file=$1 key=$2
+  sed -n "s/^${key}=//p" "$file"
+}
 
+# Escribir web.yml para un exporter — nunca interpola $, escribe literalmente
+write_web_yml() {
+  local destination=$1 user=$2 hash=$3 cert=$4 key=$5 temp_file
+  temp_file=$(mktemp "${destination}.XXXXXX")
+  # printf evita cualquier interpretación del contenido por bash
+  printf 'basic_auth_users:\n  "%s": "%s"\ntls_server_config:\n  cert_file: %s\n  key_file: %s\n  min_version: TLS12\n' \
+    "$user" "$hash" "$cert" "$key" > "$temp_file"
+  chown root:root "$temp_file"
+  chmod 0644 "$temp_file"
+  mv -f "$temp_file" "$destination"
+}
+
+# --- Cargar secrets desde AWS Secrets Manager ---
+fetch_secret ensambria/staging/nats/authorization-runtime-v1 \
+  "$NATS_DIR/authorization.conf" nats
+fetch_secret ensambria/staging/nats/exporter-auth-runtime-v1 \
+  "$CREDENTIALS_DIR/exporter-auth.env" nats-exporter
+fetch_secret ensambria/staging/nats/node-exporter-auth-runtime-v1 \
+  "$CREDENTIALS_DIR/node-exporter-auth.env" node-exporter
+fetch_secret ensambria/staging/nats/process-exporter-auth-runtime-v1 \
+  "$CREDENTIALS_DIR/process-exporter-auth.env" process-exporter
+
+# --- Validar los valores cargados ---
+# Acepta tanto $2a$ (bcrypt generado por htpasswd) como $2b$ (bcrypt generado por Python/Go)
 for pair in \
   'NATS_EXPORTER_HTTP_USER|NATS_EXPORTER_HTTP_BCRYPT_PASSWORD|exporter-auth.env' \
   'NATS_NODE_EXPORTER_HTTP_USER|NATS_NODE_EXPORTER_HTTP_BCRYPT_PASSWORD|node-exporter-auth.env' \
   'NATS_PROCESS_EXPORTER_HTTP_USER|NATS_PROCESS_EXPORTER_HTTP_BCRYPT_PASSWORD|process-exporter-auth.env'; do
   IFS='|' read -r user_key hash_key file <<< "$pair"
   file="$CREDENTIALS_DIR/$file"
-  user_value=$(sed -n "s/^${user_key}=//p" "$file")
-  hash_value=$(sed -n "s/^${hash_key}=//p" "$file")
-  [[ "$user_value" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die 'invalid exporter authentication username'
-  [[ "$hash_value" =~ ^\$2a\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'invalid exporter bcrypt hash'
+  user_value=$(read_env_value "$file" "$user_key")
+  hash_value=$(read_env_value "$file" "$hash_key")
+  [[ "$user_value" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "invalid exporter authentication username in $file"
+  # $2a$ = htpasswd, $2b$ = Python bcrypt / Go bcrypt
+  [[ "$hash_value" =~ ^\$2[ab]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || \
+    die "invalid exporter bcrypt hash in $file (expected \$2a\$ or \$2b\$)"
 done
 validate_authorization_file "$NATS_DIR/authorization.conf"
-printf 'NATS runtime authorization and exporter hashes refreshed from Secrets Manager.\n'
+
+# --- Regenerar web.yml sincronizados con los auth.env ---
+# Esto garantiza que los hashes en web.yml siempre coincidan con los secrets
+# de Secrets Manager, sin depender de una instalación previa.
+
+NODE_USER=$(read_env_value "$CREDENTIALS_DIR/node-exporter-auth.env" \
+  NATS_NODE_EXPORTER_HTTP_USER)
+NODE_HASH=$(read_env_value "$CREDENTIALS_DIR/node-exporter-auth.env" \
+  NATS_NODE_EXPORTER_HTTP_BCRYPT_PASSWORD)
+write_web_yml \
+  "$NATS_DIR/node-exporter-web.yml" \
+  "$NODE_USER" "$NODE_HASH" \
+  "$CREDENTIALS_DIR/node-exporter.crt" \
+  "$CREDENTIALS_DIR/node-exporter.key"
+
+PROCESS_USER=$(read_env_value "$CREDENTIALS_DIR/process-exporter-auth.env" \
+  NATS_PROCESS_EXPORTER_HTTP_USER)
+PROCESS_HASH=$(read_env_value "$CREDENTIALS_DIR/process-exporter-auth.env" \
+  NATS_PROCESS_EXPORTER_HTTP_BCRYPT_PASSWORD)
+write_web_yml \
+  "$NATS_DIR/process-exporter-web.yml" \
+  "$PROCESS_USER" "$PROCESS_HASH" \
+  "$CREDENTIALS_DIR/process-exporter.crt" \
+  "$CREDENTIALS_DIR/process-exporter.key"
+
+# Recargar exporters si están corriendo para que tomen los nuevos hashes
+for svc in nats-node-exporter.service nats-process-exporter.service; do
+  if systemctl is-active --quiet "$svc"; then
+    systemctl restart "$svc" || printf 'nats-secret-refresh: warning: could not restart %s\n' "$svc" >&2
+  fi
+done
+
+printf 'NATS runtime authorization, exporter hashes and web.yml refreshed from Secrets Manager.\n'

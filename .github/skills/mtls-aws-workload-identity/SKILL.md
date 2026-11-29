@@ -39,8 +39,12 @@ Los recursos de staging ya desplegados son:
 | Trust Anchor | `ensambria-staging-step-ca` | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
 | Profile step-ca VM | `ensambria-staging-step-ca-vm` | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
 | Profile postgres VM | `ensambria-staging-postgres-vm` | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
+| Profile redis VM | `ensambria-staging-redis-vm` | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
+| Profile NATS VM | `ensambria-staging-nats-vm` | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
 | Rol step-ca VM | `ensambria-staging-step-ca-vm` | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
 | Rol postgres VM | `ensambria-staging-postgres-vm` | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
+| Rol redis VM | `ensambria-staging-redis-vm` | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `ensambria-staging-nats-vm` | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
 | Root CA | — | fingerprint `2753516800467d8b151faa2f7ce5251eb43476a732c1b4c20d2c9ca86ecef76f` |
 
 **Perfil AWS a usar siempre:** `aws-stack-2` (cuenta `965010002417`).

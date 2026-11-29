@@ -54,6 +54,12 @@ AWS_PROFILE=ensambria-staging aws sts get-caller-identity
 # Debe devolver Account: 965010002417
 ```
 
+**Perfiles con nombre distinto en VMs existentes:** algunas VMs tienen el perfil
+nombrado diferente por instalaciones anteriores (`ensambria-postgres`,
+`ensambria-staging-nats`). El nombre canónico es `ensambria-staging`. El
+`/root/.aws/config` debe tener ambos nombres apuntando al mismo rol hasta que
+se unifiquen. Los scripts de infra usan `${AWS_PROFILE:-ensambria-staging}`.
+
 ### Perfil IAM que necesita el rol para leer secretos
 
 El perfil AWS en la VM usa `credential_process` con `aws_signing_helper` y el
@@ -205,10 +211,16 @@ compatibilidad hacia atrás hasta que se unifique.
 ### Estado actual
 
 Redis corre en `100.83.115.18` (nodo Tailscale `redis`).
+TLS mTLS habilitado con ACL — usuario `default` desactivado.
+Configuración activa en `/etc/redis/ensambria.conf` con `port 0` (plaintext
+desactivado) y `tls-port 6379`.
 
 | Puerto | Uso |
 |---|---|
-| `6379` en Tailscale | Redis sin TLS (staging — TLS pendiente de configurar) |
+| `6379` en Tailscale | Redis TLS (mTLS requerido, `tls-auth-clients yes`) |
+| `9100` | node_exporter HTTPS + basic auth |
+| `9101` | process_exporter HTTPS + basic auth |
+| `9121` | redis_exporter HTTP |
 
 ### Cómo conectarse
 
@@ -228,14 +240,30 @@ Formato:
 }
 ```
 
-**Cadena de conexión (staging — sin TLS por ahora):**
+**Cadena de conexión con mTLS:**
 
 ```
-redis://<username>:<password>@100.83.115.18:6379
+rediss://<username>:<password>@100.83.115.18:6379
 ```
 
-Cuando se habilite TLS en la VM Redis, cambiar a puerto `6380` y esquema `rediss://`
-agregando el CA bundle.
+Configuración TLS que el cliente debe pasar:
+```
+CA bundle:    /etc/ensambria/credentials/<app>/ca-bundle.crt
+Certificado:  /etc/ensambria/credentials/<app>/service.crt
+Clave:        /etc/ensambria/credentials/<app>/service.key
+```
+
+Verificar la conexión antes de arrancar:
+```bash
+redis-cli --tls \
+  --cacert /etc/ensambria/credentials/<app>/ca-bundle.crt \
+  --cert /etc/ensambria/credentials/<app>/service.crt \
+  --key /etc/ensambria/credentials/<app>/service.key \
+  -h 100.83.115.18 -p 6379 \
+  --user ensambria-cache --pass <password> \
+  ping
+# Debe responder: PONG
+```
 
 ### Reglas de uso obligatorias
 
@@ -260,6 +288,15 @@ agregando el CA bundle.
 ### Estado actual
 
 NATS corre en `nats.tail4eafc5.ts.net` (`100.124.106.99`), puerto `4222`.
+JetStream está activo con stream `ENSAMBRIA` configurado.
+
+| Puerto | Uso |
+|---|---|
+| `4222` | Clientes mTLS (TLS requerido) |
+| `8222` | HTTP monitoring — solo localhost |
+| `7777` | Prometheus exporter HTTPS |
+| `9100` | node_exporter HTTPS + basic auth |
+| `9256` | process_exporter HTTPS + basic auth |
 
 ### Cómo conectarse
 
@@ -339,8 +376,8 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 | PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | `ensambria/staging/postgres/<app>` |
 | PostgreSQL réplica | `postgres.tail4eafc5.ts.net` | — | `5433` | mismo secreto |
 | PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo secreto |
-| Redis | `100.83.115.18` | `6379` | — | `ensambria/staging/redis/acl` |
-| NATS | `nats.tail4eafc5.ts.net` | `4222` | — | `ensambria/staging/nats/<app>` |
+| Redis (TLS mTLS) | `100.83.115.18` | `6379` | — | `ensambria/staging/redis/acl` |
+| NATS JetStream | `nats.tail4eafc5.ts.net` | `4222` | — | `ensambria/staging/nats/<app>` |
 | step-ca | `secretos.tail4eafc5.ts.net` | `9000` | — | — |
 
 | Recurso IAM | ARN |
@@ -348,9 +385,11 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 | Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
 | Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
 | Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
 | Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
 | Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
 | Rol redis VM | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
 | Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
 
 ## Documentos relacionados

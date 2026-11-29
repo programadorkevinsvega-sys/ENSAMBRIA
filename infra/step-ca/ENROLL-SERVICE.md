@@ -406,9 +406,11 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 | Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
 | Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
 | Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
 | Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
 | Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
 | Rol redis VM | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
 
 Para un servicio nuevo, seguir el Paso 2 de
 `.github/skills/mtls-aws-workload-identity/SKILL.md` para crear su propio rol y profile.

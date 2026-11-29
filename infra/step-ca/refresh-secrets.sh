@@ -21,8 +21,7 @@ chmod 0600 "$CA_TMP" "$PROVISIONER_TMP"
 
 fetch_secret() {
   local name=$1 output=$2
-  env -u AWS_PROFILE -u AWS_DEFAULT_PROFILE \
-    "$AWS" --region "$AWS_REGION" secretsmanager get-secret-value \
+  AWS_PROFILE=ensambria-staging "$AWS" --region "$AWS_REGION" secretsmanager get-secret-value \
       --secret-id "$name" --version-stage AWSCURRENT \
       --query SecretString --output text > "$output"
   [[ $(wc -c < "$output") -ge 32 ]] || die "step-ca password secret is missing or too short"

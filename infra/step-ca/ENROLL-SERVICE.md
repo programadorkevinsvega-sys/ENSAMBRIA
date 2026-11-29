@@ -8,15 +8,27 @@ Aplica a Redis, NATS, backend-core, backend-business, workers, BFFs — cualquie
 
 ## Antes de empezar — lee esto o cometerás los mismos errores
 
+### Topología real — una VM por servicio
+
+| Servicio | VM | Usuario SSH |
+|---|---|---|
+| step-ca | `secretos.tail4eafc5.ts.net` | `root` |
+| PostgreSQL | `postgres.tail4eafc5.ts.net` | `ubuntu` |
+| Redis | `100.83.115.18` (nodo `redis`) | `ubuntu` |
+| NATS | `nats.tail4eafc5.ts.net` | `ubuntu` |
+
+**Nunca instalar Redis, PostgreSQL ni NATS en la VM de step-ca (`secretos`).**
+Cada servicio tiene su propia VM independiente.
+
 ### Error 1 — "Necesito SSH a step-ca para emitir certificados"
 
 **Falso.** step-ca expone un endpoint HTTPS en `secretos.tail4eafc5.ts.net:9000`
 precisamente para firmar certificados de forma remota. SSH a esa VM **no es necesario**
 para emitir certificados.
 
-La confusión ocurre porque step-ca-vm y PostgreSQL están en la misma VM (`secretos`),
-así que ese agente nunca cruzó red. Cualquier otro servicio en otra VM debe usar el
-endpoint HTTPS, no SSH.
+PostgreSQL, Redis y NATS están cada uno en su propia VM separada de `secretos`.
+Cualquier servicio en otra VM firma su CSR copiándolo a `secretos` y usando el
+contenedor `step-ca-cli`, o usando el endpoint HTTPS directamente.
 
 ### Error 2 — "Necesito la contraseña del provisioner en la VM del servicio"
 
@@ -61,6 +73,44 @@ sudo bash -c 'comando > /etc/archivo'
 ```
 
 ### Error 6 — "Voy a crear el Trust Anchor / Profile / Rol en AWS"
+
+El nombre canónico del perfil en todas las VMs es `ensambria-staging`. Scripts,
+aplicaciones y agentes usan siempre ese nombre. Si en `/root/.aws/config` existe
+un perfil con otro nombre (p.ej. `ensambria-postgres`), agregar también el alias
+`ensambria-staging` apuntando al mismo rol.
+
+Los scripts de refresh en la VM postgres usan `AWS_PROFILE_NAME=${AWS_PROFILE:-ensambria-postgres}`
+como fallback histórico — siempre pasar `AWS_PROFILE=ensambria-staging` explícitamente
+al invocarlos con `sudo`:
+
+```bash
+sudo AWS_PROFILE=ensambria-staging /usr/local/sbin/refresh-pgbackrest-runtime-secrets ...
+```
+
+### Error 8 — "pgbackrest info falla con repo1-cipher-pass requerido"
+
+pgbackrest necesita la clave de cifrado en runtime. Esta clave vive en
+`/run/pgbackrest/cipher-pass` y se obtiene de Parameter Store con:
+
+```bash
+sudo AWS_PROFILE=ensambria-staging /usr/local/sbin/refresh-pgbackrest-runtime-secrets \
+  us-east-1 \
+  /ensambria/staging/postgres/r2-credentials \
+  /ensambria/staging/postgres/backup-cipher
+```
+
+Nunca ejecutar pgbackrest directamente — usar siempre el wrapper:
+
+```bash
+sudo -u postgres /usr/local/sbin/pgbackrest-with-runtime-secrets --stanza=main info
+```
+
+### Error 9 — "El servicio systemd de step-ca falla con NoCredentials"
+
+El script `refresh-step-ca-secrets` usaba `env -u AWS_PROFILE` diseñado para EC2
+con instance profile. Esta VM es un VPS con IAM Roles Anywhere. El script debe
+usar `AWS_PROFILE=ensambria-staging` explícitamente en cada llamada a `aws`. Ver
+el fix en `infra/step-ca/refresh-secrets.sh`.
 
 Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `965010002417`).
 Leer `.github/skills/mtls-aws-workload-identity/SKILL.md` antes de tocar AWS.
@@ -330,12 +380,21 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 - [ ] AWS CLI v2 instalado (`aws --version` responde `aws-cli/2.x.x`)
 - [ ] `aws_signing_helper` instalado en la VM
 - [ ] Rol IAM y profile de Roles Anywhere verificados o creados en `aws-stack-2`
-- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `965010002417`
+- [ ] Perfil `ensambria-staging` (no otro nombre) en `/root/.aws/config`
+- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto en `965010002417`
 - [ ] Prueba de acceso denegado fuera del scope falla con `AccessDeniedException`
 - [ ] Servicio instalado y arrancado **después** de verificar credenciales AWS
 - [ ] Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
-- [ ] Ejecución manual del service reporta días restantes sin errores
+- [ ] Ejecución manual del service reporta `certificado vence en N días` sin errores
 - [ ] Archivos temporales eliminados de `/run/step-ca/requests/` en `secretos`
+
+**Solo para PostgreSQL:**
+- [ ] `sudo AWS_PROFILE=ensambria-staging /usr/local/sbin/refresh-pgbackrest-runtime-secrets us-east-1 /ensambria/staging/postgres/r2-credentials /ensambria/staging/postgres/backup-cipher` sin errores
+- [ ] `sudo -u postgres /usr/local/sbin/pgbackrest-with-runtime-secrets --stanza=main info` devuelve `status: ok`
+- [ ] Réplica corriendo: `sudo pg_lsclusters` muestra `18 replica 5433 online,recovery`
+- [ ] Replicación activa: `sudo -u postgres psql -p 5432 -c 'SELECT state FROM pg_stat_replication;'` devuelve `streaming`
+- [ ] Primario en `5432` devuelve `pg_is_in_recovery = f`
+- [ ] Réplica en `5433` devuelve `pg_is_in_recovery = t`
 
 ---
 
@@ -346,8 +405,10 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 | Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
 | Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
 | Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
+| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
 | Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
 | Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
+| Rol redis VM | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
 
-Para un servicio nuevo que no sea step-ca ni postgres, seguir el Paso 2 de
+Para un servicio nuevo, seguir el Paso 2 de
 `.github/skills/mtls-aws-workload-identity/SKILL.md` para crear su propio rol y profile.

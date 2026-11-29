@@ -284,28 +284,7 @@ la política IAM antes de continuar.
 
 ---
 
-### Paso 5 — Instalar el servicio
-
-Instalar el servicio solo después de que el Paso 4 haya pasado ambas pruebas AWS.
-
-```bash
-# Instalar según el gestor de paquetes de la VM
-apt-get install -y <nombre-paquete>   # p.ej. redis-server, nats-server
-
-# Verificar que arrancó
-systemctl is-active <nombre-servicio>
-
-# Prueba de conectividad básica según el servicio
-# Redis:   redis-cli ping              → debe responder PONG
-# NATS:    nats-cli ping               → debe responder PONG
-# Postgres: pg_isready                 → debe responder "accepting connections"
-```
-
-No continúes al Paso 6 si el servicio no responde correctamente.
-
----
-
-### Paso 6 — Instalar renovación automática del certificado
+### Paso 5 — Instalar renovación automática del certificado
 
 Desde la máquina local con el repositorio:
 

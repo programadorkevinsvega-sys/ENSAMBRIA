@@ -184,6 +184,20 @@ class PostgresObservabilityTests(unittest.TestCase):
         self.assertIn('ssm delete-parameter', rotator)
         self.assertIn('pending_name="$parameter_name/pending"', rotator)
 
+    def test_restore_verifier_resolves_pg_amcheck_from_versioned_binary_path(self) -> None:
+        verifier = self.read("verify-backup-restore.sh")
+        self.assertIn('PG_AMCHECK="/usr/lib/postgresql/$PG_VERSION/bin/pg_amcheck"', verifier)
+        self.assertIn('if [[ ! -x "$PG_AMCHECK" ]]; then', verifier)
+        self.assertIn('PG_AMCHECK=$(command -v pg_amcheck)', verifier)
+        self.assertIn('--start-conf=manual', verifier)
+        self.assertNotIn('--start-conf=disabled', verifier)
+        self.assertIn('archive-get %f "%p"', verifier)
+        self.assertIn('pgbackrest-with-runtime-secrets', verifier)
+        self.assertIn('--pg1-path="$DATA_DIR" archive-get', verifier)
+        self.assertIn('RECOVERY_STATE=t\nfor attempt in $(seq 1 300); do', verifier)
+        self.assertIn('[[ "$RECOVERY_STATE" == f ]] && break', verifier)
+        self.assertIn('--install-missing', verifier)
+
 
 if __name__ == "__main__":
     unittest.main()

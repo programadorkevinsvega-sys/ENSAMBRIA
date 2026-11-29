@@ -18,7 +18,10 @@ PG_CREATE=$(command -v pg_createcluster) || die "pg_createcluster is missing"
 PG_DROP=$(command -v pg_dropcluster) || die "pg_dropcluster is missing"
 PG_CTL=$(command -v pg_ctlcluster) || die "pg_ctlcluster is missing"
 PG_LS=$(command -v pg_lsclusters) || die "pg_lsclusters is missing"
-PG_AMCHECK=$(command -v pg_amcheck) || die "pg_amcheck is missing"
+PG_AMCHECK="/usr/lib/postgresql/$PG_VERSION/bin/pg_amcheck"
+if [[ ! -x "$PG_AMCHECK" ]]; then
+  PG_AMCHECK=$(command -v pg_amcheck) || die "pg_amcheck is missing"
+fi
 
 [[ -x "$PGBR" ]] || die "pgBackRest runtime wrapper is missing"
 [[ -d "$SOURCE_DATA" ]] || die "production PostgreSQL data directory is missing"
@@ -64,7 +67,7 @@ CREATED=1
 "$PG_CREATE" "$PG_VERSION" "$CLUSTER" \
   --port "$PORT" \
   --datadir "$DATA_DIR" \
-  --start-conf=disabled >/dev/null
+  --start-conf=manual >/dev/null
 if "$PG_CTL" "$PG_VERSION" "$CLUSTER" status >/dev/null 2>&1; then
   "$PG_CTL" "$PG_VERSION" "$CLUSTER" stop >/dev/null || die "temporary cluster could not be stopped before restore"
 fi
@@ -77,6 +80,17 @@ runuser -u postgres -- "$PGBR" \
   --target-action=promote \
   restore
 
+AUTO_CONF="$DATA_DIR/postgresql.auto.conf"
+[[ -f "$AUTO_CONF" ]] || die "restore did not create postgresql.auto.conf"
+AUTO_CONF_TMP=$(mktemp "$DATA_DIR/.postgresql.auto.conf.XXXXXX")
+awk '$1 != "restore_command" { print }' "$AUTO_CONF" > "$AUTO_CONF_TMP"
+cat >> "$AUTO_CONF_TMP" <<EOF
+restore_command = '$PGBR --config=/etc/pgbackrest/pgbackrest.conf --stanza=$STANZA --pg1-path="$DATA_DIR" archive-get %f "%p"'
+EOF
+chown postgres:postgres "$AUTO_CONF_TMP"
+chmod 0600 "$AUTO_CONF_TMP"
+mv -f -- "$AUTO_CONF_TMP" "$AUTO_CONF"
+
 "$PG_CTL" "$PG_VERSION" "$CLUSTER" start >/dev/null
 READY=0
 for attempt in $(seq 1 300); do
@@ -88,8 +102,14 @@ for attempt in $(seq 1 300); do
 done
 [[ "$READY" -eq 1 ]] || die "restored cluster did not become ready"
 
-RECOVERY_STATE=$(runuser -u postgres -- psql -h /var/run/postgresql -p "$PORT" \
-  -d postgres -X -v ON_ERROR_STOP=1 -Atc 'SELECT pg_is_in_recovery()')
+RECOVERY_STATE=t
+for attempt in $(seq 1 300); do
+  if RECOVERY_STATE=$(runuser -u postgres -- psql -h /var/run/postgresql -p "$PORT" \
+    -d postgres -X -v ON_ERROR_STOP=1 -Atc 'SELECT pg_is_in_recovery()'); then
+    [[ "$RECOVERY_STATE" == f ]] && break
+  fi
+  sleep 1
+done
 [[ "$RECOVERY_STATE" == f ]] || die "restored cluster did not complete recovery"
 
 DATABASE_COUNT=$(runuser -u postgres -- psql -h /var/run/postgresql -p "$PORT" \
@@ -97,6 +117,7 @@ DATABASE_COUNT=$(runuser -u postgres -- psql -h /var/run/postgresql -p "$PORT" \
 (( DATABASE_COUNT >= 3 )) || die "restored cluster has an incomplete database catalog"
 
 runuser -u postgres -- "$PG_AMCHECK" \
+  --install-missing \
   --all \
   --host=/var/run/postgresql \
   --port="$PORT"

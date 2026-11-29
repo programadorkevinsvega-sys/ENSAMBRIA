@@ -39,6 +39,24 @@ case "$IDENTITY" in
     TOKEN_SAN="dns:$CSR_CN"
     PURPOSE=sslserver
     ;;
+  redis-node-exporter)
+    [[ "$CSR_CN" == redis.tail4eafc5.ts.net && "$CSR_SAN" == "DNS:redis.tail4eafc5.ts.net" ]] || die "redis-node-exporter CSR must use the exact Redis Tailscale DNS name as CN and sole SAN"
+    TOKEN_SUBJECT=redis.tail4eafc5.ts.net
+    TOKEN_SAN=redis.tail4eafc5.ts.net
+    PURPOSE=sslserver
+    ;;
+  redis-process-exporter)
+    [[ "$CSR_CN" == redis.tail4eafc5.ts.net && "$CSR_SAN" == "DNS:redis.tail4eafc5.ts.net" ]] || die "redis-process-exporter CSR must use the exact Redis Tailscale DNS name as CN and sole SAN"
+    TOKEN_SUBJECT=redis.tail4eafc5.ts.net
+    TOKEN_SAN=redis.tail4eafc5.ts.net
+    PURPOSE=sslserver
+    ;;
+  secretos-node-exporter)
+    [[ "$CSR_CN" == secretos.tail4eafc5.ts.net && "$CSR_SAN" == "DNS:secretos.tail4eafc5.ts.net" ]] || die "secretos-node-exporter CSR must use the exact secretos Tailscale DNS name as CN and sole SAN"
+    TOKEN_SUBJECT=secretos.tail4eafc5.ts.net
+    TOKEN_SAN=secretos.tail4eafc5.ts.net
+    PURPOSE=sslserver
+    ;;
   app-client-*)
     ROLE=${IDENTITY#app-client-}
     [[ "$ROLE" =~ ^[a-z_][a-z0-9_]{0,62}$ && "$CSR_CN" == "$ROLE" ]] || die "app-client identity must match its PostgreSQL role"

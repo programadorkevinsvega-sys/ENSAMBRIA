@@ -5,10 +5,11 @@ edition = "2021"
 publish = false
 
 [dependencies]
-aws-config = { version = "1", default-features = false, features = ["rustls"] }
-aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rustls"] }
+aws-config = { version = "1", default-features = false, features = ["rustls", "behavior-version-latest"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rustls", "behavior-version-latest"] }
+aws-smithy-runtime = { version = "1", features = ["rt-tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "time"] }
 tracing = "0.1"

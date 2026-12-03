@@ -1,5 +1,6 @@
 use std::{error::Error, io, time::Duration};
 
+use ensambria_aws_runtime_config::{PostgresSecret, TlsPaths, build_client, fetch_secret_from_env};
 use ensambria_core::{
     health::{
         LIVENESS_SERVICE, READINESS_SERVICE, initialize_health_status, monitor_database_readiness,
@@ -82,7 +83,23 @@ async fn health_check(address: std::net::SocketAddr) -> Result<(), Box<dyn Error
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
-    let database_configuration = PgDatabaseConfiguration::from_env()?;
+    let aws_client = build_client().await;
+    let tls = TlsPaths::from_env()?;
+
+    // Fetch PostgreSQL credentials from AWS Secrets Manager.
+    // POSTGRES_SECRET_ID must be set in the .env (non-secret reference).
+    let pg_secret: PostgresSecret =
+        fetch_secret_from_env(&aws_client, "POSTGRES_SECRET_ID").await?;
+
+    // Build the write pool using the write endpoint.
+    let database_url = pg_secret.write_url(&tls.ca_bundle, &tls.cert, &tls.key);
+    let database_configuration = PgDatabaseConfiguration::from_env_with_url(
+        &database_url,
+        "CORE_DATABASE_MAX_CONNECTIONS",
+        "CORE_DATABASE_ACQUIRE_TIMEOUT_MS",
+        "CORE_DATABASE_IDLE_TIMEOUT_MS",
+        "CORE_DATABASE_MAX_LIFETIME_MS",
+    )?;
     let runtime_configuration = CoreRuntimeConfiguration::from_env()?;
     let pool = database_configuration.connect_lazy();
     install_metrics_exporter(runtime_configuration.metrics_listen_address)?;

@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ensambria_aws_runtime_config::{PostgresSecret, TlsPaths, build_client, fetch_secret_from_env};
 use sqlx::postgres::PgPoolOptions;
 
 const BOOTSTRAP: &str = "bootstrap/00000000000000_business_schema.sql";
@@ -24,8 +25,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Err(io::Error::other("unexpected business-migrate argument").into());
     }
 
-    let database_url = std::env::var("MIGRATIONS_DATABASE_URL")
-        .map_err(|_| io::Error::other("MIGRATIONS_DATABASE_URL is required"))?;
+    // Fetch PostgreSQL credentials from AWS Secrets Manager.
+    // POSTGRES_SECRET_ID is a non-secret reference stored in the .env file.
+    let aws_client = build_client().await;
+    let tls = TlsPaths::from_env().map_err(|err| io::Error::other(err.to_string()))?;
+    let pg_secret: PostgresSecret = fetch_secret_from_env(&aws_client, "POSTGRES_SECRET_ID")
+        .await
+        .map_err(|err| io::Error::other(format!("POSTGRES_SECRET_ID: {err}")))?;
+    // Migrations run on the write endpoint.
+    let database_url = pg_secret.write_url(&tls.ca_bundle, &tls.cert, &tls.key);
     let bootstrap_path = migrations_directory.join(BOOTSTRAP);
     let bootstrap = fs::read_to_string(&bootstrap_path)?;
 

@@ -12,6 +12,7 @@ ensambria-core-tenancy-contracts = { path = "../core-tenancy-contracts" }
 ensambria-shared-cache = { path = "../shared-cache" }
 ensambria-platform-contract = { path = "../platform-contract" }
 ensambria-event-bus = { path = "../event-bus" }
+ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
 lettre = { version = "0.11.19", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 tracing = "0.1"
 zeroize = "1.9.2"

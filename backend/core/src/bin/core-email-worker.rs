@@ -3,8 +3,7 @@ use std::{error::Error, time::Duration};
 use ensambria_aws_runtime_config::{PostgresSecret, TlsPaths, build_client, fetch_secret_from_env};
 use ensambria_core::{
     identity_authentication::email_outbox::run_smtp_worker_from_env,
-    observability::initialize_tracing,
-    postgres::PgDatabaseConfiguration,
+    observability::initialize_tracing, postgres::PgDatabaseConfiguration,
 };
 
 #[tokio::main]

@@ -15,10 +15,10 @@
 //! | `NATS_SECRET_ID` | Secrets Manager secret ID for the NATS credentials |
 //! | `REDIS_SECRET_ID` | Secrets Manager secret ID for the Redis ACL credentials |
 
-use std::env;
 use aws_config::BehaviorVersion;
 use aws_sdk_secretsmanager::Client;
 use serde::de::DeserializeOwned;
+use std::env;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

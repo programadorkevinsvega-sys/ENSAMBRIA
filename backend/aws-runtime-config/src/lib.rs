@@ -142,7 +142,10 @@ impl TlsPaths {
 /// via the `credential_process` entry in `~/.aws/config` for the profile
 /// named in `AWS_PROFILE` (always `ensambria-staging`).
 pub async fn build_client() -> Client {
-    let config = aws_config::defaults(BehaviorVersion::latest()).load().await;
+    let config = aws_config::defaults(BehaviorVersion::latest())
+        .sleep_impl(aws_smithy_async::rt::sleep::TokioSleep::new())
+        .load()
+        .await;
     Client::new(&config)
 }
 
@@ -222,16 +225,22 @@ pub async fn resolve_postgres_write_url(client: &Client) -> Result<String, Secre
 }
 
 /// Same as [`resolve_postgres_write_url`] but does not require a pre-built
-/// client. The AWS client is constructed only when `DATABASE_URL` is absent,
-/// so integration tests that inject `DATABASE_URL` never touch AWS.
+/// client. The AWS client is constructed only when no direct URL variable
+/// is present, so integration tests never touch AWS.
+///
+/// Bypass variables checked in order: `DATABASE_URL`, then
+/// `MIGRATIONS_DATABASE_URL` (used by the CI migration runner).
 pub async fn resolve_postgres_write_url_lazy() -> Result<String, SecretError> {
-    if let Ok(url) = env::var("DATABASE_URL") {
-        if !url.is_empty() {
-            tracing::debug!(
-                event = "aws.secrets_manager.bypass",
-                reason = "DATABASE_URL set directly (integration test or CI mode)"
-            );
-            return Ok(url);
+    for variable in ["DATABASE_URL", "MIGRATIONS_DATABASE_URL"] {
+        if let Ok(url) = env::var(variable) {
+            if !url.is_empty() {
+                tracing::debug!(
+                    event = "aws.secrets_manager.bypass",
+                    variable,
+                    reason = "direct database URL set (integration test or CI mode)"
+                );
+                return Ok(url);
+            }
         }
     }
     let client = build_client().await;

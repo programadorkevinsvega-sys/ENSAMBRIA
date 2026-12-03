@@ -83,16 +83,16 @@ credential_process = /usr/local/bin/aws_signing_helper credential-process \
 
 ### Estado actual del cluster
 
-PostgreSQL corre en `postgres.tail4eafc5.ts.net` con **dos instancias en la misma VM**:
+PostgreSQL tiene **dos instancias en VMs separadas**:
 
-| Instancia | Puerto | Uso | Acceso |
+| Instancia | VM | Puerto | Uso |
 |---|---|---|---|
-| Primario (escritura) | `5432` | INSERT, UPDATE, DELETE, DDL | Tailscale + localhost |
-| Réplica (lectura) | `5433` | SELECT, queries de solo lectura | Tailscale + localhost |
-| PgBouncer (pool) | `6432` | Pool hacia el primario | Tailscale |
+| Primario (escritura) | `postgres.tail4eafc5.ts.net` | `5432` | INSERT, UPDATE, DELETE, DDL |
+| Réplica (lectura) | `app-replica.tail4eafc5.ts.net` | `5432` | SELECT, queries de solo lectura |
+| PgBouncer (pool) | `postgres.tail4eafc5.ts.net` | `6432` | Pool hacia el primario |
 
-La réplica está en streaming replication async del primario. Los backends deben usar
-**el primario para escritura y la réplica para lectura** — nunca un solo endpoint.
+La réplica está en streaming replication async del primario en VM separada.
+Los backends deben usar **el primario para escritura y la réplica para lectura**.
 
 ### Cómo conectarse desde una aplicación
 
@@ -144,29 +144,29 @@ openssl verify -CAfile /etc/ensambria/credentials/<app>/ca-bundle.crt \
 
 **Paso 3 — Cadenas de conexión con mTLS:**
 
-Escritura (primario, puerto 5432):
+Escritura (primario, `postgres.tail4eafc5.ts.net:5432`):
 ```
 postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5432/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key
 ```
 
-Lectura (réplica, puerto 5433):
+Lectura (réplica, `app-replica.tail4eafc5.ts.net:5432`):
 ```
-postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5433/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key
+postgresql://<usuario>:<contraseña>@app-replica.tail4eafc5.ts.net:5432/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key
 ```
 
 **Paso 4 — Verificar la conexión antes de arrancar la app:**
 
 ```bash
-# Escritura
-psql "postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5432/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key" \
-  -c "SELECT pg_is_in_recovery(), current_user, inet_server_addr(), inet_server_port();"
+# Escritura — primario
+psql "postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5432/<dbname>?sslmode=verify-full&sslrootcert=...&sslcert=...&sslkey=..." \
+  -c "SELECT pg_is_in_recovery(), current_user, inet_server_addr();"
+# pg_is_in_recovery = f  ← es el primario
 
-# Lectura
-psql "postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5433/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key" \
-  -c "SELECT pg_is_in_recovery(), current_user, inet_server_addr(), inet_server_port();"
+# Lectura — réplica
+psql "postgresql://<usuario>:<contraseña>@app-replica.tail4eafc5.ts.net:5432/<dbname>?sslmode=verify-full&sslrootcert=...&sslcert=...&sslkey=..." \
+  -c "SELECT pg_is_in_recovery(), current_user, inet_server_addr();"
+# pg_is_in_recovery = t  ← es la réplica
 ```
-
-El primario debe devolver `pg_is_in_recovery = f`, la réplica `t`.
 
 ### PgBouncer
 
@@ -374,7 +374,7 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 | Servicio | Host Tailscale | Puerto escritura | Puerto lectura | Secreto AWS |
 |---|---|---|---|---|
 | PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | `ensambria/staging/postgres/<app>` |
-| PostgreSQL réplica | `postgres.tail4eafc5.ts.net` | — | `5433` | mismo secreto |
+| PostgreSQL réplica | `app-replica.tail4eafc5.ts.net` | — | `5432` | mismo secreto |
 | PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo secreto |
 | Redis (TLS mTLS) | `100.83.115.18` | `6379` | — | `ensambria/staging/redis/acl` |
 | NATS JetStream | `nats.tail4eafc5.ts.net` | `4222` | — | `ensambria/staging/nats/<app>` |

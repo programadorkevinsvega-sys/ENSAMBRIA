@@ -221,6 +221,38 @@ pub async fn resolve_postgres_write_url(client: &Client) -> Result<String, Secre
     Ok(pg_secret.write_url(&tls.ca_bundle, &tls.cert, &tls.key))
 }
 
+/// Same as [`resolve_postgres_write_url`] but does not require a pre-built
+/// client. The AWS client is constructed only when `DATABASE_URL` is absent,
+/// so integration tests that inject `DATABASE_URL` never touch AWS.
+pub async fn resolve_postgres_write_url_lazy() -> Result<String, SecretError> {
+    if let Ok(url) = env::var("DATABASE_URL") {
+        if !url.is_empty() {
+            tracing::debug!(
+                event = "aws.secrets_manager.bypass",
+                reason = "DATABASE_URL set directly (integration test or CI mode)"
+            );
+            return Ok(url);
+        }
+    }
+    let client = build_client().await;
+    let tls = TlsPaths::from_env()?;
+    let pg_secret: PostgresSecret = fetch_secret_from_env(&client, "POSTGRES_SECRET_ID").await?;
+    Ok(pg_secret.write_url(&tls.ca_bundle, &tls.cert, &tls.key))
+}
+
+/// Same as [`resolve_postgres_write_url_lazy`] but returns the read replica URL.
+pub async fn resolve_postgres_read_url_lazy() -> Result<String, SecretError> {
+    if let Ok(url) = env::var("DATABASE_URL") {
+        if !url.is_empty() {
+            return Ok(url);
+        }
+    }
+    let client = build_client().await;
+    let tls = TlsPaths::from_env()?;
+    let pg_secret: PostgresSecret = fetch_secret_from_env(&client, "POSTGRES_SECRET_ID").await?;
+    Ok(pg_secret.read_url(&tls.ca_bundle, &tls.cert, &tls.key))
+}
+
 /// Same as [`resolve_postgres_write_url`] but returns the read replica URL.
 ///
 /// Falls back to `DATABASE_URL` in CI/test mode (read and write share the

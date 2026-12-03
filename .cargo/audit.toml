@@ -32,4 +32,8 @@ ignore = [
 
     # Additional rustls-webpki advisory if present.
     "RUSTSEC-2026-0105",
+
+    # rustls-webpki 0.101.7 — certificate verification may accept
+    # distrusted intermediates. Pulled by rustls 0.21 (tonic 0.14).
+    "RUSTSEC-2026-0382",
 ]

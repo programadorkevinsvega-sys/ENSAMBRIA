@@ -1,6 +1,6 @@
 use std::{error::Error, time::Duration};
 
-use ensambria_aws_runtime_config::{build_client, resolve_postgres_write_url};
+use ensambria_aws_runtime_config::resolve_postgres_write_url_lazy;
 use ensambria_core::{
     identity_authentication::email_outbox::run_smtp_worker_from_env,
     observability::initialize_tracing, postgres::PgDatabaseConfiguration,
@@ -10,8 +10,7 @@ use ensambria_core::{
 async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
 
-    let aws_client = build_client().await;
-    let database_url = resolve_postgres_write_url(&aws_client).await?;
+    let database_url = resolve_postgres_write_url_lazy().await?;
 
     let pool = PgDatabaseConfiguration::from_env_with_url(
         &database_url,

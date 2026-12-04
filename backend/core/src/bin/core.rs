@@ -1,5 +1,6 @@
 use std::{error::Error, io, time::Duration};
 
+use ensambria_aws_runtime_config::resolve_postgres_write_url_lazy;
 use ensambria_core::{
     health::{
         LIVENESS_SERVICE, READINESS_SERVICE, initialize_health_status, monitor_database_readiness,
@@ -82,7 +83,17 @@ async fn health_check(address: std::net::SocketAddr) -> Result<(), Box<dyn Error
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
-    let database_configuration = PgDatabaseConfiguration::from_env()?;
+    // Resolves DATABASE_URL directly (CI/tests) — no AWS call.
+    // In production resolves from POSTGRES_SECRET_ID via Secrets Manager.
+    let database_url = resolve_postgres_write_url_lazy().await?;
+
+    let database_configuration = PgDatabaseConfiguration::from_env_with_url(
+        &database_url,
+        "CORE_DATABASE_MAX_CONNECTIONS",
+        "CORE_DATABASE_ACQUIRE_TIMEOUT_MS",
+        "CORE_DATABASE_IDLE_TIMEOUT_MS",
+        "CORE_DATABASE_MAX_LIFETIME_MS",
+    )?;
     let runtime_configuration = CoreRuntimeConfiguration::from_env()?;
     let pool = database_configuration.connect_lazy();
     install_metrics_exporter(runtime_configuration.metrics_listen_address)?;

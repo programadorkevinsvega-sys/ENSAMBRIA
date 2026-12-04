@@ -1,5 +1,6 @@
 use std::{error::Error, time::Duration};
 
+use ensambria_aws_runtime_config::resolve_postgres_write_url_lazy;
 use ensambria_core::{
     identity_authentication::email_outbox::run_smtp_worker_from_env,
     observability::initialize_tracing, postgres::PgDatabaseConfiguration,
@@ -8,8 +9,11 @@ use ensambria_core::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
-    let pool = PgDatabaseConfiguration::from_env_with_variable_names(
-        "CORE_EMAIL_WORKER_DATABASE_URL",
+
+    let database_url = resolve_postgres_write_url_lazy().await?;
+
+    let pool = PgDatabaseConfiguration::from_env_with_url(
+        &database_url,
         "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
         "CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS",
         "CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS",
@@ -17,6 +21,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     )?
     .connect()
     .await?;
+
     tracing::info!(
         event = "auth.email_worker.started",
         component = "backend-core",

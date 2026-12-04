@@ -57,6 +57,41 @@ impl PgDatabaseConfiguration {
         )
     }
 
+    /// Builds a configuration from an already-resolved connection URL and
+    /// pool settings read from environment variables.
+    ///
+    /// Use this when the URL comes from AWS Secrets Manager at startup.
+    /// The URL is consumed in memory and never logged.
+    pub fn from_env_with_url(
+        url: &str,
+        max_connections_variable: &'static str,
+        acquire_timeout_variable: &'static str,
+        idle_timeout_variable: &'static str,
+        max_lifetime_variable: &'static str,
+    ) -> Result<Self, PgDatabaseConfigurationError> {
+        let url_owned = url.to_owned();
+        Self::from_values_with_variable_names(
+            move |name| {
+                // The URL is injected directly; all other variables come from env.
+                if name == "__resolved_url" {
+                    return Ok(Some(url_owned.clone()));
+                }
+                match env::var(name) {
+                    Ok(value) => Ok(Some(value)),
+                    Err(env::VarError::NotPresent) => Ok(None),
+                    Err(env::VarError::NotUnicode(_)) => {
+                        Err(PgDatabaseConfigurationError::InvalidVariable(name))
+                    }
+                }
+            },
+            "__resolved_url",
+            max_connections_variable,
+            acquire_timeout_variable,
+            idle_timeout_variable,
+            max_lifetime_variable,
+        )
+    }
+
     /// Loads a PostgreSQL pool using explicitly named environment variables.
     ///
     /// This lets isolated processes share one systemd EnvironmentFile while

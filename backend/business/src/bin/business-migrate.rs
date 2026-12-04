@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ensambria_aws_runtime_config::resolve_postgres_write_url_lazy;
 use sqlx::postgres::PgPoolOptions;
 
 const BOOTSTRAP: &str = "bootstrap/00000000000000_business_schema.sql";
@@ -24,8 +25,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Err(io::Error::other("unexpected business-migrate argument").into());
     }
 
-    let database_url = std::env::var("MIGRATIONS_DATABASE_URL")
-        .map_err(|_| io::Error::other("MIGRATIONS_DATABASE_URL is required"))?;
+    // Fetch PostgreSQL credentials — DATABASE_URL directly in CI/test,
+    // AWS Secrets Manager in production.
+    let database_url = resolve_postgres_write_url_lazy()
+        .await
+        .map_err(|err| io::Error::other(format!("database credentials: {err}")))?;
     let bootstrap_path = migrations_directory.join(BOOTSTRAP);
     let bootstrap = fs::read_to_string(&bootstrap_path)?;
 

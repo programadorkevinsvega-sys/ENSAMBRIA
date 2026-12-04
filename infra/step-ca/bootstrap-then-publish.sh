@@ -29,10 +29,10 @@
 #       --region us-east-1 \
 #       --ssm-prefix /ensambria/staging \
 #       --trust-anchor-name ensambria-staging-step-ca \
-#       --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8 \
-#       --step-ca-role-arn arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm \
-#       --postgres-role-arn arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm \
-#       --postgres-profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9
+#       --profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501 \
+#       --step-ca-role-arn arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm \
+#       --postgres-role-arn arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm \
+#       --postgres-profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d
 
 set -euo pipefail
 
@@ -243,7 +243,7 @@ if [[ "$PHASE" == publish ]]; then
   # Trust anchor, roles y perfiles ya fueron creados desde la máquina de administración.
   # La VM solo publica certificados y secretos.
   ROOT_CA_PEM=$(cat "$DATA_DIR/certs/root_ca.crt")
-  TRUST_ANCHOR_ARN="arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931"
+  TRUST_ANCHOR_ARN="arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34"
   log "Trust anchor y perfiles ya configurados (creados desde máquina de administración)"
 
   # Publicar parámetros en SSM

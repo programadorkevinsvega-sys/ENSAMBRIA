@@ -71,7 +71,7 @@ for line in lines:
 block = [
     "[profile ensambria-postgres]",
     "region = us-east-1",
-    "credential_process = /usr/local/bin/aws_signing_helper credential-process --certificate /etc/ensambria/credentials/postgres-vm/service.crt --private-key /etc/ensambria/credentials/postgres-vm/service.key --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931 --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9 --role-arn arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm --region us-east-1",
+    "credential_process = /usr/local/bin/aws_signing_helper credential-process --certificate /etc/ensambria/credentials/postgres-vm/service.crt --private-key /etc/ensambria/credentials/postgres-vm/service.key --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34 --profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d --role-arn arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm --region us-east-1",
 ]
 while kept and not kept[-1].strip():
     kept.pop()

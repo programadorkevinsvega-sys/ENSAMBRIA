@@ -59,7 +59,7 @@ install -o root -g root -m 0644 "$NEW_CERT" "$CERT_DIR/service.crt.next"
 mv -Tf "$CERT_DIR/service.crt.next" "$CERT"
 if ! caller_arn=$(env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
   -u AWS_DEFAULT_PROFILE AWS_PROFILE="$AWS_PROFILE_NAME" "$AWS" sts get-caller-identity --query Arn --output text 2>/dev/null) \
-  || [[ "$caller_arn" != arn:aws:sts::965010002417:assumed-role/ensambria-staging-postgres-vm/* ]]; then
+  || [[ "$caller_arn" != arn:aws:sts::939529920494:assumed-role/ensambria-staging-postgres-vm/* ]]; then
   install -o root -g root -m 0644 "$OLD_CERT" "$CERT_DIR/service.crt.rollback"
   mv -Tf "$CERT_DIR/service.crt.rollback" "$CERT"
   die "renewed identity cannot assume its IAM Roles Anywhere role; previous certificate restored"

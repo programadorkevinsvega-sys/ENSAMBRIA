@@ -33,7 +33,7 @@ de step-ca (`secretos`) salvo step-ca y node_exporter. No mezcles servicios entr
 Cada proceso que se conecta a PostgreSQL, Redis o NATS debe tener:
 - Su propio certificado mTLS emitido por step-ca
 - Su propio perfil AWS (`ensambria-staging`) en `/root/.aws/config` usando `aws_signing_helper`
-- Su propio rol IAM con permisos mínimos en `aws-stack-2` (cuenta `965010002417`)
+- Su propio rol IAM con permisos mínimos en `aws-stack-2` (cuenta `939529920494`)
 
 Si la aplicación aún no tiene certificado ni identidad AWS, seguir primero
 `infra/step-ca/ENROLL-SERVICE.md` completo antes de continuar aquí.
@@ -41,7 +41,7 @@ Si la aplicación aún no tiene certificado ni identidad AWS, seguir primero
 ### Perfil AWS correcto — siempre `ensambria-staging`
 
 ```
-Cuenta:    965010002417  (aws-stack-2)
+Cuenta:    939529920494  (aws-stack-2)
 Región:    us-east-1
 Perfil:    ensambria-staging
 ```
@@ -51,7 +51,7 @@ los recursos de ENSAMBRIA. Verificar siempre antes de cualquier operación AWS:
 
 ```bash
 AWS_PROFILE=ensambria-staging aws sts get-caller-identity
-# Debe devolver Account: 965010002417
+# Debe devolver Account: 939529920494
 ```
 
 **Perfiles con nombre distinto en VMs existentes:** algunas VMs tienen el perfil
@@ -71,9 +71,9 @@ region = us-east-1
 credential_process = /usr/local/bin/aws_signing_helper credential-process \
   --certificate /etc/ensambria/credentials/<servicio>-vm/service.crt \
   --private-key /etc/ensambria/credentials/<servicio>-vm/service.key \
-  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931 \
-  --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/<PROFILE-ID> \
-  --role-arn arn:aws:iam::965010002417:role/ensambria-staging-<servicio>-vm \
+  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34 \
+  --profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/<PROFILE-ID> \
+  --role-arn arn:aws:iam::939529920494:role/ensambria-staging-<servicio>-vm \
   --region us-east-1
 ```
 
@@ -180,7 +180,7 @@ Ver `docs/rules/ENSAMBRIA_Connection_Pooling_PostgreSQL.md` para la política de
 {
   "Effect": "Allow",
   "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-  "Resource": "arn:aws:secretsmanager:us-east-1:965010002417:secret:ensambria/staging/postgres/<nombre-app>*"
+  "Resource": "arn:aws:secretsmanager:us-east-1:939529920494:secret:ensambria/staging/postgres/<nombre-app>*"
 }
 ```
 
@@ -192,7 +192,7 @@ Más los permisos de Parameter Store para leer el CA bundle (ya incluidos en el 
   "Effect": "Allow",
   "Action": "ssm:GetParameter",
   "Resource": [
-    "arn:aws:ssm:us-east-1:965010002417:parameter/ensambria/staging/pki/step-ca/*"
+    "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/pki/step-ca/*"
   ]
 }
 ```
@@ -277,7 +277,7 @@ redis-cli --tls \
 {
   "Effect": "Allow",
   "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-  "Resource": "arn:aws:secretsmanager:us-east-1:965010002417:secret:ensambria/staging/redis/acl*"
+  "Resource": "arn:aws:secretsmanager:us-east-1:939529920494:secret:ensambria/staging/redis/acl*"
 }
 ```
 
@@ -332,7 +332,7 @@ async_nats::ConnectOptions::new()
 {
   "Effect": "Allow",
   "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-  "Resource": "arn:aws:secretsmanager:us-east-1:965010002417:secret:ensambria/staging/nats/<nombre-app>*"
+  "Resource": "arn:aws:secretsmanager:us-east-1:939529920494:secret:ensambria/staging/nats/<nombre-app>*"
 }
 ```
 
@@ -357,7 +357,7 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 - [ ] Seguido `infra/step-ca/ENROLL-SERVICE.md` completo — certificado mTLS emitido
 - [ ] CA bundle (`root_ca.crt` + `intermediate_ca.crt` → `ca-bundle.crt`) creado con `tee`, no con `echo >`
 - [ ] `openssl verify -CAfile ca-bundle.crt service.crt` responde `OK`
-- [ ] Perfil `ensambria-staging` en `/root/.aws/config` apunta a cuenta `965010002417`
+- [ ] Perfil `ensambria-staging` en `/root/.aws/config` apunta a cuenta `939529920494`
 - [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto
 - [ ] Prueba de acceso denegado fuera de scope falla con `AccessDeniedException`
 - [ ] Secreto de PostgreSQL existe y la app puede leerlo con `ensambria-staging`
@@ -382,15 +382,15 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 
 | Recurso IAM | ARN |
 |---|---|
-| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
-| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
-| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
-| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
-| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
-| Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
-| Rol redis VM | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
-| Rol NATS VM | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
-| Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
+| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/0e33b3b3-d74b-4b11-b0f3-51e860f3ccf7` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
+| Rol postgres VM | `arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm` |
+| Rol redis VM | `arn:aws:iam::939529920494:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `arn:aws:iam::939529920494:role/ensambria-staging-nats-vm` |
+| Rol step-ca VM | `arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm` |
 
 ---
 

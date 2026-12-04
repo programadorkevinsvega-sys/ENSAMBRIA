@@ -112,7 +112,7 @@ con instance profile. Esta VM es un VPS con IAM Roles Anywhere. El script debe
 usar `AWS_PROFILE=ensambria-staging` explícitamente en cada llamada a `aws`. Ver
 el fix en `infra/step-ca/refresh-secrets.sh`.
 
-Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `965010002417`).
+Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `939529920494`).
 Leer `.github/skills/mtls-aws-workload-identity/SKILL.md` antes de tocar AWS.
 Nunca trabajar en el perfil `default` (cuenta `939529920494`).
 
@@ -305,9 +305,9 @@ region = us-east-1
 credential_process = /usr/local/bin/aws_signing_helper credential-process \
   --certificate ${CERT_DIR}/service.crt \
   --private-key ${CERT_DIR}/service.key \
-  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931 \
-  --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/<PROFILE-ID> \
-  --role-arn arn:aws:iam::965010002417:role/ensambria-staging-<servicio>-vm \
+  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34 \
+  --profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/<PROFILE-ID> \
+  --role-arn arn:aws:iam::939529920494:role/ensambria-staging-<servicio>-vm \
   --region us-east-1
 EOF
 
@@ -321,7 +321,7 @@ chmod 0600 /root/.aws/config
 Ambas pruebas son obligatorias:
 
 ```bash
-# Debe devolver el rol correcto en la cuenta 965010002417
+# Debe devolver el rol correcto en la cuenta 939529920494
 AWS_PROFILE=ensambria-staging aws sts get-caller-identity
 
 # Debe fallar con AccessDeniedException — confirma mínimo privilegio
@@ -381,7 +381,7 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 - [ ] `aws_signing_helper` instalado en la VM
 - [ ] Rol IAM y profile de Roles Anywhere verificados o creados en `aws-stack-2`
 - [ ] Perfil `ensambria-staging` (no otro nombre) en `/root/.aws/config`
-- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto en `965010002417`
+- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto en `939529920494`
 - [ ] Prueba de acceso denegado fuera del scope falla con `AccessDeniedException`
 - [ ] Servicio instalado y arrancado **después** de verificar credenciales AWS
 - [ ] Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
@@ -402,15 +402,15 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 
 | Recurso | ARN |
 |---|---|
-| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
-| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
-| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
-| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
-| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
-| Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
-| Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
-| Rol redis VM | `arn:aws:iam::965010002417:role/ensambria-staging-redis-vm` |
-| Rol NATS VM | `arn:aws:iam::965010002417:role/ensambria-staging-nats-vm` |
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
+| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/0e33b3b3-d74b-4b11-b0f3-51e860f3ccf7` |
+| Rol step-ca VM | `arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm` |
+| Rol postgres VM | `arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm` |
+| Rol redis VM | `arn:aws:iam::939529920494:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `arn:aws:iam::939529920494:role/ensambria-staging-nats-vm` |
 
 Para un servicio nuevo, seguir el Paso 2 de
 `.github/skills/mtls-aws-workload-identity/SKILL.md` para crear su propio rol y profile.

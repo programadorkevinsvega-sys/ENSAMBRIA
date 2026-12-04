@@ -34,6 +34,12 @@ REQUIRED_SECTIONS = (
     "## Mantenimiento",
 )
 SKILL_SOURCES = {
+    "mtls-aws-workload-identity": (
+        "docs/adr/ADR-0013-aws-configuration-secrets-mtls.md",
+        "ARCHITECTURE_RULES.md",
+        "infra/step-ca/ENROLL-SERVICE.md",
+        "infra/CONNECT-SERVICE.md",
+    ),
     "enterprise-architecture-governance": (
         "docs/rules/ENSAMBRIA_architecture_doc_engineering_governance_standard.md",
         "docs/rules/ENSAMBRIA_github_repository_governance_and_engineering_rules.md",
@@ -105,6 +111,7 @@ SKILL_SOURCES = {
 }
 AGENT_PROFILES = {
     "ENSAMBRIA-coordinator": "Enterprise Architecture Governance",
+    "mtls-aws-workload-identity": "mTLS and AWS Workload Identity",
     "enterprise-architecture-governance": "Architecture Governance Specialist",
     "rust-enterprise-architecture": "Rust Enterprise Architecture",
     "rust-quality-engineering": "Rust Quality Engineering",

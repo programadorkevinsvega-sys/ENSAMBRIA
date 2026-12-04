@@ -1,0 +1,26 @@
+[Unit]
+Description=Renew ENSAMBRIA NATS mTLS certificates with step-ca
+Wants=network-online.target nats-native.service
+After=network-online.target nats-native.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/bin/bash /usr/local/sbin/ensambria-nats-certificate-renew
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadOnlyPaths=/etc/ensambria/nats/nats.env /etc/ensambria/credentials/nats/root_ca.crt /etc/ensambria/credentials/nats/ca-bundle.crt
+ReadWritePaths=/etc/ensambria/credentials/nats /run/lock
+MemoryMax=128M
+TasksMax=32
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

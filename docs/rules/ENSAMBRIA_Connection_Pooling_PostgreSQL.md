@@ -92,7 +92,7 @@ Cada proceso debe permitir configurar, como mínimo:
 - Límites de concurrencia para operaciones costosas.
 - Parámetros TLS y verificación del certificado, según el entorno.
 
-Los secretos no deben quedar en el repositorio, archivos versionados, imágenes frontend ni logs. Para ENSAMBRIA, obtenerlos desde AWS Secrets Manager según ADR-0013 con la identidad IAM mínima del proceso; otro proveedor requiere decisión aprobada y registrada antes de sustituirlo.
+Los secretos no deben quedar en el repositorio, archivos versionados, imágenes frontend ni logs. Conforme a ADR-0013, el patrón general de ENSAMBRIA usa AWS Secrets Manager; **PostgreSQL de staging es la excepción aprobada por instrucción expresa del propietario**: almacena sus secretos en AWS Parameter Store como `SecureString` con KMS, bajo paths IAM mínimos, y el instalador gestiona las credenciales generadas/rotadas. Otro proveedor o una excepción para otro workload requiere decisión aprobada y registrada.
 
 ### 3.2 Compartir el pool dentro del proceso
 
@@ -316,7 +316,7 @@ Definir umbrales de alerta a partir de la capacidad medida y los SLO del sistema
 
 - TLS para conexiones PostgreSQL cuando la topología lo requiera, validando certificados y autoridades de confianza.
 - Credenciales distintas por backend y entorno.
-- Secretos obtenidos desde AWS Secrets Manager conforme a ADR-0013, o desde el proveedor alternativo explícitamente aprobado para ese entorno.
+- Secretos obtenidos desde AWS Secrets Manager conforme a ADR-0013, excepto PostgreSQL staging, que utiliza Parameter Store `SecureString` con la excepción acotada documentada en ADR-0013.
 - Rotación de credenciales con procedimiento probado.
 - Permisos SQL mínimos.
 - Sin credenciales de producción en código, frontend, logs o CI.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Renueva el certificado mTLS de la VM ENSAMBRIA
+After=network-online.target docker.service ensambria-step-ca.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ensambria-renew-vm-cert
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ensambria-renew-vm-cert

@@ -761,6 +761,8 @@ El propietario confirmó que Tenant Portal web se entrega en Fase 5.2 y ENSAMBRI
 - [ADR-0011: Migración a organización GitHub y Rulesets organizacionales](adr/ADR-0011-migracion-organizacion-rulesets-deprecacion-branch-protection.md)
 - [ADR-0012: Fronteras modulares ejecutables](adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md)
 - [ADR-0013: AWS para configuración, secretos y mTLS](adr/ADR-0013-aws-configuration-secrets-mtls.md)
+- [ADR-0014: Identidades TLS acotadas para node-exporter de Redis y secretos](adr/ADR-0014-node-exporter-host-tls-identities.md)
+- [ADR-0015: Identidad TLS acotada para process-exporter de Redis](adr/ADR-0015-redis-process-exporter-tls-identity.md)
 
 Este registro se actualiza al verificar entregables, decisiones, owners y evidencia. No cambia por sí solo las fuentes normativas, no declara aprobación legal y no sustituye PR, revisión humana ni controles de GitHub.
 

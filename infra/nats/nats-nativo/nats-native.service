@@ -1,7 +1,8 @@
 [Unit]
 Description=ENSAMBRIA native NATS JetStream server (single node)
-After=network-online.target
+After=network-online.target nats-secrets-refresh.service nats-vpc-firewall.service
 Wants=network-online.target
+Requires=nats-secrets-refresh.service nats-vpc-firewall.service
 
 [Service]
 Type=simple

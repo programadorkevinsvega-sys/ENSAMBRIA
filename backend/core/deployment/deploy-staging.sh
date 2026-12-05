@@ -620,6 +620,9 @@ for required_variable in \
     CORE_METRICS_LISTEN_ADDRESS \
     CORE_HEALTH_CHECK_INTERVAL_MS \
     CORE_HEALTH_CHECK_TIMEOUT_MS \
+    TLS_CA_BUNDLE \
+    TLS_CERT \
+    TLS_KEY \
     BUSINESS_HTTP_LISTEN_ADDRESS \
     CORE_PUBLIC_BASE_URL \
     CORE_MFA_ENCRYPTION_KEY_VERSION \
@@ -628,6 +631,22 @@ for required_variable in \
 do
     grep -q "^${required_variable}=." "$environment_file" \
         || fail "required CORE application setting is missing: ${required_variable}"
+done
+
+tls_ca_bundle="$(sed -n 's/^TLS_CA_BUNDLE=//p' "$environment_file")"
+tls_certificate="$(sed -n 's/^TLS_CERT=//p' "$environment_file")"
+tls_private_key="$(sed -n 's/^TLS_KEY=//p' "$environment_file")"
+for tls_path in "$tls_ca_bundle" "$tls_certificate" "$tls_private_key"; do
+    [[ "$tls_path" == /etc/ensambria/credentials/* ]] \
+        || fail "PostgreSQL TLS path must be under /etc/ensambria/credentials"
+    [[ -f "$tls_path" && ! -L "$tls_path" ]] \
+        || fail "required PostgreSQL TLS file is missing or invalid"
+done
+for runtime_user in "$service_user" "$business_service_user" "$migrator_user"; do
+    for tls_path in "$tls_ca_bundle" "$tls_certificate" "$tls_private_key"; do
+        runuser -u "$runtime_user" -- test -r "$tls_path" \
+            || fail "PostgreSQL TLS material is not readable by ${runtime_user}: ${tls_path}"
+    done
 done
 
 for forbidden_variable in \

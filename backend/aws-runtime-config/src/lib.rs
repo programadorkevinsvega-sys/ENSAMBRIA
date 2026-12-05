@@ -216,14 +216,20 @@ pub async fn resolve_postgres_pool_limit(
     direct_url_variable: &'static str,
     ci_default: u32,
 ) -> Result<u32, SecretError> {
-    if let Ok(value) = env::var(override_variable) {
-        return value
-            .parse::<u32>()
-            .ok()
-            .filter(|value| *value > 0)
-            .ok_or(SecretError::InvalidVariable(override_variable));
-    }
-    if env::var(direct_url_variable).is_ok() {
+    let direct_url_is_set = env::var(direct_url_variable)
+        .is_ok_and(|value| !value.is_empty());
+
+    // Environment overrides are accepted only by ephemeral CI/test runs
+    // that explicitly inject a direct database URL. Staging always gets its
+    // budget from Parameter Store, even if a stale pool variable is present.
+    if direct_url_is_set {
+        if let Ok(value) = env::var(override_variable) {
+            return value
+                .parse::<u32>()
+                .ok()
+                .filter(|value| *value > 0)
+                .ok_or(SecretError::InvalidVariable(override_variable));
+        }
         return Ok(ci_default);
     }
 

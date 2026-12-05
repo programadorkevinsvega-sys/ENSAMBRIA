@@ -229,13 +229,12 @@ jobs:
           # dependencies. PostgreSQL role credentials and pool values are read
           # directly from SSM Parameter Store by each runtime process.
           for name in NATS_SECRET_ID REDIS_SECRET_ID \
-                      TLS_CA_BUNDLE TLS_CERT TLS_KEY \
                       CORE_PUBLIC_BASE_URL CORE_MFA_ENCRYPTION_KEY_VERSION \
                       CORE_MFA_ENCRYPTION_KEY_HEX CORE_AUTH_RATE_LIMIT_SECRET_HEX; do
             if grep -qE "^${name}=.+" "$env_file"; then state=present; else state=missing; fi
             printf 'env_%s=%s\n' "$name" "$state"
           done
-          for name in NATS_SECRET_ID REDIS_SECRET_ID TLS_CA_BUNDLE TLS_CERT TLS_KEY \
+          for name in NATS_SECRET_ID REDIS_SECRET_ID \
                       CORE_PUBLIC_BASE_URL CORE_MFA_ENCRYPTION_KEY_VERSION \
                       CORE_MFA_ENCRYPTION_KEY_HEX CORE_AUTH_RATE_LIMIT_SECRET_HEX; do
             grep -qE "^${name}=.+" "$env_file"

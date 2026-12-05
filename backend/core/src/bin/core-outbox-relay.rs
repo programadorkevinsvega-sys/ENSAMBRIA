@@ -14,7 +14,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         )
         .init();
     let database_url =
-        resolve_postgres_url_for_role("core_outbox_relay", "CORE_OUTBOX_DATABASE_URL").await?;
+        resolve_postgres_url_for_role("core_outbox_relay", "CORE_OUTBOX_DATABASE_URL", "backend-core").await?;
     let max_connections = resolve_postgres_pool_limit(
         "worker-pool-max",
         "CORE_OUTBOX_DATABASE_MAX_CONNECTIONS",

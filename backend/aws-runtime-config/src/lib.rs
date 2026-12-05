@@ -94,13 +94,19 @@ pub struct TlsPaths {
 }
 
 impl TlsPaths {
-    /// Reads non-secret PostgreSQL client-certificate file paths from the
-    /// shared environment. The private-key contents never enter the env file.
-    pub fn from_env() -> Result<Self, SecretError> {
+    /// Selects the local client certificate belonging to the calling backend.
+    /// These are separate from the root-only app-principal certificate used
+    /// exclusively by IAM Roles Anywhere.
+    pub fn for_service(identity: &'static str) -> Result<Self, SecretError> {
+        let directory = match identity {
+            "backend-core" => "/etc/ensambria/credentials/backend-core",
+            "backend-business" => "/etc/ensambria/credentials/backend-business",
+            _ => return Err(SecretError::InvalidVariable("PostgreSQL TLS identity")),
+        };
         Ok(Self {
-            ca_bundle: required_env("TLS_CA_BUNDLE")?,
-            cert: required_env("TLS_CERT")?,
-            key: required_env("TLS_KEY")?,
+            ca_bundle: format!("{directory}/ca-bundle.crt"),
+            cert: format!("{directory}/service.crt"),
+            key: format!("{directory}/service.key"),
         })
     }
 }
@@ -139,6 +145,7 @@ struct PostgresRoleParameter {
 pub async fn resolve_postgres_url_for_role(
     role: &'static str,
     direct_url_variable: &'static str,
+    tls_identity: &'static str,
 ) -> Result<String, SecretError> {
     if let Ok(url) = env::var(direct_url_variable) {
         if !url.is_empty() {
@@ -182,7 +189,7 @@ pub async fn resolve_postgres_url_for_role(
         return Err(SecretError::InvalidPostgresRoleParameter { parameter_name });
     }
 
-    let tls = TlsPaths::from_env()?;
+    let tls = TlsPaths::for_service(tls_identity)?;
     let url = format!(
         "postgresql://{}:{}@{}:{}/{}?sslmode=verify-full&sslrootcert={}&sslcert={}&sslkey={}",
         urlencoded(&credentials.username),
@@ -439,6 +446,22 @@ mod tests {
         assert!(valid_postgres_database("ensambria"));
         assert!(!valid_postgres_database("ensambria/db"));
     }
+
+    #[test]
+    fn separates_backend_database_client_certificates_from_iam_identity() {
+        let core = super::TlsPaths::for_service("backend-core").unwrap();
+        assert_eq!(core.ca_bundle, "/etc/ensambria/credentials/backend-core/ca-bundle.crt");
+        assert_eq!(core.cert, "/etc/ensambria/credentials/backend-core/service.crt");
+        assert_eq!(core.key, "/etc/ensambria/credentials/backend-core/service.key");
+
+        let business = super::TlsPaths::for_service("backend-business").unwrap();
+        assert_eq!(business.ca_bundle, "/etc/ensambria/credentials/backend-business/ca-bundle.crt");
+        assert_eq!(business.cert, "/etc/ensambria/credentials/backend-business/service.crt");
+        assert_eq!(business.key, "/etc/ensambria/credentials/backend-business/service.key");
+
+        assert!(super::TlsPaths::for_service("app-principal").is_err());
+    }
+
 
     #[test]
     fn keeps_tls_file_paths_separate_from_database_role_parameters() {

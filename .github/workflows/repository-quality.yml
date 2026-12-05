@@ -162,12 +162,14 @@ jobs:
           PY
           python3 -m unittest discover -s scripts -p 'test_*.py'
           python3 scripts/validate_engineering_skills.py
-  # Run the full quality and integration matrix for code/configuration changes.
+  # Run the full quality and integration matrix before merge (PR/merge_group).
+  # A push to protected main reuses the mandatory PR checks and runs only the
+  # post-merge gate plus the separately required dependency-security check.
   # Documentation-only changes use the dedicated file-validation job above.
   rust-workspace-quality:
     name: rust-workspace-quality
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -204,7 +206,7 @@ jobs:
   protobuf-contracts:
     name: protobuf-contracts
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -222,13 +224,16 @@ jobs:
 
   deployment-contract:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     name: deployment-contract
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check out repository
+      - name: Check out repository history for migration compatibility checks
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Validate staging deployment scripts and systemd contract
         shell: bash
         run: |
@@ -254,7 +259,11 @@ jobs:
           grep -Fq 'StartLimitBurst=5' backend/business/deployment/ensambria-business.service
           grep -Fq 'chmod 0550' backend/core/deployment/deploy-staging.sh
           git fetch --no-tags origin main:refs/remotes/origin/main
-          mapfile -t changed_migrations < <(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)
+          changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"
+          changed_migrations=()
+          if [[ -n "$changed_migrations_output" ]]; then
+            mapfile -t changed_migrations <<< "$changed_migrations_output"
+          fi
           for migration in "${changed_migrations[@]}"; do
             [[ -f "$migration" ]] || { echo "Migration files cannot be deleted during automatic deployment: $migration" >&2; exit 1; }
           done
@@ -295,15 +304,28 @@ jobs:
           grep -Fq 'change-classification' .github/workflows/repository-quality.yml
           grep -Fq 'needs.change-classification.outputs.docs_only !=' .github/workflows/core-staging-deploy.yml
           grep -Fq "if: github.event_name == 'push'" .github/workflows/repository-quality.yml
+          test "$(grep -Fxc "    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'" .github/workflows/repository-quality.yml)" -eq 6
+          grep -Fq '      - main-push-gate' .github/workflows/repository-quality.yml
+          grep -Fq 'MAIN_PUSH_GATE_RESULT:' .github/workflows/repository-quality.yml
+          grep -Fq 'fetch-depth: 0' .github/workflows/repository-quality.yml
+          grep -Fq 'changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"' .github/workflows/repository-quality.yml
+          grep -Fq 'if [[ "$EVENT_NAME" == push ]]' .github/workflows/repository-quality.yml
           grep -Fq 'needs:' .github/workflows/repository-quality.yml
           grep -Fq 'tags: tag:ci' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'tags: tag:ci' .github/workflows/postgres-admin.yml
           ! grep -Fq 'tag:core-staging-deployer' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'tag:core-staging-deployer' .github/workflows/postgres-admin.yml
+          ! grep -Fq 'DEPLOY_SSH_KEY' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'DEPLOY_SSH_KEY' .github/workflows/postgres-admin.yml
+          ! grep -Fq 'id_ed25519' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'id_ed25519' .github/workflows/postgres-admin.yml
+          grep -Fq 'Tailscale SSH' docs/operations/postgres-admin.md
           grep -Fq 'ref: ${{ github.event.workflow_run.head_sha }}' .github/workflows/core-staging-deploy.yml
 
   postgres-integration:
     name: postgres-integration
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -678,7 +700,7 @@ jobs:
   redis-ha-integration:
     name: redis-ha-integration
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -883,7 +905,7 @@ jobs:
   nats-jetstream-ha-integration:
     name: nats-jetstream-ha-integration
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -922,12 +944,15 @@ jobs:
       - redis-ha-integration
       - nats-jetstream-ha-integration
       - security-dependencies
+      - main-push-gate
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - name: Require every CI suite to pass
         env:
+          EVENT_NAME: ${{ github.event_name }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          MAIN_PUSH_GATE_RESULT: ${{ needs.main-push-gate.result }}
           DOCS_RESULT: ${{ needs.documentation-validation.result }}
           RUST_WORKSPACE_RESULT: ${{ needs.rust-workspace-quality.result }}
           DEPLOYMENT_CONTRACT_RESULT: ${{ needs.deployment-contract.result }}
@@ -938,6 +963,18 @@ jobs:
           SECURITY_RESULT: ${{ needs.security-dependencies.result }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == push ]]; then
+            if [[ "$MAIN_PUSH_GATE_RESULT" != success || "$SECURITY_RESULT" != success ]]; then
+              echo "Post-merge gate or required dependency-security check failed (main gate: $MAIN_PUSH_GATE_RESULT; security: $SECURITY_RESULT)." >&2
+              exit 1
+            fi
+            if [[ "$DOCS_ONLY" == true && "$DOCS_RESULT" != success ]]; then
+              echo "Documentation validation failed on main push (docs: $DOCS_RESULT)." >&2
+              exit 1
+            fi
+            echo "Protected main push passed. The active ruleset requires the complete repository-quality and security checks on the PR; integration suites are not repeated after merge."
+            exit 0
+          fi
           if [[ "$DOCS_ONLY" == true ]]; then
             if [[ "$DOCS_RESULT" != success || "$SECURITY_RESULT" != success ]]; then
               echo "Documentation checks or required security check did not pass (docs: $DOCS_RESULT; security: $SECURITY_RESULT)." >&2

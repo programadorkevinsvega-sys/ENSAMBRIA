@@ -124,21 +124,16 @@ jobs:
             SHA256SUMS core core-migrate core-email-worker business business-migrate migrations business-migrations
           echo "path=$package" >> "$GITHUB_OUTPUT"
 
-      - name: Validate staging connection settings
+      - name: Validate Tailscale SSH deployment settings
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
         run: |
+          set -Eeuo pipefail
           [[ -n "$CORE_STAGING_HOST" ]]
           [[ "$CORE_STAGING_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
-          [[ -n "$DEPLOY_SSH_KEY" ]]
           [[ -n "$TS_OAUTH_CLIENT_ID" ]]
           [[ -n "$TS_OAUTH_SECRET" ]]
-          install -m 0700 -d "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_ed25519"
-          chmod 0600 "$HOME/.ssh/id_ed25519"
-          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
 
       - name: Connect runner to the staging tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
@@ -150,36 +145,26 @@ jobs:
           hostname: github-core-staging
           ping: ${{ vars.CORE_STAGING_HOST }}
 
+      - name: Verify Tailscale SSH authorization on the staging VM
+        run: |
+          ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+            "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
+            'test "$(id -un)" = ubuntu'
+
       - name: Deploy all ENSAMBRIA services and apply both schemas
         env:
           REMOTE_DIRECTORY: /tmp/ensambria-core-${{ github.run_id }}-${{ github.run_attempt }}
           CORE_PACKAGE: ${{ steps.package.outputs.path }}
         run: |
+          target="${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}"
+          ssh_options=(-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes)
           cleanup_remote_directory() {
-            ssh \
-              -i "$HOME/.ssh/id_ed25519" \
-              -o IdentitiesOnly=yes \
-              -o BatchMode=yes \
-              -o ConnectTimeout=20 \
-              -o StrictHostKeyChecking=accept-new \
-              "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
-              "rm -rf -- '${REMOTE_DIRECTORY}'"
+            ssh "${ssh_options[@]}" "$target" "rm -rf -- '${REMOTE_DIRECTORY}'"
           }
           trap cleanup_remote_directory EXIT
-          ssh \
-            -i "$HOME/.ssh/id_ed25519" \
-            -o IdentitiesOnly=yes \
-            -o BatchMode=yes \
-            -o ConnectTimeout=20 \
-            -o StrictHostKeyChecking=accept-new \
-            "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
-            "mkdir -m 0700 '${REMOTE_DIRECTORY}'"
-          scp \
-            -i "$HOME/.ssh/id_ed25519" \
-            -o IdentitiesOnly=yes \
-            -o BatchMode=yes \
-            -o ConnectTimeout=20 \
-            -o StrictHostKeyChecking=accept-new \
+          # SSH authentication is provided by Tailscale SSH, not a static key file.
+          ssh "${ssh_options[@]}" "$target" "mkdir -m 0700 '${REMOTE_DIRECTORY}'"
+          scp "${ssh_options[@]}" \
             "$CORE_PACKAGE" \
             backend/core/deployment/deploy-staging.sh \
             scripts/validate_staging_package.py \
@@ -190,25 +175,17 @@ jobs:
             backend/business/deployment/ensambria-business-migrate.service \
             backend/core/deployment/ensambria-env-reload.service \
             backend/core/deployment/ensambria-env-reload.path \
-            "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}:${REMOTE_DIRECTORY}/"
-          ssh \
-            -i "$HOME/.ssh/id_ed25519" \
-            -o IdentitiesOnly=yes \
-            -o BatchMode=yes \
-            -o ConnectTimeout=20 \
-            -o StrictHostKeyChecking=accept-new \
-            "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
+            "$target:${REMOTE_DIRECTORY}/"
+          ssh "${ssh_options[@]}" "$target" \
             "sudo -n bash '${REMOTE_DIRECTORY}/deploy-staging.sh' '${REMOTE_DIRECTORY}'"
 
       - name: Verify every ENSAMBRIA staging service on the VM
         run: |
-          # Reuse the existing staging tailnet access established by the deploy job.
+          # Reuse Tailscale SSH authorization established by the deploy job.
           ssh \
-            -i "$HOME/.ssh/id_ed25519" \
-            -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o ConnectTimeout=20 \
-            -o StrictHostKeyChecking=accept-new \
+            -o StrictHostKeyChecking=yes \
             "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
             "sudo -n bash -s" <<'REMOTE'
           set -Eeuo pipefail
@@ -259,6 +236,3 @@ jobs:
           printf 'business_http_health=ok\n'
           REMOTE
 
-      - name: Remove deployment SSH key
-        if: always()
-        run: rm -f -- "$HOME/.ssh/id_ed25519"

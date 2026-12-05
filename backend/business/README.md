@@ -19,7 +19,7 @@ using the existing IAM Roles Anywhere `ensambria-staging` workload identity:
 Each role parameter is an SSM `SecureString` JSON value with `username`, `password`,
 `database`, `host`, `port`, and `sslmode` fields. The username must match the requested
 PostgreSQL login. The runtime constructs the TLS connection string in memory using the
-VM's enrolled `app-principal` certificate; no connection URL or password is written to `.env`.
+backend-specific enrolled PostgreSQL client certificate; no IAM `app-principal` key, connection URL or password is written to `.env`.
 
 Pool budgets are read from SSM `String` parameters:
 `/ensambria/staging/postgres/capacity/client-pool-max` and

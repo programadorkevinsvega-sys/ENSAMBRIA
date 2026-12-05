@@ -17,6 +17,8 @@ readonly service_group=ensambria-core
 readonly migrator_user=ensambria-core-migrator
 readonly migrator_group=ensambria-core-migrator
 readonly artifact_group=ensambria-core-artifacts
+readonly core_db_client_group=ensambria-core-db-client
+readonly business_db_client_group=ensambria-business-db-client
 readonly install_root=/opt/apps/ensambria
 readonly release_root=/opt/apps/ensambria/releases
 readonly current_link=/opt/apps/ensambria/current
@@ -49,6 +51,52 @@ ensure_user() {
         || fail "unexpected service account configuration for ${user}"
     id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$artifact_group" \
         || usermod -aG "$artifact_group" "$user"
+}
+
+prepare_postgres_tls_clients() {
+    local directory group user path
+    ensure_group "$core_db_client_group"
+    ensure_group "$business_db_client_group"
+
+    for directory_group in "$core_db_client_group" "$business_db_client_group"; do
+        case "$directory_group" in
+            "$core_db_client_group") directory=/etc/ensambria/credentials/backend-core ;;
+            "$business_db_client_group") directory=/etc/ensambria/credentials/backend-business ;;
+        esac
+        [[ -d "$directory" && ! -L "$directory" ]] \
+            || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
+        chown "root:${directory_group}" -- "$directory" \
+            || fail "could not set PostgreSQL certificate directory group at ${directory}"
+        chmod 0750 -- "$directory" \
+            || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
+        for file in ca-bundle.crt service.crt service.key; do
+            path="${directory}/${file}"
+            [[ -f "$path" && ! -L "$path" ]] \
+                || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
+            chown "root:${directory_group}" -- "$path" \
+                || fail "could not set PostgreSQL client certificate group at ${path}"
+            chmod 0640 -- "$path" \
+                || fail "could not set PostgreSQL client certificate permissions at ${path}"
+        done
+    done
+
+    usermod -aG "$core_db_client_group" "$service_user"
+    usermod -aG "$core_db_client_group" "$migrator_user"
+    usermod -aG "$business_db_client_group" "$business_service_user"
+    usermod -aG "$business_db_client_group" "$migrator_user"
+
+    for user in "$service_user" "$migrator_user"; do
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-core/${file}" \
+                || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
+        done
+    done
+    for user in "$business_service_user" "$migrator_user"; do
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-business/${file}" \
+                || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
+        done
+    done
 }
 
 prepare_postgres_ssm_access() {
@@ -536,6 +584,7 @@ ensure_group "$business_service_group"
 ensure_user "$service_user" "$service_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
+prepare_postgres_tls_clients
 prepare_postgres_ssm_access
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
@@ -620,9 +669,6 @@ for required_variable in \
     CORE_METRICS_LISTEN_ADDRESS \
     CORE_HEALTH_CHECK_INTERVAL_MS \
     CORE_HEALTH_CHECK_TIMEOUT_MS \
-    TLS_CA_BUNDLE \
-    TLS_CERT \
-    TLS_KEY \
     BUSINESS_HTTP_LISTEN_ADDRESS \
     CORE_PUBLIC_BASE_URL \
     CORE_MFA_ENCRYPTION_KEY_VERSION \
@@ -631,22 +677,6 @@ for required_variable in \
 do
     grep -q "^${required_variable}=." "$environment_file" \
         || fail "required CORE application setting is missing: ${required_variable}"
-done
-
-tls_ca_bundle="$(sed -n 's/^TLS_CA_BUNDLE=//p' "$environment_file")"
-tls_certificate="$(sed -n 's/^TLS_CERT=//p' "$environment_file")"
-tls_private_key="$(sed -n 's/^TLS_KEY=//p' "$environment_file")"
-for tls_path in "$tls_ca_bundle" "$tls_certificate" "$tls_private_key"; do
-    [[ "$tls_path" == /etc/ensambria/credentials/* ]] \
-        || fail "PostgreSQL TLS path must be under /etc/ensambria/credentials"
-    [[ -f "$tls_path" && ! -L "$tls_path" ]] \
-        || fail "required PostgreSQL TLS file is missing or invalid"
-done
-for runtime_user in "$service_user" "$business_service_user" "$migrator_user"; do
-    for tls_path in "$tls_ca_bundle" "$tls_certificate" "$tls_private_key"; do
-        runuser -u "$runtime_user" -- test -r "$tls_path" \
-            || fail "PostgreSQL TLS material is not readable by ${runtime_user}: ${tls_path}"
-    done
 done
 
 for forbidden_variable in \

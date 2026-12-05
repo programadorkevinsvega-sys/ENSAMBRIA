@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly service_name=ensambria-core.service
 readonly migration_service_name=ensambria-core-migrate.service
@@ -17,6 +17,7 @@ readonly service_group=ensambria-core
 readonly migrator_user=ensambria-core-migrator
 readonly migrator_group=ensambria-core-migrator
 readonly artifact_group=ensambria-core-artifacts
+readonly aws_group=ensambria-aws
 readonly install_root=/opt/apps/ensambria
 readonly release_root=/opt/apps/ensambria/releases
 readonly current_link=/opt/apps/ensambria/current
@@ -49,6 +50,161 @@ ensure_user() {
         || fail "unexpected service account configuration for ${user}"
     id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$artifact_group" \
         || usermod -aG "$artifact_group" "$user"
+    id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$aws_group" \
+        || usermod -aG "$aws_group" "$user"
+}
+
+prepare_aws_runtime_identity() {
+    local source_config=/root/.aws/config
+    local destination_config=/etc/ensambria/aws/config
+    local account
+
+    [[ -r "$source_config" ]] \
+        || fail "the existing IAM Roles Anywhere profile is missing at /root/.aws/config"
+    [[ -x /usr/local/bin/aws_signing_helper ]] \
+        || fail "aws_signing_helper is not installed at /usr/local/bin/aws_signing_helper"
+    command -v aws >/dev/null 2>&1 \
+        || fail "AWS CLI v2 is not installed on the application VM"
+
+    install -d -o root -g root -m 0755 /etc/ensambria
+    install -d -o root -g root -m 0755 /etc/ensambria/aws
+
+    python3 - "$source_config" "$destination_config" "$aws_group" <<'PY'
+import configparser
+import grp
+import os
+import pathlib
+import shlex
+import sys
+import tempfile
+
+source = pathlib.Path(sys.argv[1])
+destination = pathlib.Path(sys.argv[2])
+group_name = sys.argv[3]
+group_id = grp.getgrnam(group_name).gr_gid
+
+text = source.read_text(encoding="utf-8")
+parser = configparser.ConfigParser(interpolation=None)
+parser.read_string(text)
+section = "profile ensambria-staging"
+if not parser.has_section(section):
+    raise SystemExit("existing AWS config has no [profile ensambria-staging] section")
+
+region = parser.get(section, "region", fallback="")
+credential_process = parser.get(section, "credential_process", fallback="")
+if region != "us-east-1" or not credential_process:
+    raise SystemExit("existing ENSAMBRIA staging AWS profile is incomplete")
+arguments = shlex.split(credential_process)
+if len(arguments) < 3 or arguments[:2] != [
+    "/usr/local/bin/aws_signing_helper",
+    "credential-process",
+]:
+    raise SystemExit("existing AWS profile does not use aws_signing_helper credential-process")
+
+def option_value(name):
+    try:
+        index = arguments.index(name)
+        return pathlib.Path(arguments[index + 1])
+    except (ValueError, IndexError):
+        raise SystemExit(f"existing AWS profile is missing {name}")
+
+certificate = option_value("--certificate")
+private_key = option_value("--private-key")
+credential_dir = pathlib.Path("/etc/ensambria/credentials/app-principal")
+expected_certificate = credential_dir / "service.crt"
+expected_key = credential_dir / "service.key"
+if certificate != expected_certificate or private_key != expected_key:
+    raise SystemExit("AWS profile must use the existing app-principal workload certificate")
+
+credentials_root = pathlib.Path("/etc/ensambria/credentials")
+for directory, mode in ((credentials_root, 0o710), (credential_dir, 0o750)):
+    if directory.is_symlink() or not directory.is_dir():
+        raise SystemExit(f"invalid workload credential directory: {directory}")
+    os.chown(directory, 0, group_id)
+    os.chmod(directory, mode)
+
+for path, mode in (
+    (expected_certificate, 0o640),
+    (expected_key, 0o640),
+    (credential_dir / "ca-bundle.crt", 0o640),
+):
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"required app-principal credential file is missing or invalid: {path}")
+    os.chown(path, 0, group_id)
+    os.chmod(path, mode)
+
+lines = text.splitlines()
+header = f"[{section}]"
+try:
+    start = lines.index(header)
+except ValueError:
+    raise SystemExit("existing AWS profile section could not be isolated")
+end = next(
+    (index for index in range(start + 1, len(lines)) if lines[index].startswith("[")),
+    len(lines),
+)
+profile_text = "\n".join(lines[start:end]).strip() + "\n"
+fd, temporary_name = tempfile.mkstemp(prefix=".config.", dir=str(destination.parent))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
+        output.write(profile_text)
+        output.flush()
+        os.fsync(output.fileno())
+    os.chown(temporary_name, 0, 0)
+    os.chmod(temporary_name, 0o644)
+    os.replace(temporary_name, destination)
+except BaseException:
+    try:
+        os.unlink(temporary_name)
+    except FileNotFoundError:
+        pass
+    raise
+PY
+
+    for runtime_user in "$service_user" "$business_service_user" "$migrator_user"; do
+        account="$(runuser -u "$runtime_user" -- env \
+            AWS_CONFIG_FILE="$destination_config" \
+            AWS_PROFILE=ensambria-staging \
+            AWS_REGION=us-east-1 \
+            aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
+            || fail "IAM Roles Anywhere credentials are unavailable to ${runtime_user}"
+        [[ "$account" == "939529920494" ]] \
+            || fail "AWS profile for ${runtime_user} resolved to an unexpected account"
+    done
+
+    for role in \
+        core_identity_auth_runtime \
+        core_tenancy_runtime \
+        core_migrator \
+        core_email_worker \
+        core_outbox_relay \
+        business_establishment_catalog_runtime
+    do
+        account="$(runuser -u "$service_user" -- env \
+            AWS_CONFIG_FILE="$destination_config" \
+            AWS_PROFILE=ensambria-staging \
+            AWS_REGION=us-east-1 \
+            aws ssm get-parameter \
+                --name "/ensambria/staging/postgres/credentials/${role}" \
+                --with-decryption \
+                --query Parameter.Type --output text 2>/dev/null)" \
+            || fail "app-principal cannot read the PostgreSQL SecureString for role ${role}"
+        [[ "$account" == "SecureString" ]] \
+            || fail "PostgreSQL credential for role ${role} is not an SSM SecureString"
+    done
+
+    for capacity in client-pool-max worker-pool-max; do
+        account="$(runuser -u "$service_user" -- env \
+            AWS_CONFIG_FILE="$destination_config" \
+            AWS_PROFILE=ensambria-staging \
+            AWS_REGION=us-east-1 \
+            aws ssm get-parameter \
+                --name "/ensambria/staging/postgres/capacity/${capacity}" \
+                --query Parameter.Type --output text 2>/dev/null)" \
+            || fail "app-principal cannot read PostgreSQL capacity setting ${capacity}"
+        [[ "$account" == "String" ]] \
+            || fail "PostgreSQL capacity setting ${capacity} must be an SSM String"
+    done
 }
 
 ensure_directory() {
@@ -416,9 +572,11 @@ ensure_group "$service_group"
 ensure_group "$migrator_group"
 ensure_group "$artifact_group"
 ensure_group "$business_service_group"
+ensure_group "$aws_group"
 ensure_user "$service_user" "$service_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
+prepare_aws_runtime_identity
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
 ensure_directory "$release_root" "$artifact_group" 750
@@ -450,11 +608,23 @@ required = {
     "CORE_METRICS_LISTEN_ADDRESS": "127.0.0.1:22090",
     "BUSINESS_HTTP_LISTEN_ADDRESS": "127.0.0.1:22100",
 }
+postgres_managed = {
+    "AWS_PROFILE", "POSTGRES_SECRET_ID", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
+    "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL", "CORE_EMAIL_WORKER_DATABASE_URL",
+    "CORE_OUTBOX_DATABASE_URL", "CORE_DATABASE_MAX_CONNECTIONS",
+    "CORE_DATABASE_ACQUIRE_TIMEOUT_MS", "CORE_DATABASE_IDLE_TIMEOUT_MS",
+    "CORE_DATABASE_MAX_LIFETIME_MS", "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
+    "CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS", "CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS",
+    "CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS", "BUSINESS_DATABASE_MAX_CONNECTIONS",
+    "CORE_TENANCY_DATABASE_MAX_CONNECTIONS", "CORE_OUTBOX_DATABASE_MAX_CONNECTIONS",
+}
 original = path.read_text(encoding="utf-8")
 lines = []
 written = set()
 for line in original.splitlines():
     key, separator, _ = line.partition("=")
+    if separator and key in postgres_managed:
+        continue
     if separator and key in required:
         if key not in written:
             lines.append(f"{key}={required[key]}")
@@ -483,16 +653,9 @@ except BaseException:
     raise
 PY
 
-# Production PostgreSQL credentials are resolved at runtime from AWS
-# Secrets Manager. Never require or persist credential-bearing connection URLs.
+# PostgreSQL identities, TLS endpoint metadata and pool budgets are resolved
+# from SSM Parameter Store. The shared .env contains only application settings.
 for required_variable in \
-    POSTGRES_SECRET_ID \
-    AWS_PROFILE \
-    TLS_CA_BUNDLE \
-    TLS_CERT \
-    TLS_KEY \
-    CORE_DATABASE_MAX_CONNECTIONS \
-    CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
     CORE_HEALTH_CHECK_INTERVAL_MS \
@@ -504,19 +667,32 @@ for required_variable in \
     CORE_AUTH_RATE_LIMIT_SECRET_HEX
 do
     grep -q "^${required_variable}=." "$environment_file" \
-        || fail "required CORE environment setting is missing: ${required_variable}"
+        || fail "required CORE application setting is missing: ${required_variable}"
 done
 
 for forbidden_variable in \
+    POSTGRES_SECRET_ID \
+    AWS_PROFILE \
     DATABASE_URL \
     MIGRATIONS_DATABASE_URL \
     BUSINESS_DATABASE_URL \
     CORE_TENANCY_DATABASE_URL \
     CORE_EMAIL_WORKER_DATABASE_URL \
-    CORE_OUTBOX_DATABASE_URL
+    CORE_OUTBOX_DATABASE_URL \
+    CORE_DATABASE_MAX_CONNECTIONS \
+    CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
+    CORE_DATABASE_IDLE_TIMEOUT_MS \
+    CORE_DATABASE_MAX_LIFETIME_MS \
+    CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS \
+    CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS \
+    CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS \
+    CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS \
+    BUSINESS_DATABASE_MAX_CONNECTIONS \
+    CORE_TENANCY_DATABASE_MAX_CONNECTIONS \
+    CORE_OUTBOX_DATABASE_MAX_CONNECTIONS
 do
     if grep -q "^${forbidden_variable}=" "$environment_file"; then
-        fail "database connection URLs must not be stored in CORE .env: ${forbidden_variable}; use AWS Secrets Manager references"
+        fail "PostgreSQL/AWS setting must not remain in CORE .env: ${forbidden_variable}"
     fi
 done
 health_address="$(sed -n 's/^CORE_HEALTH_LISTEN_ADDRESS=//p' "$environment_file")"

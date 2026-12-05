@@ -249,37 +249,41 @@ fn fetch_ssm_parameter(
     expected_type: &'static str,
     with_decryption: bool,
 ) -> Result<String, SecretError> {
-    let mut command = Command::new("aws");
-    command
-        .args(["ssm", "get-parameter", "--name", parameter_name, "--output", "json"]);
-    if with_decryption {
-        command.arg("--with-decryption");
-    }
-    let output = command.output().map_err(|_| SecretError::AwsCommandUnavailable)?;
-    if !output.status.success() {
-        return Err(SecretError::ParameterStoreCall {
-            parameter_name: parameter_name.to_owned(),
-        });
-    }
+    let (operation, environment, name) = if expected_type == "SecureString" && with_decryption {
+        let remainder = parameter_name.strip_prefix("/ensambria/")
+            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+        let (environment, role) = remainder.split_once("/postgres/credentials/")
+            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+        ("role", environment, role)
+    } else if expected_type == "String" && !with_decryption {
+        let remainder = parameter_name.strip_prefix("/ensambria/")
+            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+        let (environment, capacity) = remainder.split_once("/postgres/capacity/")
+            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+        ("capacity", environment, capacity)
+    } else {
+        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
+    };
 
-    let response: SsmGetParameterResponse = serde_json::from_slice(&output.stdout).map_err(|_| {
-        SecretError::ParameterStoreCall {
-            parameter_name: parameter_name.to_owned(),
-        }
-    })?;
-    if response.parameter.parameter_type != expected_type {
-        return Err(SecretError::InvalidParameterType {
-            parameter_name: parameter_name.to_owned(),
-            actual_type: response.parameter.parameter_type,
-            expected_type,
-        });
+    let output = Command::new("/usr/bin/sudo")
+        .args([
+            "-n",
+            "/usr/local/sbin/ensambria-postgres-ssm",
+            operation,
+            environment,
+            name,
+        ])
+        .output()
+        .map_err(|_| SecretError::AwsCommandUnavailable)?;
+    if !output.status.success() {
+        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
     }
-    if response.parameter.value.is_empty() {
-        return Err(SecretError::ParameterStoreCall {
-            parameter_name: parameter_name.to_owned(),
-        });
+    let value = String::from_utf8(output.stdout)
+        .map_err(|_| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+    if value.trim().is_empty() {
+        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
     }
-    Ok(response.parameter.value)
+    Ok(value)
 }
 
 fn postgres_environment() -> Result<String, SecretError> {

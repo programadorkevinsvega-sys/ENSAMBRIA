@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
 
     let database_url =
-        resolve_postgres_url_for_role("core_email_worker", "CORE_EMAIL_WORKER_DATABASE_URL")
+        resolve_postgres_url_for_role("core_email_worker", "CORE_EMAIL_WORKER_DATABASE_URL", "backend-core")
             .await?;
     let max_connections = resolve_postgres_pool_limit(
         "worker-pool-max",

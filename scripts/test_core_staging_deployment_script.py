@@ -73,10 +73,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
     def test_database_credentials_use_secret_references_not_urls(self):
         required_start = self.script_source.index("for required_variable in ")
-        required_end = self.script_source.index("\\nhealth_address=", required_start)
+        required_end = self.script_source.index("health_address=", required_start)
         required_block = self.script_source[required_start:required_end]
         forbidden_start = self.script_source.index("for forbidden_variable in ")
-        forbidden_end = self.script_source.index("\\nhealth_address=", forbidden_start)
+        forbidden_end = self.script_source.index("health_address=", forbidden_start)
         forbidden_block = self.script_source[forbidden_start:forbidden_end]
         for name in ("POSTGRES_SECRET_ID", "AWS_PROFILE", "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"):
             self.assertIn(name, required_block)

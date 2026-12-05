@@ -180,33 +180,6 @@ jobs:
           tailscale ssh "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
             'test "$(id -un)" = ubuntu'
 
-      - name: Inspect staging filesystem metadata before deployment
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          tailscale ssh "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
-            "sudo -n bash -s" <<'REMOTE'
-          set -Eeuo pipefail
-          printf '%s\\n' 'Staging filesystem metadata (read-only; no environment values):'
-          for path in /etc /etc/apps /etc/apps/ensambria /etc/apps/ensambria/core /etc/apps/ensambria/core/.env; do
-            if [[ -L "$path" ]]; then
-              printf 'path=%s type=symlink target=%s\\n' "$path" "$(readlink -- "$path")"
-            elif [[ -e "$path" ]]; then
-              stat -c 'path=%n type=%F owner=%U group=%G mode=%a uid=%u gid=%g' -- "$path"
-            else
-              printf 'path=%s state=missing\\n' "$path"
-            fi
-          done
-          printf '%s\\n' 'Filesystem mount containing /etc/apps:'
-          findmnt --target /etc/apps --output TARGET,SOURCE,FSTYPE,OPTIONS || true
-          printf '%s\\n' 'Path traversal and parent permissions:'
-          namei -l /etc/apps/ensambria/core/.env || true
-          if command -v getfacl >/dev/null 2>&1; then
-            printf '%s\\n' 'Access-control lists (metadata only):'
-            getfacl -cp /etc/apps /etc/apps/ensambria /etc/apps/ensambria/core 2>/dev/null || true
-          fi
-          REMOTE
-
       - name: Deploy all ENSAMBRIA services and apply both schemas
         env:
           REMOTE_DIRECTORY: /tmp/ensambria-core-${{ github.run_id }}-${{ github.run_attempt }}

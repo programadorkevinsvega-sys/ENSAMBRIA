@@ -223,30 +223,29 @@ jobs:
           systemctl is-enabled --quiet ensambria-env-reload.path
           systemctl is-active --quiet ensambria-env-reload.path
           printf 'env_change_watcher=active-and-enabled\n'
-          # Verify the .env has the non-secret references needed at startup.
-          # Credentials are NOT stored in the .env — they are fetched from
-          # AWS Secrets Manager at runtime using POSTGRES_SECRET_ID and
-          # the IAM Roles Anywhere profile configured on this VM.
-          for name in POSTGRES_SECRET_ID NATS_SECRET_ID REDIS_SECRET_ID \
-                      AWS_PROFILE TLS_CA_BUNDLE TLS_CERT TLS_KEY \
-                      CORE_DATABASE_MAX_CONNECTIONS CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
+          # The shared .env holds only app settings and references for other
+          # dependencies. PostgreSQL role credentials and pool values are read
+          # directly from SSM Parameter Store by each runtime process.
+          for name in NATS_SECRET_ID REDIS_SECRET_ID \
+                      TLS_CA_BUNDLE TLS_CERT TLS_KEY \
                       CORE_PUBLIC_BASE_URL CORE_MFA_ENCRYPTION_KEY_VERSION \
                       CORE_MFA_ENCRYPTION_KEY_HEX CORE_AUTH_RATE_LIMIT_SECRET_HEX; do
             if grep -qE "^${name}=.+" "$env_file"; then state=present; else state=missing; fi
             printf 'env_%s=%s\n' "$name" "$state"
           done
-          for name in POSTGRES_SECRET_ID AWS_PROFILE TLS_CA_BUNDLE TLS_CERT TLS_KEY \
-                      CORE_DATABASE_MAX_CONNECTIONS CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
+          for name in NATS_SECRET_ID REDIS_SECRET_ID TLS_CA_BUNDLE TLS_CERT TLS_KEY \
                       CORE_PUBLIC_BASE_URL CORE_MFA_ENCRYPTION_KEY_VERSION \
                       CORE_MFA_ENCRYPTION_KEY_HEX CORE_AUTH_RATE_LIMIT_SECRET_HEX; do
             grep -qE "^${name}=.+" "$env_file"
           done
           # Verify the .env does NOT contain any credential values.
-          for forbidden in DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \
-                           CORE_EMAIL_WORKER_DATABASE_URL CORE_SMTP_PASSWORD \
-                           CORE_EMAIL_WORKER_DATABASE_URL; do
+          for forbidden in POSTGRES_SECRET_ID AWS_PROFILE DATABASE_URL MIGRATIONS_DATABASE_URL \
+                           BUSINESS_DATABASE_URL CORE_TENANCY_DATABASE_URL CORE_OUTBOX_DATABASE_URL \
+                           CORE_EMAIL_WORKER_DATABASE_URL CORE_DATABASE_MAX_CONNECTIONS \
+                           CORE_DATABASE_ACQUIRE_TIMEOUT_MS BUSINESS_DATABASE_MAX_CONNECTIONS \
+                           CORE_SMTP_PASSWORD; do
             if grep -qE "^${forbidden}=.+" "$env_file"; then
-              printf 'SECURITY: .env must not contain %s — use AWS Secrets Manager\n' "$forbidden" >&2
+              printf 'SECURITY: PostgreSQL/AWS settings and credential URLs must not be stored in .env: %s\n' "$forbidden" >&2
               exit 1
             fi
           done

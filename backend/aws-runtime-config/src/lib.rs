@@ -321,11 +321,9 @@ fn valid_postgres_database(database: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-/// Builds an AWS Secrets Manager client from the ambient credentials.
-///
-/// On ENSAMBRIA VMs, the ambient credentials come from `aws_signing_helper`
-/// via the `credential_process` entry in the `AWS_CONFIG_FILE` configured
-/// by systemd for the `ensambria-staging` workload profile.
+/// Builds an AWS Secrets Manager client using the caller's configured AWS
+/// credential chain. PostgreSQL staging deliberately does not use this client:
+/// its SSM credentials are accessed through the restricted root-owned broker.
 pub async fn build_client() -> Client {
     let config = aws_config::defaults(BehaviorVersion::latest())
         .sleep_impl(aws_smithy_async::rt::sleep::TokioSleep::new())

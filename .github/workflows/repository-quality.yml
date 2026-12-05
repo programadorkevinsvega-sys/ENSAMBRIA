@@ -305,7 +305,7 @@ jobs:
           grep -Fq 'needs.change-classification.outputs.docs_only !=' .github/workflows/core-staging-deploy.yml
           grep -Fq "if: github.event_name == 'push'" .github/workflows/repository-quality.yml
           test "$(grep -Fc "if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'" .github/workflows/repository-quality.yml)" -eq 6
-          grep -Fq 'needs: main-push-gate' .github/workflows/repository-quality.yml
+          grep -Fq '      - main-push-gate' .github/workflows/repository-quality.yml
           grep -Fq 'MAIN_PUSH_GATE_RESULT:' .github/workflows/repository-quality.yml
           grep -Fq 'fetch-depth: 0' .github/workflows/repository-quality.yml
           grep -Fq 'changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"' .github/workflows/repository-quality.yml

@@ -18,7 +18,7 @@
 use aws_config::BehaviorVersion;
 use aws_sdk_secretsmanager::Client;
 use serde::de::DeserializeOwned;
-use std::env;
+use std::{env, process::Command};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -29,6 +29,25 @@ pub enum SecretError {
     InvalidVariable(&'static str),
     #[error("AWS Secrets Manager call failed: {0}")]
     AwsCall(String),
+    #[error("AWS Systems Manager Parameter Store request failed for {parameter_name}")]
+    ParameterStoreCall { parameter_name: String },
+    #[error("Parameter Store value {parameter_name} has type {actual_type}, expected {expected_type}")]
+    InvalidParameterType {
+        parameter_name: String,
+        actual_type: String,
+        expected_type: &'static str,
+    },
+    #[error("PostgreSQL role parameter {parameter_name} is invalid")]
+    InvalidPostgresRoleParameter { parameter_name: String },
+    #[error("PostgreSQL role parameter {parameter_name} does not match requested role {role}")]
+    PostgresRoleMismatch {
+        parameter_name: String,
+        role: String,
+    },
+    #[error("AWS command could not be started")]
+    AwsCommandUnavailable,
+    #[error("PostgreSQL pool setting {parameter_name} is invalid")]
+    InvalidPostgresPoolParameter { parameter_name: String },
     #[error("secret {secret_id} has no string value")]
     NoStringValue { secret_id: String },
     #[error("secret {secret_id} could not be parsed as JSON: {source}")]
@@ -127,6 +146,9 @@ pub struct TlsPaths {
 
 impl TlsPaths {
     /// Reads `TLS_CA_BUNDLE`, `TLS_CERT` and `TLS_KEY` from the environment.
+    ///
+    /// Kept for non-staging integrations and tests. Staging PostgreSQL uses
+    /// the workload certificate installed by the app-principal enrollment.
     pub fn from_env() -> Result<Self, SecretError> {
         Ok(Self {
             ca_bundle: required_env("TLS_CA_BUNDLE")?,
@@ -134,6 +156,222 @@ impl TlsPaths {
             key: required_env("TLS_KEY")?,
         })
     }
+
+    /// Fixed local mTLS material for the enrolled application workload.
+    ///
+    /// Private keys remain on the VM; only the PostgreSQL login material is
+    /// retrieved from SSM Parameter Store.
+    pub fn application_workload() -> Self {
+        Self {
+            ca_bundle: "/etc/ensambria/credentials/app-principal/ca-bundle.crt".to_owned(),
+            cert: "/etc/ensambria/credentials/app-principal/service.crt".to_owned(),
+            key: "/etc/ensambria/credentials/app-principal/service.key".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct SsmGetParameterResponse {
+    #[serde(rename = "Parameter")]
+    parameter: SsmParameter,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct SsmParameter {
+    #[serde(rename = "Type")]
+    parameter_type: String,
+    #[serde(rename = "Value")]
+    value: String,
+}
+
+/// Exact JSON object written by infra/postgres/install_all-2_postgres_pgbouncer_backup.sh
+/// to /ensambria/{environment}/postgres/credentials/{role}.
+#[derive(Debug, serde::Deserialize)]
+struct PostgresRoleParameter {
+    username: String,
+    password: String,
+    database: String,
+    host: String,
+    port: u16,
+    sslmode: String,
+}
+
+/// Resolve a role-specific PostgreSQL connection string from the existing
+/// staging Parameter Store contract. Direct URLs are accepted only for
+/// ephemeral CI/integration tests; production systemd units unset those
+/// variables and therefore always use the SSM SecureString for the requested
+/// PostgreSQL role.
+pub async fn resolve_postgres_url_for_role(
+    role: &'static str,
+    direct_url_variable: &'static str,
+) -> Result<String, SecretError> {
+    if let Ok(url) = env::var(direct_url_variable) {
+        if !url.is_empty() {
+            tracing::debug!(
+                event = "aws.ssm.postgres_url.bypass",
+                role,
+                variable = direct_url_variable,
+                reason = "direct database URL set for CI/test"
+            );
+            return Ok(url);
+        }
+    }
+
+    if !valid_postgres_role(role) {
+        return Err(SecretError::InvalidVariable("PostgreSQL role"));
+    }
+
+    let environment = postgres_environment()?;
+    let parameter_name = format!(
+        "/ensambria/{environment}/postgres/credentials/{role}"
+    );
+    let value = fetch_ssm_parameter(&parameter_name, "SecureString", true)?;
+    let credentials: PostgresRoleParameter =
+        serde_json::from_str(&value).map_err(|_| SecretError::InvalidPostgresRoleParameter {
+            parameter_name: parameter_name.clone(),
+        })?;
+
+    if credentials.username != role {
+        return Err(SecretError::PostgresRoleMismatch {
+            parameter_name,
+            role: role.to_owned(),
+        });
+    }
+    if credentials.password.is_empty()
+        || credentials.database.is_empty()
+        || credentials.port == 0
+        || credentials.sslmode != "verify-full"
+        || !valid_postgres_host(&credentials.host)
+        || !valid_postgres_database(&credentials.database)
+    {
+        return Err(SecretError::InvalidPostgresRoleParameter { parameter_name });
+    }
+
+    let tls = TlsPaths::application_workload();
+    let url = format!(
+        "postgresql://{}:{}@{}:{}/{}?sslmode=verify-full&sslrootcert={}&sslcert={}&sslkey={}",
+        urlencoded(&credentials.username),
+        urlencoded(&credentials.password),
+        credentials.host,
+        credentials.port,
+        urlencoded(&credentials.database),
+        urlencoded(&tls.ca_bundle),
+        urlencoded(&tls.cert),
+        urlencoded(&tls.key),
+    );
+
+    tracing::info!(
+        event = "aws.ssm.postgres_url.resolved",
+        component = "postgres",
+        role,
+        parameter_name,
+        result = "success"
+    );
+    Ok(url)
+}
+
+/// Resolve an SSM capacity setting. The environment override is retained only
+/// for CI/test runs that inject direct database URLs. Staging reads the
+/// existing String parameter under /postgres/capacity/.
+pub async fn resolve_postgres_pool_limit(
+    capacity_parameter: &'static str,
+    override_variable: &'static str,
+    direct_url_variable: &'static str,
+    ci_default: u32,
+) -> Result<u32, SecretError> {
+    if let Ok(value) = env::var(override_variable) {
+        return value
+            .parse::<u32>()
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(SecretError::InvalidVariable(override_variable));
+    }
+    if env::var(direct_url_variable).is_ok() {
+        return Ok(ci_default);
+    }
+
+    let environment = postgres_environment()?;
+    let parameter_name =
+        format!("/ensambria/{environment}/postgres/capacity/{capacity_parameter}");
+    let value = fetch_ssm_parameter(&parameter_name, "String", false)?;
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|value| *value > 0)
+        .ok_or(SecretError::InvalidPostgresPoolParameter { parameter_name })
+}
+
+fn fetch_ssm_parameter(
+    parameter_name: &str,
+    expected_type: &'static str,
+    with_decryption: bool,
+) -> Result<String, SecretError> {
+    let mut command = Command::new("aws");
+    command
+        .args(["ssm", "get-parameter", "--name", parameter_name, "--output", "json"]);
+    if with_decryption {
+        command.arg("--with-decryption");
+    }
+    let output = command.output().map_err(|_| SecretError::AwsCommandUnavailable)?;
+    if !output.status.success() {
+        return Err(SecretError::ParameterStoreCall {
+            parameter_name: parameter_name.to_owned(),
+        });
+    }
+
+    let response: SsmGetParameterResponse = serde_json::from_slice(&output.stdout).map_err(|_| {
+        SecretError::ParameterStoreCall {
+            parameter_name: parameter_name.to_owned(),
+        }
+    })?;
+    if response.parameter.parameter_type != expected_type {
+        return Err(SecretError::InvalidParameterType {
+            parameter_name: parameter_name.to_owned(),
+            actual_type: response.parameter.parameter_type,
+            expected_type,
+        });
+    }
+    if response.parameter.value.is_empty() {
+        return Err(SecretError::ParameterStoreCall {
+            parameter_name: parameter_name.to_owned(),
+        });
+    }
+    Ok(response.parameter.value)
+}
+
+fn postgres_environment() -> Result<String, SecretError> {
+    let environment = env::var("ENSAMBRIA_ENV").unwrap_or_else(|_| "staging".to_owned());
+    if environment.is_empty()
+        || !environment
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Err(SecretError::InvalidVariable("ENSAMBRIA_ENV"));
+    }
+    Ok(environment)
+}
+
+fn valid_postgres_role(role: &str) -> bool {
+    let mut bytes = role.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
+        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        && role.len() <= 63
+}
+
+fn valid_postgres_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'))
+}
+
+fn valid_postgres_database(database: &str) -> bool {
+    !database.is_empty()
+        && database.len() <= 63
+        && database
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 /// Builds an AWS Secrets Manager client from the ambient credentials.
@@ -304,7 +542,9 @@ fn urlencoded(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::urlencoded;
+    use super::{
+        urlencoded, valid_postgres_database, valid_postgres_host, valid_postgres_role,
+    };
 
     #[test]
     fn encodes_special_characters_in_password() {
@@ -319,5 +559,39 @@ mod tests {
     #[test]
     fn encodes_slash_and_at_sign() {
         assert_eq!(urlencoded("p/q@r"), "p%2Fq%40r");
+    }
+    #[test]
+    fn validates_canonical_postgres_role_names() {
+        assert!(valid_postgres_role("core_migrator"));
+        assert!(valid_postgres_role("business_establishment_catalog_runtime"));
+        assert!(!valid_postgres_role("Core_Migrator"));
+        assert!(!valid_postgres_role("core-migrator"));
+        assert!(!valid_postgres_role("core_migrator;DROP"));
+        assert!(!valid_postgres_role(""));
+    }
+
+    #[test]
+    fn validates_postgres_host_and_database_fields() {
+        assert!(valid_postgres_host("postgres.tail4eafc5.ts.net"));
+        assert!(!valid_postgres_host("postgres.internal;echo"));
+        assert!(valid_postgres_database("ensambria"));
+        assert!(!valid_postgres_database("ensambria/db"));
+    }
+
+    #[test]
+    fn uses_the_enrolled_app_principal_certificate_paths() {
+        let paths = super::TlsPaths::application_workload();
+        assert_eq!(
+            paths.ca_bundle,
+            "/etc/ensambria/credentials/app-principal/ca-bundle.crt"
+        );
+        assert_eq!(
+            paths.cert,
+            "/etc/ensambria/credentials/app-principal/service.crt"
+        );
+        assert_eq!(
+            paths.key,
+            "/etc/ensambria/credentials/app-principal/service.key"
+        );
     }
 }

@@ -33,7 +33,7 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
-SupplementaryGroups=ensambria-core-artifacts
+SupplementaryGroups=ensambria-core-artifacts ensambria-aws
 
 [Install]
 WantedBy=multi-user.target

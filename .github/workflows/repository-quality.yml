@@ -296,6 +296,8 @@ jobs:
           grep -Fq 'needs.change-classification.outputs.docs_only !=' .github/workflows/core-staging-deploy.yml
           grep -Fq "if: github.event_name == 'push'" .github/workflows/repository-quality.yml
           grep -Fq 'needs:' .github/workflows/repository-quality.yml
+          grep -Fq 'tags: tag:ci' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'tag:core-staging-deployer' .github/workflows/core-staging-deploy.yml
           grep -Fq 'ref: ${{ github.event.workflow_run.head_sha }}' .github/workflows/core-staging-deploy.yml
 
   postgres-integration:

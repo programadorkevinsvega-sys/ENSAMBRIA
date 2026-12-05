@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -53,7 +54,14 @@ class BrokerError(Exception):
 
 def caller_identity() -> str:
     caller = os.environ.get("SUDO_USER", "")
-    if os.geteuid() != 0 or caller not in ROLE_ACCESS:
+    caller_uid = os.environ.get("SUDO_UID", "")
+    if os.geteuid() != 0 or not caller or not caller_uid.isdecimal():
+        raise BrokerError("caller is not an authorized ENSAMBRIA service account")
+    try:
+        authenticated_caller = pwd.getpwuid(int(caller_uid)).pw_name
+    except KeyError as error:
+        raise BrokerError("sudo caller identity is invalid") from error
+    if caller != authenticated_caller or caller not in ROLE_ACCESS:
         raise BrokerError("caller is not an authorized ENSAMBRIA service account")
     return caller
 

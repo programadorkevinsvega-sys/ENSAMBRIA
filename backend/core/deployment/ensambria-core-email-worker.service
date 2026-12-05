@@ -11,9 +11,6 @@ User=ensambria-core
 Group=ensambria-core
 WorkingDirectory=/opt/apps/ensambria
 EnvironmentFile=/etc/apps/ensambria/core/.env
-Environment=AWS_PROFILE=ensambria-staging
-Environment=AWS_CONFIG_FILE=/etc/ensambria/aws/config
-Environment=AWS_REGION=us-east-1
 Environment=ENSAMBRIA_ENV=staging
 UnsetEnvironment=POSTGRES_SECRET_ID DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL CORE_TENANCY_DATABASE_URL CORE_OUTBOX_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL CORE_DATABASE_MAX_CONNECTIONS CORE_DATABASE_ACQUIRE_TIMEOUT_MS CORE_DATABASE_IDLE_TIMEOUT_MS CORE_DATABASE_MAX_LIFETIME_MS CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS BUSINESS_DATABASE_MAX_CONNECTIONS CORE_TENANCY_DATABASE_MAX_CONNECTIONS CORE_OUTBOX_DATABASE_MAX_CONNECTIONS BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED
 ExecStart=/opt/apps/ensambria/current/core-email-worker
@@ -34,7 +31,7 @@ LockPersonality=true
 MemoryDenyWriteExecute=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
-SupplementaryGroups=ensambria-core-artifacts ensambria-aws
+SupplementaryGroups=ensambria-core-artifacts
 
 [Install]
 WantedBy=multi-user.target

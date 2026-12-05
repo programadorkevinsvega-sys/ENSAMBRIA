@@ -71,6 +71,17 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('systemctl is-active --quiet "$business_service_name" || return 1', self.script_source)
         self.assertIn('ExecStart=/opt/apps/ensambria/current/business', self.script_source)
 
+    def test_etc_apps_parent_permissions_are_reconciled_safely(self):
+        self.assertIn("normalize_directory /etc/apps ubuntu 750", self.script_source)
+        self.assertNotIn("normalize_directory /etc/apps/ensambria", self.script_source)
+
+        normalizer = self.script_source.split("normalize_directory() {", 1)[1].split("\\n}\\n", 1)[0]
+        self.assertIn('chown "root:$group" -- "$directory"', normalizer)
+        self.assertIn('chmod "$mode" -- "$directory"', normalizer)
+        self.assertIn('[[ -L "$directory" ]]', normalizer)
+        self.assertNotRegex(normalizer, r"\\bchown\\b[^\\n]*\\s-R\\b")
+        self.assertIn("found ${actual}; expected root:${group}:${mode}", self.script_source)
+
     def test_embedded_python_syntax(self):
         start_marker = "| python3 -c '\n"
         end_marker = "\n'; then"

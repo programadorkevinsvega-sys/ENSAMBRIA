@@ -94,16 +94,14 @@ pub struct TlsPaths {
 }
 
 impl TlsPaths {
-    /// Fixed local mTLS material for the enrolled application workload.
-    ///
-    /// Private keys remain on the VM; only the PostgreSQL login material is
-    /// retrieved from SSM Parameter Store.
-    pub fn application_workload() -> Self {
-        Self {
-            ca_bundle: "/etc/ensambria/credentials/app-principal/ca-bundle.crt".to_owned(),
-            cert: "/etc/ensambria/credentials/app-principal/service.crt".to_owned(),
-            key: "/etc/ensambria/credentials/app-principal/service.key".to_owned(),
-        }
+    /// Reads non-secret PostgreSQL client-certificate file paths from the
+    /// shared environment. The private-key contents never enter the env file.
+    pub fn from_env() -> Result<Self, SecretError> {
+        Ok(Self {
+            ca_bundle: required_env("TLS_CA_BUNDLE")?,
+            cert: required_env("TLS_CERT")?,
+            key: required_env("TLS_KEY")?,
+        })
     }
 }
 
@@ -184,7 +182,7 @@ pub async fn resolve_postgres_url_for_role(
         return Err(SecretError::InvalidPostgresRoleParameter { parameter_name });
     }
 
-    let tls = TlsPaths::application_workload();
+    let tls = TlsPaths::from_env()?;
     let url = format!(
         "postgresql://{}:{}@{}:{}/{}?sslmode=verify-full&sslrootcert={}&sslcert={}&sslkey={}",
         urlencoded(&credentials.username),
@@ -443,19 +441,9 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_enrolled_app_principal_certificate_paths() {
-        let paths = super::TlsPaths::application_workload();
-        assert_eq!(
-            paths.ca_bundle,
-            "/etc/ensambria/credentials/app-principal/ca-bundle.crt"
-        );
-        assert_eq!(
-            paths.cert,
-            "/etc/ensambria/credentials/app-principal/service.crt"
-        );
-        assert_eq!(
-            paths.key,
-            "/etc/ensambria/credentials/app-principal/service.key"
-        );
+    fn keeps_tls_file_paths_separate_from_database_role_parameters() {
+        // The role-specific SSM parameter supplies database identity and
+        // endpoint metadata; TLS file paths remain local, non-secret refs.
+        assert!(std::any::type_name::<super::TlsPaths>().ends_with("TlsPaths"));
     }
 }

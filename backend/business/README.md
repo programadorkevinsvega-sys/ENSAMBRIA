@@ -4,17 +4,39 @@ The BUSINESS bounded context now has a runnable HTTP process and a first tenant-
 
 ## Process configuration
 
-Required:
-- `DATABASE_URL`: CORE pool URL (role with CORE runtime permissions).
-- `BUSINESS_DATABASE_URL`: BUSINESS pool URL (least-privilege `business_establishment_catalog_runtime` role).
+Staging PostgreSQL configuration is not stored in `.env`.
+Each process resolves its own database login from AWS Systems Manager Parameter Store
+using the existing IAM Roles Anywhere `ensambria-staging` workload identity:
+
+| Process / pool | SSM parameter |
+|---|---|
+| CORE authentication pool | `/ensambria/staging/postgres/credentials/core_identity_auth_runtime` |
+| CORE tenancy pool | `/ensambria/staging/postgres/credentials/core_tenancy_runtime` |
+| BUSINESS catalog pool | `/ensambria/staging/postgres/credentials/business_establishment_catalog_runtime` |
+| CORE/BUSINESS migrators | `/ensambria/staging/postgres/credentials/core_migrator` |
+| CORE email worker | `/ensambria/staging/postgres/credentials/core_email_worker` |
+
+Each role parameter is an SSM `SecureString` JSON value with `username`, `password`,
+`database`, `host`, `port`, and `sslmode` fields. The username must match the requested
+PostgreSQL login. The runtime constructs the TLS connection string in memory using the
+VM's enrolled `app-principal` certificate; no connection URL or password is written to `.env`.
+
+Pool budgets are read from SSM `String` parameters:
+`/ensambria/staging/postgres/capacity/client-pool-max` and
+`/ensambria/staging/postgres/capacity/worker-pool-max`.
+
+Direct URL variables such as `DATABASE_URL`, `BUSINESS_DATABASE_URL`,
+`CORE_TENANCY_DATABASE_URL`, and `MIGRATIONS_DATABASE_URL` are supported only
+for ephemeral CI/integration tests. They must not be present in staging systemd environments
+or the shared application `.env`.
+
+Required non-PostgreSQL application settings:
 - `CORE_MFA_ENCRYPTION_KEY_VERSION`, `CORE_MFA_ENCRYPTION_KEY_HEX`.
 - `CORE_AUTH_RATE_LIMIT_SECRET_HEX`.
 - `CORE_PUBLIC_BASE_URL`.
-- `CORE_DATABASE_MAX_CONNECTIONS` and `CORE_DATABASE_ACQUIRE_TIMEOUT_MS` (required by CORE's PostgreSQL pool configuration).
 
 Optional:
 - `BUSINESS_HTTP_LISTEN_ADDRESS` (default `127.0.0.1:22100`; loopback-only behind the BFF reverse proxy).
-- `BUSINESS_DATABASE_MAX_CONNECTIONS` (default 32).
 - `ENSAMBRIA_REDIS_REQUIRED` (default `false`): when `true`, BUSINESS refuses to start if either the CORE-auth or BUSINESS Redis cache cannot connect; use this in deployments where Redis is a required dependency.
 - Redis configuration documented in `docs/architecture/core-email-outbox-and-platform-contract.md`.
 
@@ -23,8 +45,7 @@ Build and run:
 cargo run -p ensambria-business-runtime --bin business
 ```
 
-Apply CORE migrations first. As a PostgreSQL database administrator, run `psql "$BUSINESS_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/business/deployment/provision-business-roles.sql` after setting `BUSINESS_ADMIN_DATABASE_URL` to the target database. This idempotently provisions `business_establishment_catalog_schema_owner` and `business_establishment_catalog_runtime`, grants the required owner membership and database privileges, and does not create or rotate LOGIN passwords. Then run the BUSINESS migrator with `MIGRATIONS_DATABASE_URL` authenticated as `core_migrator`; it preflights owner roles and permissions before applying `migrations/bootstrap/00000000000000_business_schema.sql` and the ordered migrations. The BUSINESS schema has no direct CORE table grants; membership, organization and branch validation is performed through CORE's public Tenancy contract. Runtime roles must not own tables or have BYPASSRLS.
-
+Apply CORE migrations first. As a PostgreSQL database administrator, run `psql "$BUSINESS_ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/business/deployment/provision-business-roles.sql` after setting `BUSINESS_ADMIN_DATABASE_URL` to the target database. This idempotently provisions `business_establishment_catalog_schema_owner` and `business_establishment_catalog_runtime`, grants the required owner membership and database privileges, and does not create or rotate LOGIN passwords. The staging BUSINESS migrator resolves the already-provisioned `core_migrator` login from its SSM SecureString; CI can inject `MIGRATIONS_DATABASE_URL` directly. It preflights owner roles and permissions before applying `migrations/bootstrap/00000000000000_business_schema.sql` and the ordered migrations. The BUSINESS schema has no direct CORE table grants; membership, organization and branch validation is performed through CORE's public Tenancy contract. Runtime roles must not own tables or have BYPASSRLS.
 ## HTTP contract
 
 - `GET /health`

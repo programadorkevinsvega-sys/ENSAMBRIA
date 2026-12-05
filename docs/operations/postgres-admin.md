@@ -41,7 +41,9 @@ is not `postgres`. Configure Environment protection reviewers if an
 additional approval is required.
 
 The tailnet policy must permit both network traffic on TCP 22 in `grants`
-and a Tailscale SSH rule for the CI device identity:
+and a Tailscale SSH rule for the CI device identity. Replace the existing
+`tag:ci` SSH rule (which still lists `tag:core-staging-deployer` and allows
+`root`) with this narrower rule:
 ```json
 {
   "action": "accept",

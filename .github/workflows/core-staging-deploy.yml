@@ -244,7 +244,11 @@ jobs:
                            BUSINESS_DATABASE_URL CORE_TENANCY_DATABASE_URL CORE_OUTBOX_DATABASE_URL \
                            CORE_EMAIL_WORKER_DATABASE_URL CORE_DATABASE_MAX_CONNECTIONS \
                            CORE_DATABASE_ACQUIRE_TIMEOUT_MS BUSINESS_DATABASE_MAX_CONNECTIONS \
-                           CORE_SMTP_PASSWORD; do
+                           TLS_CA_BUNDLE TLS_CERT TLS_KEY CORE_DATABASE_IDLE_TIMEOUT_MS \
+                           CORE_DATABASE_MAX_LIFETIME_MS CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS \
+                           CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS \
+                           CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS CORE_TENANCY_DATABASE_MAX_CONNECTIONS \
+                           CORE_OUTBOX_DATABASE_MAX_CONNECTIONS CORE_SMTP_PASSWORD; do
             if grep -qE "^${forbidden}=.+" "$env_file"; then
               printf 'SECURITY: PostgreSQL/AWS settings and credential URLs must not be stored in .env: %s\n' "$forbidden" >&2
               exit 1

@@ -8,6 +8,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         repository_root = Path(__file__).resolve().parents[1]
         self.script_path = repository_root / "backend/core/deployment/deploy-staging.sh"
         self.script_source = self.script_path.read_text(encoding="utf-8")
+        self.helper_path = repository_root / "backend/core/deployment/ensambria-postgres-ssm.py"
+        self.helper_source = self.helper_path.read_text(encoding="utf-8")
 
     def test_bash_syntax(self):
         result = subprocess.run(
@@ -19,27 +21,41 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_all_core_units_share_env_and_isolate_database_credentials(self):
+    def test_all_core_units_use_scoped_ssm_broker_and_isolate_database_credentials(self):
         deployment = Path(__file__).resolve().parents[1] / "backend/core/deployment"
-        api = (deployment / "ensambria-core.service").read_text(encoding="utf-8")
-        migrator = (deployment / "ensambria-core-migrate.service").read_text(encoding="utf-8")
-        worker = (deployment / "ensambria-core-email-worker.service").read_text(encoding="utf-8")
-
-        self.assertIn("ensambria-core-email-worker.service", self.script_source)
-        self.assertIn("core-email-worker", self.script_source)
-        for service in (api, migrator, worker):
+        business_deployment = Path(__file__).resolve().parents[1] / "backend/business/deployment"
+        units = {
+            "core": (deployment / "ensambria-core.service").read_text(encoding="utf-8"),
+            "core_migrate": (deployment / "ensambria-core-migrate.service").read_text(encoding="utf-8"),
+            "email_worker": (deployment / "ensambria-core-email-worker.service").read_text(encoding="utf-8"),
+            "business": (business_deployment / "ensambria-business.service").read_text(encoding="utf-8"),
+            "business_migrate": (business_deployment / "ensambria-business-migrate.service").read_text(encoding="utf-8"),
+        }
+        expected_groups = {
+            "core": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client",
+            "email_worker": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client",
+            "core_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
+            "business": "SupplementaryGroups=ensambria-core-artifacts ensambria-business-db-client",
+            "business_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
+        }
+        for name, service in units.items():
             self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
+            self.assertIn("Environment=ENSAMBRIA_ENV=staging", service)
+            self.assertIn(expected_groups[name], service)
+            self.assertNotIn("AWS_PROFILE=", service)
+            self.assertNotIn("AWS_CONFIG_FILE=", service)
+            self.assertNotIn("AWS_REGION=", service)
+            self.assertNotIn("ensambria-aws", service)
+            for variable in (
+                "POSTGRES_SECRET_ID", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
+                "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL",
+                "CORE_EMAIL_WORKER_DATABASE_URL", "CORE_OUTBOX_DATABASE_URL",
+                "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
+            ):
+                self.assertIn(variable, service)
 
-        self.assertIn("UnsetEnvironment=MIGRATIONS_DATABASE_URL", api)
-        self.assertIn("CORE_EMAIL_WORKER_DATABASE_URL", api)
-        self.assertIn("CORE_SMTP_PASSWORD", api)
-
-        self.assertIn("UnsetEnvironment=DATABASE_URL", migrator)
-        self.assertIn("CORE_EMAIL_WORKER_DATABASE_URL", migrator)
-        self.assertIn("CORE_SMTP_PASSWORD", migrator)
-
-        self.assertIn("UnsetEnvironment=DATABASE_URL MIGRATIONS_DATABASE_URL", worker)
-        self.assertIn("CORE_EMAIL_WORKER_DATABASE_URL", self.script_source)
+        self.assertIn("CORE_SMTP_PASSWORD", units["core"])
+        self.assertIn("CORE_SMTP_PASSWORD", units["core_migrate"])
         self.assertNotIn("email-worker.env", self.script_source)
         self.assertNotIn('systemctl enable "$email_worker_service_name"', self.script_source)
 
@@ -71,6 +87,64 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('systemctl is-active --quiet "$business_service_name" || return 1', self.script_source)
         self.assertIn('ExecStart=/opt/apps/ensambria/current/business', self.script_source)
 
+    def test_postgres_settings_are_loaded_from_parameter_store_not_env(self):
+        required_start = self.script_source.index("for required_variable in ")
+        forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
+        required_block = self.script_source[required_start:forbidden_start]
+        forbidden_end = self.script_source.index("health_address=", forbidden_start)
+        forbidden_block = self.script_source[forbidden_start:forbidden_end]
+
+        for name in (
+            "POSTGRES_SECRET_ID", "AWS_PROFILE", "DATABASE_URL",
+            "MIGRATIONS_DATABASE_URL", "BUSINESS_DATABASE_URL",
+            "CORE_TENANCY_DATABASE_URL", "CORE_EMAIL_WORKER_DATABASE_URL",
+            "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
+        ):
+            self.assertNotIn(name, required_block)
+            self.assertIn(name, forbidden_block)
+
+        for name in (
+            "/ensambria/staging/postgres/credentials/",
+            "/ensambria/staging/postgres/capacity/",
+            "--with-decryption",
+            "SecureString",
+            "client-pool-max",
+            "worker-pool-max",
+        ):
+            self.assertIn(name, self.helper_source)
+
+        self.assertIn('"/usr/local/sbin/ensambria-postgres-ssm"', self.script_source)
+        self.assertIn('NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm', self.script_source)
+        self.assertIn('POSTGRES_SECRET_ID', self.script_source)
+        self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
+        self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
+
+    def test_service_accounts_use_scoped_root_broker_without_exposing_private_key(self):
+        for service_user in ("ensambria-core", "ensambria-core-migrator", "ensambria-business"):
+            self.assertIn(f"{service_user} ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm", self.script_source)
+
+        self.assertIn('/root/.aws/config', self.script_source)
+        self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
+        self.assertIn("root:root:600", self.script_source)
+        self.assertIn('readonly core_db_client_group=ensambria-core-db-client', self.script_source)
+        self.assertIn('readonly business_db_client_group=ensambria-business-db-client', self.script_source)
+        self.assertIn('prepare_postgres_tls_clients', self.script_source)
+        self.assertIn('/etc/ensambria/credentials/backend-core', self.script_source)
+        self.assertIn('/etc/ensambria/credentials/backend-business', self.script_source)
+        self.assertIn('chmod 0640 -- "$path"', self.script_source)
+        self.assertIn('usermod -aG "$core_db_client_group" "$migrator_user"', self.script_source)
+        self.assertIn('usermod -aG "$business_db_client_group" "$migrator_user"', self.script_source)
+        self.assertNotIn('chmod 0640 -- "$private_key"', self.script_source)
+        self.assertIn("prepare_postgres_ssm_access", self.script_source)
+        self.assertIn("runuser -u \"$user\"", self.script_source)
+        self.assertIn("SUDO_USER", self.helper_source)
+        self.assertIn('AWS_CONFIG_FILE = "/root/.aws/config"', self.helper_source)
+        self.assertIn("core_migrator", self.helper_source)
+        self.assertIn("business_establishment_catalog_runtime", self.helper_source)
+        self.assertNotIn("usermod -aG \"$aws_group\"", self.script_source)
+        self.assertNotIn("AWS_ACCESS_KEY_ID", self.script_source)
+        self.assertNotIn("AWS_ACCESS_KEY_ID", self.helper_source)
+
     def test_etc_apps_parent_permissions_are_reconciled_safely(self):
         self.assertIn("normalize_directory /etc/apps ubuntu 750", self.script_source)
         self.assertNotIn("normalize_directory /etc/apps/ensambria", self.script_source)
@@ -83,16 +157,24 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn("found ${actual}; expected root:${group}:${mode}", self.script_source)
 
     def test_embedded_python_syntax(self):
-        start_marker = "| python3 -c '\n"
-        end_marker = "\n'; then"
-        start = self.script_source.index(start_marker) + len(start_marker)
-        end = self.script_source.index(end_marker, start)
-        python_source = self.script_source[start:end]
+        markers = [
+            ("python3 - \"$environment_file\" <<'PY'\n", "\nPY\n"),
+            ("python3 - \"$source_config\" <<'PY'\n", "\nPY\n"),
+        ]
+        for start_marker, end_marker in markers:
+            start = self.script_source.index(start_marker) + len(start_marker)
+            end = self.script_source.index(end_marker, start)
+            python_source = self.script_source[start:end]
+            try:
+                compile(python_source, str(self.script_path), "exec")
+            except SyntaxError as error:
+                self.fail(f"embedded deployment Python is invalid: {error}")
 
         try:
-            compile(python_source, str(self.script_path), "exec")
+            compile(self.helper_source, str(self.helper_path), "exec")
         except SyntaxError as error:
-            self.fail(f"embedded migration diagnostic Python is invalid: {error}")
+            self.fail(f"PostgreSQL SSM broker Python is invalid: {error}")
+
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
 axum = { version = "0.8", features = ["json"] }
 ensambria-business = { path = "../business" }
 ensambria-core = { path = "../core" }

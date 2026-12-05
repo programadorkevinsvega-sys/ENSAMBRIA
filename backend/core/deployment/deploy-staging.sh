@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly service_name=ensambria-core.service
 readonly migration_service_name=ensambria-core-migrate.service
@@ -17,6 +17,8 @@ readonly service_group=ensambria-core
 readonly migrator_user=ensambria-core-migrator
 readonly migrator_group=ensambria-core-migrator
 readonly artifact_group=ensambria-core-artifacts
+readonly core_db_client_group=ensambria-core-db-client
+readonly business_db_client_group=ensambria-business-db-client
 readonly install_root=/opt/apps/ensambria
 readonly release_root=/opt/apps/ensambria/releases
 readonly current_link=/opt/apps/ensambria/current
@@ -49,6 +51,168 @@ ensure_user() {
         || fail "unexpected service account configuration for ${user}"
     id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$artifact_group" \
         || usermod -aG "$artifact_group" "$user"
+}
+
+prepare_postgres_tls_clients() {
+    local directory group user path
+    ensure_group "$core_db_client_group"
+    ensure_group "$business_db_client_group"
+
+    for directory_group in "$core_db_client_group" "$business_db_client_group"; do
+        case "$directory_group" in
+            "$core_db_client_group") directory=/etc/ensambria/credentials/backend-core ;;
+            "$business_db_client_group") directory=/etc/ensambria/credentials/backend-business ;;
+        esac
+        [[ -d "$directory" && ! -L "$directory" ]] \
+            || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
+        chown "root:${directory_group}" -- "$directory" \
+            || fail "could not set PostgreSQL certificate directory group at ${directory}"
+        chmod 0750 -- "$directory" \
+            || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
+        for file in ca-bundle.crt service.crt service.key; do
+            path="${directory}/${file}"
+            [[ -f "$path" && ! -L "$path" ]] \
+                || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
+            chown "root:${directory_group}" -- "$path" \
+                || fail "could not set PostgreSQL client certificate group at ${path}"
+            chmod 0640 -- "$path" \
+                || fail "could not set PostgreSQL client certificate permissions at ${path}"
+        done
+    done
+
+    usermod -aG "$core_db_client_group" "$service_user"
+    usermod -aG "$core_db_client_group" "$migrator_user"
+    usermod -aG "$business_db_client_group" "$business_service_user"
+    usermod -aG "$business_db_client_group" "$migrator_user"
+
+    for user in "$service_user" "$migrator_user"; do
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-core/${file}" \
+                || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
+        done
+    done
+    for user in "$business_service_user" "$migrator_user"; do
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-business/${file}" \
+                || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
+        done
+    done
+}
+
+prepare_postgres_ssm_access() {
+    local source_config=/root/.aws/config
+    local private_key=/etc/ensambria/credentials/app-principal/service.key
+    local account
+    local temporary_sudoers
+    local user
+    local role
+    local capacity
+
+    [[ -r "$source_config" ]] \
+        || fail "the existing IAM Roles Anywhere profile is missing at /root/.aws/config"
+    [[ -x /usr/local/bin/aws_signing_helper ]] \
+        || fail "aws_signing_helper is not installed at /usr/local/bin/aws_signing_helper"
+    command -v aws >/dev/null 2>&1 \
+        || fail "AWS CLI v2 is not installed on the application VM"
+    [[ -f "$private_key" && ! -L "$private_key" ]] \
+        || fail "the enrolled app-principal private key is missing or invalid"
+    [[ "$(stat -c '%U:%G:%a' "$private_key")" == "root:root:600" ]] \
+        || fail "the app-principal private key must remain root-owned with mode 0600"
+
+    python3 - "$source_config" <<'PY'
+import configparser
+import shlex
+import sys
+
+parser = configparser.ConfigParser(interpolation=None)
+parser.read(sys.argv[1])
+section = "profile ensambria-staging"
+if not parser.has_section(section):
+    raise SystemExit("existing AWS config has no [profile ensambria-staging] section")
+if parser.get(section, "region", fallback="") != "us-east-1":
+    raise SystemExit("existing ENSAMBRIA staging AWS profile has an unexpected region")
+command = parser.get(section, "credential_process", fallback="")
+if not command:
+    raise SystemExit("existing ENSAMBRIA staging AWS profile has no credential_process")
+command = command.replace(chr(92) + chr(10), " ")
+arguments = shlex.split(command)
+if arguments[:2] != ["/usr/local/bin/aws_signing_helper", "credential-process"]:
+    raise SystemExit("existing AWS profile does not use aws_signing_helper credential-process")
+required = {
+    "--certificate": "/etc/ensambria/credentials/app-principal/service.crt",
+    "--private-key": "/etc/ensambria/credentials/app-principal/service.key",
+    "--region": "us-east-1",
+}
+for option, expected in required.items():
+    try:
+        actual = arguments[arguments.index(option) + 1]
+    except (ValueError, IndexError):
+        raise SystemExit(f"existing AWS profile is missing {option}")
+    if actual != expected:
+        raise SystemExit(f"existing AWS profile has an unexpected {option}")
+if not any(item.startswith("--trust-anchor-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its Roles Anywhere trust anchor")
+if not any(item.startswith("--profile-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its Roles Anywhere profile")
+if not any(item.startswith("--role-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its IAM role")
+PY
+
+    account="$(AWS_CONFIG_FILE="$source_config" AWS_PROFILE=ensambria-staging AWS_REGION=us-east-1 \
+        aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
+        || fail "the existing app-principal IAM Roles Anywhere identity cannot authenticate to AWS"
+    [[ "$account" == "939529920494" ]] \
+        || fail "the app-principal AWS profile resolved to an unexpected account"
+
+    install -o root -g root -m 0755 "$staging_directory/ensambria-postgres-ssm.py" \
+        /usr/local/sbin/ensambria-postgres-ssm
+
+    [[ -d /etc/sudoers.d && ! -L /etc/sudoers.d ]] \
+        || fail "/etc/sudoers.d is missing or invalid"
+    temporary_sudoers="$(mktemp /run/ensambria-postgres-ssm.sudoers.XXXXXX)"
+    cat > "$temporary_sudoers" <<'SUDOERS'
+ensambria-core ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+ensambria-core-migrator ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+ensambria-business ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+SUDOERS
+    chown root:root "$temporary_sudoers"
+    chmod 0440 "$temporary_sudoers"
+    visudo -cf "$temporary_sudoers" >/dev/null \
+        || fail "PostgreSQL SSM sudoers policy is invalid"
+    install -o root -g root -m 0440 "$temporary_sudoers" /etc/sudoers.d/ensambria-postgres-ssm
+    rm -f -- "$temporary_sudoers"
+    visudo -c >/dev/null || fail "the system sudoers configuration is invalid"
+
+    for user in "$service_user" "$business_service_user" "$migrator_user"; do
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm identity staging check >/dev/null \
+            || fail "${user} cannot use the existing app-principal AWS identity"
+    done
+
+    while read -r user role; do
+        [[ -n "$user" ]] || continue
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm role staging "$role" >/dev/null \
+            || fail "${user} cannot read the PostgreSQL SecureString for role ${role}"
+    done <<'ROLE_ACCESS'
+ensambria-core core_identity_auth_runtime
+ensambria-core core_email_worker
+ensambria-core-migrator core_migrator
+ensambria-business core_identity_auth_runtime
+ensambria-business core_tenancy_runtime
+ensambria-business business_establishment_catalog_runtime
+ROLE_ACCESS
+
+    while read -r user capacity; do
+        [[ -n "$user" ]] || continue
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm capacity staging "$capacity" >/dev/null \
+            || fail "${user} cannot read PostgreSQL pool capacity ${capacity}"
+    done <<'CAPACITY_ACCESS'
+ensambria-core client-pool-max
+ensambria-core worker-pool-max
+ensambria-business client-pool-max
+CAPACITY_ACCESS
 }
 
 ensure_directory() {
@@ -359,6 +523,7 @@ for required_file in \
     "${staging_directory}/ensambria-env-reload.service" \
     "${staging_directory}/ensambria-env-reload.path" \
     "${staging_directory}/validate_staging_package.py" \
+    "${staging_directory}/ensambria-postgres-ssm.py" \
     "${staging_directory}/core-staging.tar.gz"
 do
     [[ -s "$required_file" ]] || fail "required deployment file is missing"
@@ -419,6 +584,8 @@ ensure_group "$business_service_group"
 ensure_user "$service_user" "$service_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
+prepare_postgres_tls_clients
+prepare_postgres_ssm_access
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
 ensure_directory "$release_root" "$artifact_group" 750
@@ -450,11 +617,24 @@ required = {
     "CORE_METRICS_LISTEN_ADDRESS": "127.0.0.1:22090",
     "BUSINESS_HTTP_LISTEN_ADDRESS": "127.0.0.1:22100",
 }
+postgres_managed = {
+    "AWS_PROFILE", "POSTGRES_SECRET_ID", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
+    "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL", "CORE_EMAIL_WORKER_DATABASE_URL",
+    "CORE_OUTBOX_DATABASE_URL", "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
+    "CORE_DATABASE_MAX_CONNECTIONS",
+    "CORE_DATABASE_ACQUIRE_TIMEOUT_MS", "CORE_DATABASE_IDLE_TIMEOUT_MS",
+    "CORE_DATABASE_MAX_LIFETIME_MS", "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
+    "CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS", "CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS",
+    "CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS", "BUSINESS_DATABASE_MAX_CONNECTIONS",
+    "CORE_TENANCY_DATABASE_MAX_CONNECTIONS", "CORE_OUTBOX_DATABASE_MAX_CONNECTIONS",
+}
 original = path.read_text(encoding="utf-8")
 lines = []
 written = set()
 for line in original.splitlines():
     key, separator, _ = line.partition("=")
+    if separator and key in postgres_managed:
+        continue
     if separator and key in required:
         if key not in written:
             lines.append(f"{key}={required[key]}")
@@ -483,16 +663,13 @@ except BaseException:
     raise
 PY
 
+# PostgreSQL identities, TLS endpoint metadata and pool budgets are resolved
+# from SSM Parameter Store. The shared .env contains only application settings.
 for required_variable in \
-    DATABASE_URL \
-    MIGRATIONS_DATABASE_URL \
-    CORE_DATABASE_MAX_CONNECTIONS \
-    CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
     CORE_HEALTH_CHECK_INTERVAL_MS \
     CORE_HEALTH_CHECK_TIMEOUT_MS \
-    BUSINESS_DATABASE_URL \
     BUSINESS_HTTP_LISTEN_ADDRESS \
     CORE_PUBLIC_BASE_URL \
     CORE_MFA_ENCRYPTION_KEY_VERSION \
@@ -500,9 +677,37 @@ for required_variable in \
     CORE_AUTH_RATE_LIMIT_SECRET_HEX
 do
     grep -q "^${required_variable}=." "$environment_file" \
-        || fail "required CORE environment setting is missing"
+        || fail "required CORE application setting is missing: ${required_variable}"
 done
 
+for forbidden_variable in \
+    POSTGRES_SECRET_ID \
+    AWS_PROFILE \
+    DATABASE_URL \
+    MIGRATIONS_DATABASE_URL \
+    BUSINESS_DATABASE_URL \
+    CORE_TENANCY_DATABASE_URL \
+    CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_OUTBOX_DATABASE_URL \
+    TLS_CA_BUNDLE \
+    TLS_CERT \
+    TLS_KEY \
+    CORE_DATABASE_MAX_CONNECTIONS \
+    CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
+    CORE_DATABASE_IDLE_TIMEOUT_MS \
+    CORE_DATABASE_MAX_LIFETIME_MS \
+    CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS \
+    CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS \
+    CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS \
+    CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS \
+    BUSINESS_DATABASE_MAX_CONNECTIONS \
+    CORE_TENANCY_DATABASE_MAX_CONNECTIONS \
+    CORE_OUTBOX_DATABASE_MAX_CONNECTIONS
+do
+    if grep -q "^${forbidden_variable}=" "$environment_file"; then
+        fail "PostgreSQL/AWS setting must not remain in CORE .env: ${forbidden_variable}"
+    fi
+done
 health_address="$(sed -n 's/^CORE_HEALTH_LISTEN_ADDRESS=//p' "$environment_file")"
 [[ "$health_address" =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] \
     || fail "health listener must use 127.0.0.1 and a valid port"

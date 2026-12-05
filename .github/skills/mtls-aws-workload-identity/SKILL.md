@@ -81,6 +81,33 @@ Ver `infra/step-ca/ENROLL-SERVICE.md` para el procedimiento completo. Resumen:
 6. Verificar identidad + prueba de acceso denegado fuera de scope
 7. Instalar timer de renovación automática
 
+### Excepción PostgreSQL staging — SSM broker con identidad app-principal
+
+PostgreSQL staging almacena sus credenciales de login por rol como SSM `SecureString` bajo
+`/ensambria/staging/postgres/credentials/<role>`. Los límites de pools se leen de SSM `String`:
+`/ensambria/staging/postgres/capacity/client-pool-max` y
+`/ensambria/staging/postgres/capacity/worker-pool-max`. No se usan URLs ni credenciales PostgreSQL
+en `.env`.
+
+Los procesos systemd no reciben `AWS_PROFILE`, `AWS_CONFIG_FILE` ni acceso de lectura a la clave
+privada. El despliegue instala `/usr/local/sbin/ensambria-postgres-ssm`, un intermediario root
+invocable por `sudo` con una política limitada por usuario Linux y rol PostgreSQL. El intermediario
+usa el perfil existente `/root/.aws/config` (`ensambria-staging`) y `aws_signing_helper`.
+
+La clave de `app-principal` se mantiene `root:root 0600` y nunca se entrega a procesos systemd.
+Para el cliente PostgreSQL se usan certificados locales distintos, enrolados en step-ca:
+`backend-core` en `/etc/ensambria/credentials/backend-core/` y `backend-business`
+en `/etc/ensambria/credentials/backend-business/`. El despliegue crea los grupos
+`ensambria-core-db-client` y `ensambria-business-db-client`, limita sus archivos a
+`root:<grupo> 0640` y concede cada grupo solo a los procesos de ese backend.
+CORE y su worker usan el primer grupo; BUSINESS usa el segundo; los migradores usan ambos.
+No reutilices `app-principal` como certificado cliente PostgreSQL.
+
+**No** añadas los usuarios de servicio a un grupo que pueda leer la clave privada IAM, no cambies
+su modo `0600`, no copies el perfil root a `/home`, y no crees access keys permanentes.
+El preflight consulta cada rol autorizado con `--with-decryption` y valida el tipo del parámetro
+sin imprimir su valor. La autorización PostgreSQL sigue aplicándose con el login específico del rol.
+
 ### Errores comunes y solución
 
 | Error | Causa | Solución |
@@ -115,7 +142,7 @@ Antes de declarar un enrolamiento completo:
 La skill se considera aplicada correctamente cuando:
 - El servicio tiene certificado mTLS emitido por `ENSAMBRIA Staging Intermediate CA`
 - El perfil `ensambria-staging` en la VM devuelve identidad en cuenta `939529920494`
-- El servicio puede leer sus secretos de Secrets Manager
+- El servicio puede leer los secretos de su alcance según el almacén aprobado; PostgreSQL staging usa el SSM broker descrito arriba
 - El acceso fuera de scope falla con `AccessDeniedException`
 - El timer de renovación está activo
 

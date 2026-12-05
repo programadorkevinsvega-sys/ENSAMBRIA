@@ -89,9 +89,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
     def test_postgres_settings_are_loaded_from_parameter_store_not_env(self):
         required_start = self.script_source.index("for required_variable in ")
-        required_end = self.script_source.index("health_address=", required_start)
-        required_block = self.script_source[required_start:required_end]
-        forbidden_start = self.script_source.index("for forbidden_variable in ")
+        forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
+        required_block = self.script_source[required_start:forbidden_start]
         forbidden_end = self.script_source.index("health_address=", forbidden_start)
         forbidden_block = self.script_source[forbidden_start:forbidden_end]
 

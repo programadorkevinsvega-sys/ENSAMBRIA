@@ -76,7 +76,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn("normalize_directory /etc/apps/ensambria", self.script_source)
 
         normalizer = self.script_source.split("normalize_directory() {", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn('chown "root:$group" -- "$directory"', normalizer)
+        self.assertIn('chown "root:${group}" -- "$directory"', normalizer)
         self.assertIn('chmod "$mode" -- "$directory"', normalizer)
         self.assertIn('[[ -L "$directory" ]]', normalizer)
         self.assertNotRegex(normalizer, r"\bchown\b[^\n]*\s-R\b")

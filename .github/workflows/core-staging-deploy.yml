@@ -135,6 +135,7 @@ jobs:
           trap 'rm -rf -- "$bundle_directory"' EXIT
           install -m 0640 "$CORE_PACKAGE" "$bundle_directory/core-staging.tar.gz"
           install -m 0640 backend/core/deployment/deploy-staging.sh "$bundle_directory/deploy-staging.sh"
+          install -m 0640 backend/core/deployment/ensambria-postgres-ssm.py "$bundle_directory/ensambria-postgres-ssm.py"
           install -m 0640 scripts/validate_staging_package.py "$bundle_directory/validate_staging_package.py"
           install -m 0640 backend/core/deployment/ensambria-core.service "$bundle_directory/ensambria-core.service"
           install -m 0640 backend/core/deployment/ensambria-core-migrate.service "$bundle_directory/ensambria-core-migrate.service"
@@ -146,6 +147,7 @@ jobs:
           bundle="${RUNNER_TEMP}/core-staging-deploy.bundle.tar"
           tar --create --file "$bundle" --directory "$bundle_directory" \
             core-staging.tar.gz deploy-staging.sh validate_staging_package.py \
+            ensambria-postgres-ssm.py \
             ensambria-core.service ensambria-core-migrate.service \
             ensambria-core-email-worker.service ensambria-business.service \
             ensambria-business-migrate.service ensambria-env-reload.service \

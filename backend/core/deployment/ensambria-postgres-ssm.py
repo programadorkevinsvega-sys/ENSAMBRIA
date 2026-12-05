@@ -115,10 +115,10 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
         if prefix_parameter.get("Name") != prefix_parameter_name or prefix_parameter.get("Type") != "String":
             raise BrokerError("PostgreSQL credential prefix must be the expected SSM String")
         prefix = prefix_parameter.get("Value")
-        expected_prefix = f"/ensambria/{environment}/postgres/"
+        postgres_root = f"/ensambria/{environment}/postgres"
         if (
             not isinstance(prefix, str)
-            or not prefix.startswith(expected_prefix)
+            or (prefix != postgres_root and not prefix.startswith(postgres_root + "/"))
             or len(prefix) > 480
             or "//" in prefix
             or any(part in {"", ".", ".."} for part in prefix.strip("/").split("/"))

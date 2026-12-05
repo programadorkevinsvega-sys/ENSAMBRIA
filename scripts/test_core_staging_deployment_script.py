@@ -71,6 +71,17 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('systemctl is-active --quiet "$business_service_name" || return 1', self.script_source)
         self.assertIn('ExecStart=/opt/apps/ensambria/current/business', self.script_source)
 
+    def test_database_credentials_use_secret_references_not_urls(self):
+        required_block = self.script_source.split("for required_variable in \\\n", 1)[1].split("\\ndo\\n", 1)[0]
+        forbidden_block = self.script_source.split("for forbidden_variable in \\\n", 1)[1].split("\\ndo\\n", 1)[0]
+        for name in ("POSTGRES_SECRET_ID", "AWS_PROFILE", "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"):
+            self.assertIn(f"    {name} \\", required_block)
+        for name in ("DATABASE_URL", "MIGRATIONS_DATABASE_URL", "BUSINESS_DATABASE_URL"):
+            self.assertNotIn(f"    {name} \\", required_block)
+            self.assertIn(f"    {name} \\", forbidden_block)
+        self.assertIn("required CORE environment setting is missing: ${required_variable}", self.script_source)
+        self.assertIn("database connection URLs must not be stored in CORE .env", self.script_source)
+
     def test_etc_apps_parent_permissions_are_reconciled_safely(self):
         self.assertIn("normalize_directory /etc/apps ubuntu 750", self.script_source)
         self.assertNotIn("normalize_directory /etc/apps/ensambria", self.script_source)

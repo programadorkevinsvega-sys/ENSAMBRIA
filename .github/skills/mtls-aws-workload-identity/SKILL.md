@@ -94,7 +94,16 @@ privada. El despliegue instala `/usr/local/sbin/ensambria-postgres-ssm`, un inte
 invocable por `sudo` con una política limitada por usuario Linux y rol PostgreSQL. El intermediario
 usa el perfil existente `/root/.aws/config` (`ensambria-staging`) y `aws_signing_helper`.
 
-**No** añadas los usuarios de servicio a un grupo que pueda leer la clave privada, no cambies
+La clave de `app-principal` se mantiene `root:root 0600` y nunca se entrega a procesos systemd.
+Para el cliente PostgreSQL se usan certificados locales distintos, enrolados en step-ca:
+`backend-core` en `/etc/ensambria/credentials/backend-core/` y `backend-business`
+en `/etc/ensambria/credentials/backend-business/`. El despliegue crea los grupos
+`ensambria-core-db-client` y `ensambria-business-db-client`, limita sus archivos a
+`root:<grupo> 0640` y concede cada grupo solo a los procesos de ese backend.
+CORE y su worker usan el primer grupo; BUSINESS usa el segundo; los migradores usan ambos.
+No reutilices `app-principal` como certificado cliente PostgreSQL.
+
+**No** añadas los usuarios de servicio a un grupo que pueda leer la clave privada IAM, no cambies
 su modo `0600`, no copies el perfil root a `/home`, y no crees access keys permanentes.
 El preflight consulta cada rol autorizado con `--with-decryption` y valida el tipo del parámetro
 sin imprimir su valor. La autorización PostgreSQL sigue aplicándose con el login específico del rol.

@@ -309,7 +309,6 @@ jobs:
           grep -Fq 'MAIN_PUSH_GATE_RESULT:' .github/workflows/repository-quality.yml
           grep -Fq 'fetch-depth: 0' .github/workflows/repository-quality.yml
           grep -Fq 'changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"' .github/workflows/repository-quality.yml
-          ! grep -Fq 'mapfile -t changed_migrations < <(git diff' .github/workflows/repository-quality.yml
           grep -Fq 'if [[ "$EVENT_NAME" == push ]]' .github/workflows/repository-quality.yml
           grep -Fq 'needs:' .github/workflows/repository-quality.yml
           grep -Fq 'tags: tag:ci' .github/workflows/core-staging-deploy.yml

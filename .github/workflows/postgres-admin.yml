@@ -55,25 +55,20 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Validate SSH and Tailscale credentials
+      - name: Validate Tailscale SSH credentials
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
         run: |
           set -Eeuo pipefail
-          [[ -n "$DEPLOY_SSH_KEY" && -n "$TS_OAUTH_CLIENT_ID" && -n "$TS_OAUTH_SECRET" ]]
-          install -m 0700 -d "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/id_ed25519"
-          chmod 0600 "$HOME/.ssh/id_ed25519"
-          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+          [[ -n "$TS_OAUTH_CLIENT_ID" && -n "$TS_OAUTH_SECRET" ]]
 
       - name: Connect to the existing staging tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:core-staging-deployer
+          tags: tag:ci
           version: 1.104.4
           hostname: github-postgres-admin
           ping: ${{ vars.CORE_STAGING_POSTGRES_HOST || 'postgres' }}
@@ -83,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ssh_args=(-i "$HOME/.ssh/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new)
+          ssh_args=(-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes)
           target="${POSTGRES_SSH_USER}@${POSTGRES_HOST}"
           if [[ "$COMMAND" == '/ensambria postgres provision' ]]; then
             script=backend/core/deployment/provision-module-ownership.sql
@@ -105,9 +100,6 @@ jobs:
           MODE: ${{ steps.postgres.outputs.mode }}
         run: |
           set -Eeuo pipefail
-          body="**ENSAMBRIA PostgreSQL $MODE: SUCCESS**"$'\n\n'"- Operator: @$COMMENT_ACTOR"$'\n'"- Target: $POSTGRES_HOST / crm-postgres / ensambria"$'\n'"- Direct SSH over the existing Tailscale network"$'\n'"- Application deploy, application migrations, passwords, and .env: not touched"$'\n\n'"Catalog SQL completed with ON_ERROR_STOP=1."
+          body="**ENSAMBRIA PostgreSQL $MODE: SUCCESS**"$'\n\n'"- Operator: @$COMMENT_ACTOR"$'\n'"- Target: $POSTGRES_HOST / crm-postgres / ensambria"$'\n'"- Tailscale SSH identity and policy authorization (no static SSH key)"$'\n'"- Application deploy, application migrations, passwords, and .env: not touched"$'\n\n'"Catalog SQL completed with ON_ERROR_STOP=1."
           gh api "repos/$GH_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$body"
 
-      - name: Remove administrative SSH key
-        if: always()
-        run: rm -f -- "$HOME/.ssh/id_ed25519"

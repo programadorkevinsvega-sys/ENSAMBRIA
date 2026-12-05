@@ -24,37 +24,38 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
     def test_all_core_units_use_scoped_ssm_broker_and_isolate_database_credentials(self):
         deployment = Path(__file__).resolve().parents[1] / "backend/core/deployment"
         business_deployment = Path(__file__).resolve().parents[1] / "backend/business/deployment"
-        units = [
-            (deployment / "ensambria-core.service").read_text(encoding="utf-8"),
-            (deployment / "ensambria-core-migrate.service").read_text(encoding="utf-8"),
-            (deployment / "ensambria-core-email-worker.service").read_text(encoding="utf-8"),
-            (business_deployment / "ensambria-business.service").read_text(encoding="utf-8"),
-            (business_deployment / "ensambria-business-migrate.service").read_text(encoding="utf-8"),
-        ]
-
-        self.assertIn("ensambria-core-email-worker.service", self.script_source)
-        self.assertIn("core-email-worker", self.script_source)
-        for service in units:
+        units = {
+            "core": (deployment / "ensambria-core.service").read_text(encoding="utf-8"),
+            "core_migrate": (deployment / "ensambria-core-migrate.service").read_text(encoding="utf-8"),
+            "email_worker": (deployment / "ensambria-core-email-worker.service").read_text(encoding="utf-8"),
+            "business": (business_deployment / "ensambria-business.service").read_text(encoding="utf-8"),
+            "business_migrate": (business_deployment / "ensambria-business-migrate.service").read_text(encoding="utf-8"),
+        }
+        expected_groups = {
+            "core": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client",
+            "email_worker": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client",
+            "core_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
+            "business": "SupplementaryGroups=ensambria-core-artifacts ensambria-business-db-client",
+            "business_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
+        }
+        for name, service in units.items():
             self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
             self.assertIn("Environment=ENSAMBRIA_ENV=staging", service)
-            self.assertIn("SupplementaryGroups=ensambria-core-artifacts", service)
+            self.assertIn(expected_groups[name], service)
             self.assertNotIn("AWS_PROFILE=", service)
             self.assertNotIn("AWS_CONFIG_FILE=", service)
             self.assertNotIn("AWS_REGION=", service)
             self.assertNotIn("ensambria-aws", service)
             for variable in (
-                "POSTGRES_SECRET_ID",
-                "DATABASE_URL",
-                "MIGRATIONS_DATABASE_URL",
-                "BUSINESS_DATABASE_URL",
-                "CORE_TENANCY_DATABASE_URL",
-                "CORE_EMAIL_WORKER_DATABASE_URL",
-                "CORE_OUTBOX_DATABASE_URL",
+                "POSTGRES_SECRET_ID", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
+                "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL",
+                "CORE_EMAIL_WORKER_DATABASE_URL", "CORE_OUTBOX_DATABASE_URL",
+                "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
             ):
                 self.assertIn(variable, service)
 
-        self.assertIn("CORE_SMTP_PASSWORD", units[0])
-        self.assertIn("CORE_SMTP_PASSWORD", units[1])
+        self.assertIn("CORE_SMTP_PASSWORD", units["core"])
+        self.assertIn("CORE_SMTP_PASSWORD", units["core_migrate"])
         self.assertNotIn("email-worker.env", self.script_source)
         self.assertNotIn('systemctl enable "$email_worker_service_name"', self.script_source)
 
@@ -98,6 +99,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "POSTGRES_SECRET_ID", "AWS_PROFILE", "DATABASE_URL",
             "MIGRATIONS_DATABASE_URL", "BUSINESS_DATABASE_URL",
             "CORE_TENANCY_DATABASE_URL", "CORE_EMAIL_WORKER_DATABASE_URL",
+            "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
         ):
             self.assertNotIn(name, required_block)
             self.assertIn(name, forbidden_block)
@@ -115,6 +117,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('"/usr/local/sbin/ensambria-postgres-ssm"', self.script_source)
         self.assertIn('NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm', self.script_source)
         self.assertIn('POSTGRES_SECRET_ID', self.script_source)
+        self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
 
     def test_service_accounts_use_scoped_root_broker_without_exposing_private_key(self):
@@ -124,10 +127,15 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('/root/.aws/config', self.script_source)
         self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
         self.assertIn("root:root:600", self.script_source)
-        self.assertIn('TLS_CA_BUNDLE', self.script_source)
-        self.assertIn('TLS_CERT', self.script_source)
-        self.assertIn('TLS_KEY', self.script_source)
-        self.assertIn('runuser -u "$runtime_user" -- test -r "$tls_path"', self.script_source)
+        self.assertIn('readonly core_db_client_group=ensambria-core-db-client', self.script_source)
+        self.assertIn('readonly business_db_client_group=ensambria-business-db-client', self.script_source)
+        self.assertIn('prepare_postgres_tls_clients', self.script_source)
+        self.assertIn('/etc/ensambria/credentials/backend-core', self.script_source)
+        self.assertIn('/etc/ensambria/credentials/backend-business', self.script_source)
+        self.assertIn('chmod 0640 -- "$path"', self.script_source)
+        self.assertIn('usermod -aG "$core_db_client_group" "$migrator_user"', self.script_source)
+        self.assertIn('usermod -aG "$business_db_client_group" "$migrator_user"', self.script_source)
+        self.assertNotIn('chmod 0640 -- "$private_key"', self.script_source)
         self.assertIn("prepare_postgres_ssm_access", self.script_source)
         self.assertIn("runuser -u \"$user\"", self.script_source)
         self.assertIn("SUDO_USER", self.helper_source)

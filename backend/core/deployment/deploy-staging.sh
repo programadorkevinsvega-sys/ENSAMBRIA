@@ -86,7 +86,7 @@ if parser.get(section, "region", fallback="") != "us-east-1":
 command = parser.get(section, "credential_process", fallback="")
 if not command:
     raise SystemExit("existing ENSAMBRIA staging AWS profile has no credential_process")
-command = command.replace("\\\\\n", " ")
+command = command.replace(chr(92) + chr(10), " ")
 arguments = shlex.split(command)
 if arguments[:2] != ["/usr/local/bin/aws_signing_helper", "credential-process"]:
     raise SystemExit("existing AWS profile does not use aws_signing_helper credential-process")

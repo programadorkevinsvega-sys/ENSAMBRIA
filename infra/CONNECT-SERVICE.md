@@ -96,28 +96,50 @@ Los backends deben usar **el primario para escritura y la réplica para lectura*
 
 ### Cómo conectarse desde una aplicación
 
-**Paso 1 — Obtener las credenciales desde Secrets Manager:**
+Las credenciales PostgreSQL de staging no se almacenan en Secrets Manager ni en `.env`.
+El instalador PostgreSQL publica un `SecureString` independiente por login en SSM Parameter Store:
+
+`/ensambria/staging/postgres/credentials/<role>`
+
+Roles consumidos por los procesos ENSAMBRIA:
+
+| Proceso | Login PostgreSQL / parámetro |
+|---|---|
+| CORE API | `core_identity_auth_runtime` |
+| CORE tenancy | `core_tenancy_runtime` |
+| BUSINESS API | `business_establishment_catalog_runtime` |
+| CORE y BUSINESS migrations | `core_migrator` |
+| CORE email worker | `core_email_worker` |
+| CORE outbox relay | `core_outbox_relay` |
+
+Cada `SecureString` contiene un objeto JSON con `username`, `password`, `database`, `host`, `port`, `sslmode`.
+El `username` debe coincidir con el nombre del rol. El backend lo lee con `--with-decryption`, valida
+el rol y construye la URL PostgreSQL en memoria. No imprime ni persiste el valor recuperado.
+
+Comprobación operativa sin revelar el valor del parámetro:
 
 ```bash
-AWS_PROFILE=ensambria-staging aws secretsmanager get-secret-value \
-  --secret-id "ensambria/staging/postgres/<nombre-app>" \
-  --query SecretString --output text
+AWS_PROFILE=ensambria-staging aws ssm get-parameter \
+  --name /ensambria/staging/postgres/credentials/core_identity_auth_runtime \
+  --with-decryption --query Parameter.Type --output text
+# Debe responder: SecureString
 ```
 
-Formato del secreto:
-```json
-{
-  "host": "postgres.tail4eafc5.ts.net",
-  "port_write": 5432,
-  "port_read": 5433,
-  "dbname": "ensambria",
-  "username": "<usuario-de-la-app>",
-  "password": "<contraseña>"
-}
-```
+Los límites de pool se leen como `String` en:
 
-Si el secreto no existe para tu aplicación, crearlo en `aws-stack-2` con permisos
-mínimos para ese usuario PostgreSQL específico.
+- `/ensambria/staging/postgres/capacity/client-pool-max`
+- `/ensambria/staging/postgres/capacity/worker-pool-max`
+
+El servicio usa el certificado mTLS ya enrolado para `app-principal` bajo
+`/etc/ensambria/credentials/app-principal/`. La identidad AWS se obtiene con
+`aws_signing_helper` y el perfil Roles Anywhere existente `ensambria-staging`.
+El despliegue hace disponible ese perfil a los usuarios systemd con permisos de grupo
+restringidos; no utiliza access keys permanentes.
+
+El acceso IAM requerido debe permitir `ssm:GetParameter` únicamente sobre el prefijo
+`parameter/ensambria/staging/postgres/credentials/*` y los parámetros de capacidad
+`parameter/ensambria/staging/postgres/capacity/*`. Si los SecureString usan una CMK
+administrada por ENSAMBRIA, el rol también necesita `kms:Decrypt` sobre esa clave concreta.
 
 **Paso 2 — Obtener el CA bundle desde Parameter Store:**
 

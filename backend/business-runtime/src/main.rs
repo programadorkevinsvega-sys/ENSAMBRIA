@@ -20,7 +20,7 @@ use tokio::net::TcpListener;
 async fn main() -> Result<(), Box<dyn Error>> {
     // Each PostgreSQL identity is resolved independently from its own SSM
     // SecureString. Direct URLs are only a CI/test injection path.
-    let core_url = resolve_postgres_url_for_role("core_identity_auth_runtime", "DATABASE_URL")
+    let core_url = resolve_postgres_url_for_role("core_identity_auth_runtime", "DATABASE_URL", "backend-business")
         .await?;
     let core_max = resolve_postgres_pool_limit(
         "client-pool-max",
@@ -34,7 +34,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let core_pool = core_config.connect_lazy();
 
     let tenancy_url =
-        resolve_postgres_url_for_role("core_tenancy_runtime", "CORE_TENANCY_DATABASE_URL")
+        resolve_postgres_url_for_role("core_tenancy_runtime", "CORE_TENANCY_DATABASE_URL", "backend-business")
             .await?;
     let tenancy_max = resolve_postgres_pool_limit(
         "client-pool-max",
@@ -52,6 +52,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let business_url = resolve_postgres_url_for_role(
         "business_establishment_catalog_runtime",
         "BUSINESS_DATABASE_URL",
+        "backend-business",
     )
     .await?;
     let business_max = resolve_postgres_pool_limit(

@@ -147,8 +147,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
     def test_embedded_python_syntax(self):
         markers = [
-            ('python3 - "$environment_file" <<\'PY'\n', '\nPY\n'),
-            ('python3 - "$source_config" <<\'PY'\n', '\nPY\n'),
+            ("python3 - \"$environment_file\" <<'PY'\n", "\nPY\n"),
+            ("python3 - \"$source_config\" <<'PY'\n", "\nPY\n"),
         ]
         for start_marker, end_marker in markers:
             start = self.script_source.index(start_marker) + len(start_marker)

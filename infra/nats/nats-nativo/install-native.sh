@@ -110,15 +110,15 @@ done
 EXPORTER_AUTH_USER=$(sed -n 's/^NATS_EXPORTER_HTTP_USER=//p' "$EXPORTER_AUTH_FILE")
 EXPORTER_AUTH_HASH=$(sed -n 's/^NATS_EXPORTER_HTTP_BCRYPT_PASSWORD=//p' "$EXPORTER_AUTH_FILE")
 [[ "$EXPORTER_AUTH_USER" == "$NATS_EXPORTER_HTTP_USER" ]] || die 'exporter-auth.env user does not match NATS_EXPORTER_HTTP_USER'
-[[ "$EXPORTER_AUTH_HASH" =~ ^\$2a\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'exporter-auth.env must contain a valid $2a$ bcrypt password hash'
+[[ "$EXPORTER_AUTH_HASH" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'exporter-auth.env must contain a valid $2a$ bcrypt password hash'
 NODE_EXPORTER_AUTH_USER=$(sed -n 's/^NATS_NODE_EXPORTER_HTTP_USER=//p' "$NODE_EXPORTER_AUTH_FILE")
 NODE_EXPORTER_AUTH_HASH=$(sed -n 's/^NATS_NODE_EXPORTER_HTTP_BCRYPT_PASSWORD=//p' "$NODE_EXPORTER_AUTH_FILE")
 [[ "$NODE_EXPORTER_AUTH_USER" == "$NATS_NODE_EXPORTER_HTTP_USER" ]] || die 'node-exporter-auth.env user does not match NATS_NODE_EXPORTER_HTTP_USER'
-[[ "$NODE_EXPORTER_AUTH_HASH" =~ ^\$2a\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'node-exporter-auth.env must contain a valid $2a$ bcrypt password hash'
+[[ "$NODE_EXPORTER_AUTH_HASH" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'node-exporter-auth.env must contain a valid $2a$ bcrypt password hash'
 PROCESS_EXPORTER_AUTH_USER=$(sed -n 's/^NATS_PROCESS_EXPORTER_HTTP_USER=//p' "$PROCESS_EXPORTER_AUTH_FILE")
 PROCESS_EXPORTER_AUTH_HASH=$(sed -n 's/^NATS_PROCESS_EXPORTER_HTTP_BCRYPT_PASSWORD=//p' "$PROCESS_EXPORTER_AUTH_FILE")
 [[ "$PROCESS_EXPORTER_AUTH_USER" == "$NATS_PROCESS_EXPORTER_HTTP_USER" ]] || die 'process-exporter-auth.env user does not match NATS_PROCESS_EXPORTER_HTTP_USER'
-[[ "$PROCESS_EXPORTER_AUTH_HASH" =~ ^\$2a\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'process-exporter-auth.env must contain a valid $2a$ bcrypt password hash'
+[[ "$PROCESS_EXPORTER_AUTH_HASH" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die 'process-exporter-auth.env must contain a valid $2a$ bcrypt password hash'
 grep -Eq '^[[:space:]]*user:' "$NATS_AUTHORIZATION_FILE" || die 'authorization.conf has no provisioned mTLS-mapped users'
 grep -Eq '^[[:space:]]*default_permissions[[:space:]]*[{:]' "$NATS_AUTHORIZATION_FILE" || die 'authorization.conf must deny by default'
 grep -Eq '^[[:space:]]*permissions[[:space:]]*[{:]' "$NATS_AUTHORIZATION_FILE" || die 'authorization.conf has no scoped user permissions'

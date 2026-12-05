@@ -483,16 +483,20 @@ except BaseException:
     raise
 PY
 
+# Production PostgreSQL credentials are resolved at runtime from AWS
+# Secrets Manager. Never require or persist credential-bearing connection URLs.
 for required_variable in \
-    DATABASE_URL \
-    MIGRATIONS_DATABASE_URL \
+    POSTGRES_SECRET_ID \
+    AWS_PROFILE \
+    TLS_CA_BUNDLE \
+    TLS_CERT \
+    TLS_KEY \
     CORE_DATABASE_MAX_CONNECTIONS \
     CORE_DATABASE_ACQUIRE_TIMEOUT_MS \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
     CORE_HEALTH_CHECK_INTERVAL_MS \
     CORE_HEALTH_CHECK_TIMEOUT_MS \
-    BUSINESS_DATABASE_URL \
     BUSINESS_HTTP_LISTEN_ADDRESS \
     CORE_PUBLIC_BASE_URL \
     CORE_MFA_ENCRYPTION_KEY_VERSION \
@@ -500,9 +504,21 @@ for required_variable in \
     CORE_AUTH_RATE_LIMIT_SECRET_HEX
 do
     grep -q "^${required_variable}=." "$environment_file" \
-        || fail "required CORE environment setting is missing"
+        || fail "required CORE environment setting is missing: ${required_variable}"
 done
 
+for forbidden_variable in \
+    DATABASE_URL \
+    MIGRATIONS_DATABASE_URL \
+    BUSINESS_DATABASE_URL \
+    CORE_TENANCY_DATABASE_URL \
+    CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_OUTBOX_DATABASE_URL
+do
+    if grep -q "^${forbidden_variable}=" "$environment_file"; then
+        fail "database connection URLs must not be stored in CORE .env: ${forbidden_variable}; use AWS Secrets Manager references"
+    fi
+done
 health_address="$(sed -n 's/^CORE_HEALTH_LISTEN_ADDRESS=//p' "$environment_file")"
 [[ "$health_address" =~ ^127\.0\.0\.1:([1-9][0-9]{0,4})$ ]] \
     || fail "health listener must use 127.0.0.1 and a valid port"

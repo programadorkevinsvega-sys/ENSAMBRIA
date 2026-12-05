@@ -91,9 +91,9 @@ for pair in \
   user_value=$(read_env_value "$file" "$user_key")
   hash_value=$(read_env_value "$file" "$hash_key")
   [[ "$user_value" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "invalid exporter authentication username in $file"
-  # $2a$ = htpasswd, $2b$ = Python bcrypt / Go bcrypt
-  [[ "$hash_value" =~ ^\$2[ab]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || \
-    die "invalid exporter bcrypt hash in $file (expected \$2a\$ or \$2b\$)"
+  # $2a$ = htpasswd, $2b$ = Python bcrypt / Go bcrypt, $2y$ = htpasswd en Ubuntu
+  [[ "$hash_value" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || \
+    die "invalid exporter bcrypt hash in $file (expected \$2a\$, \$2b\$ or \$2y\$)"
 done
 validate_authorization_file "$NATS_DIR/authorization.conf"
 

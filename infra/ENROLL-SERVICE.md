@@ -62,7 +62,7 @@ sudo bash -c 'comando > /etc/archivo'
 
 ### Error 6 — "Voy a crear el Trust Anchor / Profile / Rol en AWS"
 
-Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `965010002417`).
+Verifica primero. Los recursos ya existen en `aws-stack-2` (cuenta `939529920494`).
 Leer `.github/skills/mtls-aws-workload-identity/SKILL.md` antes de tocar AWS.
 Nunca trabajar en el perfil `default` (cuenta `939529920494`).
 
@@ -255,9 +255,9 @@ region = us-east-1
 credential_process = /usr/local/bin/aws_signing_helper credential-process \
   --certificate ${CERT_DIR}/service.crt \
   --private-key ${CERT_DIR}/service.key \
-  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931 \
-  --profile-arn arn:aws:rolesanywhere:us-east-1:965010002417:profile/<PROFILE-ID> \
-  --role-arn arn:aws:iam::965010002417:role/ensambria-staging-<servicio>-vm \
+  --trust-anchor-arn arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34 \
+  --profile-arn arn:aws:rolesanywhere:us-east-1:939529920494:profile/<PROFILE-ID> \
+  --role-arn arn:aws:iam::939529920494:role/ensambria-staging-<servicio>-vm \
   --region us-east-1
 EOF
 
@@ -271,7 +271,7 @@ chmod 0600 /root/.aws/config
 Ambas pruebas son obligatorias:
 
 ```bash
-# Debe devolver el rol correcto en la cuenta 965010002417
+# Debe devolver el rol correcto en la cuenta 939529920494
 AWS_PROFILE=ensambria-staging aws sts get-caller-identity
 
 # Debe fallar con AccessDeniedException — confirma mínimo privilegio
@@ -330,7 +330,7 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 - [ ] AWS CLI v2 instalado (`aws --version` responde `aws-cli/2.x.x`)
 - [ ] `aws_signing_helper` instalado en la VM
 - [ ] Rol IAM y profile de Roles Anywhere verificados o creados en `aws-stack-2`
-- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `965010002417`
+- [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve el rol correcto en cuenta `939529920494`
 - [ ] Prueba de acceso denegado fuera del scope falla con `AccessDeniedException`
 - [ ] Servicio instalado y arrancado **después** de verificar credenciales AWS
 - [ ] Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
@@ -343,11 +343,11 @@ Marcar cada punto antes de declarar el enrolamiento completo:
 
 | Recurso | ARN |
 |---|---|
-| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
-| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
-| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
-| Rol step-ca VM | `arn:aws:iam::965010002417:role/ensambria-staging-step-ca-vm` |
-| Rol postgres VM | `arn:aws:iam::965010002417:role/ensambria-staging-postgres-vm` |
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
+| Rol step-ca VM | `arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm` |
+| Rol postgres VM | `arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm` |
 
 Para un servicio nuevo que no sea step-ca ni postgres, seguir el Paso 2 de
 `.github/skills/mtls-aws-workload-identity/SKILL.md` para crear su propio rol y profile.

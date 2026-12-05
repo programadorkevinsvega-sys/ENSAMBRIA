@@ -13,7 +13,7 @@ Conectar cualquier servicio o VM de ENSAMBRIA a AWS sin access keys permanentes 
 
 ## Alcance
 
-Emisión de certificados de workload con step-ca, configuración de `aws_signing_helper`, creación de roles IAM y profiles de Roles Anywhere, renovación automática de certificados, y verificación de identidad y aislamiento en la cuenta `965010002417` (`aws-stack-2`).
+Emisión de certificados de workload con step-ca, configuración de `aws_signing_helper`, creación de roles IAM y profiles de Roles Anywhere, renovación automática de certificados, y verificación de identidad y aislamiento en la cuenta `939529920494` (`aws-stack-2`).
 
 ## Cuándo activarla
 
@@ -49,25 +49,25 @@ Registrar evidencia de cada paso: salida de `sts get-caller-identity`, resultado
 
 **Pasos obligatorios antes de actuar:**
 
-1. Verificar con `aws --profile aws-stack-2 sts get-caller-identity` que el perfil apunta a la cuenta `965010002417`. **Nunca usar el perfil `default`** (apunta a `939529920494`).
+1. Verificar con `aws --profile aws-stack-2 sts get-caller-identity` que el perfil apunta a la cuenta `939529920494`. **Nunca usar el perfil `default`** (apunta a `939529920494`).
 2. Verificar que no existen ya los recursos en AWS antes de crearlos: `rolesanywhere list-trust-anchors`, `list-profiles`, `iam list-roles`.
 3. El perfil canónico en `/root/.aws/config` de cada VM es siempre `ensambria-staging`.
 4. Los certificados se firman **desde la VM de step-ca** (`secretos.tail4eafc5.ts.net`) usando el contenedor `step-ca-cli`. Nunca se copia la contraseña del provisioner a otras VMs.
-5. Toda configuración nueva termina con dos pruebas: identidad correcta en cuenta `965010002417` y acceso denegado fuera del scope (`AccessDeniedException`).
+5. Toda configuración nueva termina con dos pruebas: identidad correcta en cuenta `939529920494` y acceso denegado fuera del scope (`AccessDeniedException`).
 
 ## Procedimiento operativo
 
-### Recursos existentes en aws-stack-2 (cuenta 965010002417)
+### Recursos existentes en aws-stack-2 (cuenta 939529920494)
 
 | Recurso | ARN |
 |---|---|
-| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:965010002417:trust-anchor/d541efc6-944f-4daa-94fe-2f47f549e931` |
-| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/f75fea0c-c48f-46bf-92ad-a0975811c3d8` |
-| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/ba9e2a58-adbd-4bc9-a773-4f493fcd97f9` |
-| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/7f545f3a-7f7f-42ef-8178-fc1d3cc0cc51` |
-| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/450b2fe6-db78-4bab-a633-2a56b46f2f3e` |
-| Profile app-principal | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/9ecea8f2-dd43-428d-a4ea-1eb4e7490aa9` |
-| Profile app-replica | `arn:aws:rolesanywhere:us-east-1:965010002417:profile/10a3a4e3-8ee7-4525-997d-a821344629bd` |
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
+| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/0e33b3b3-d74b-4b11-b0f3-51e860f3ccf7` |
+| Profile app-principal | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/9ecea8f2-dd43-428d-a4ea-1eb4e7490aa9` |
+| Profile app-replica | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/10a3a4e3-8ee7-4525-997d-a821344629bd` |
 
 ### Pasos para enrolar un servicio nuevo
 
@@ -105,7 +105,7 @@ Ver `infra/step-ca/ENROLL-SERVICE.md` para el procedimiento completo. Resumen:
 Antes de declarar un enrolamiento completo:
 
 1. `openssl verify -CAfile ca-bundle.crt service.crt` responde `OK`
-2. `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto en `965010002417`
+2. `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto en `939529920494`
 3. `AWS_PROFILE=ensambria-staging aws ssm get-parameter --name /ensambria/production/...` falla con `AccessDeniedException`
 4. Timer `ensambria-renew-vm-cert.timer` activo y en estado `waiting`
 5. Ejecución manual del service reporta `certificado vence en N días`
@@ -114,7 +114,7 @@ Antes de declarar un enrolamiento completo:
 
 La skill se considera aplicada correctamente cuando:
 - El servicio tiene certificado mTLS emitido por `ENSAMBRIA Staging Intermediate CA`
-- El perfil `ensambria-staging` en la VM devuelve identidad en cuenta `965010002417`
+- El perfil `ensambria-staging` en la VM devuelve identidad en cuenta `939529920494`
 - El servicio puede leer sus secretos de Secrets Manager
 - El acceso fuera de scope falla con `AccessDeniedException`
 - El timer de renovación está activo

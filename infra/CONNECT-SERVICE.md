@@ -130,11 +130,27 @@ Los límites de pool se leen como `String` en:
 - `/ensambria/staging/postgres/capacity/client-pool-max`
 - `/ensambria/staging/postgres/capacity/worker-pool-max`
 
-El servicio usa el certificado mTLS ya enrolado para `app-principal` bajo
-`/etc/ensambria/credentials/app-principal/`. La identidad AWS se obtiene con
-`aws_signing_helper` y el perfil Roles Anywhere existente `ensambria-staging`.
-El despliegue hace disponible ese perfil a los usuarios systemd con permisos de grupo
-restringidos; no utiliza access keys permanentes.
+Hay dos identidades mTLS distintas y no se comparten sus claves privadas:
+
+- **AWS IAM Roles Anywhere:** `app-principal`, con clave privada
+  `/etc/ensambria/credentials/app-principal/service.key`, root:root 0600.
+  Solo el broker root `/usr/local/sbin/ensambria-postgres-ssm` utiliza
+  `/root/.aws/config` y `aws_signing_helper`. Los procesos systemd no reciben
+  `AWS_PROFILE`, no leen el perfil root ni pueden leer esta clave.
+- **Cliente PostgreSQL:** certificados locales separados por backend:
+  `/etc/ensambria/credentials/backend-core/` y
+  `/etc/ensambria/credentials/backend-business/`. El despliegue los deja
+  root-owned con grupo específico, directorios 0750 y archivos 0640.
+  CORE y su email worker reciben `ensambria-core-db-client`; BUSINESS recibe
+  `ensambria-business-db-client`; ambos migradores reciben ambos grupos.
+
+Enrolar los certificados `backend-core` y `backend-business` siguiendo
+`infra/step-ca/ENROLL-SERVICE.md` antes del primer despliegue que use SSM.
+No reutilizar el certificado `app-principal` como certificado cliente PostgreSQL.
+
+El broker ejecuta SSM como root bajo el perfil Roles Anywhere existente y limita
+cada usuario Linux a sus roles y parámetros de pool autorizados. No utiliza access keys
+permanentes ni entrega contraseñas o URLs al archivo `.env`.
 
 El acceso IAM requerido debe permitir `ssm:GetParameter` únicamente sobre el prefijo
 `parameter/ensambria/staging/postgres/credentials/*` y los parámetros de capacidad

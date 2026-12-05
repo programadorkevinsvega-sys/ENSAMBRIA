@@ -320,7 +320,7 @@ jobs:
           ! grep -Eq '^[[:space:]]+(ssh|scp)[[:space:]]' .github/workflows/core-staging-deploy.yml
           grep -Fq 'tailscale ssh "$target"' .github/workflows/postgres-admin.yml
           ! grep -Fq 'ssh "${ssh_args[@]}"' .github/workflows/postgres-admin.yml
-          grep -Fq "Tailscale CLI's `tailscale ssh` command" docs/operations/postgres-admin.md
+          grep -Fq 'including on userspace-networking runners' docs/operations/postgres-admin.md
           ! grep -Fq 'tag:core-staging-deployer' .github/workflows/core-staging-deploy.yml
           ! grep -Fq 'tag:core-staging-deployer' .github/workflows/postgres-admin.yml
           ! grep -Fq 'DEPLOY_SSH_KEY' .github/workflows/core-staging-deploy.yml

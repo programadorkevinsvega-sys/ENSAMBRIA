@@ -145,7 +145,7 @@ jobs:
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:core-staging-deployer
+          tags: tag:ci
           version: 1.104.4
           hostname: github-core-staging
           ping: ${{ vars.CORE_STAGING_HOST }}

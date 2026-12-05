@@ -78,7 +78,6 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          ssh_args=(-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes)
           target="${POSTGRES_SSH_USER}@${POSTGRES_HOST}"
           if [[ "$COMMAND" == '/ensambria postgres provision' ]]; then
             script=backend/core/deployment/provision-module-ownership.sql
@@ -89,7 +88,9 @@ jobs:
           fi
           test -s "$script"
           echo "Executing PostgreSQL $mode on $POSTGRES_HOST / crm-postgres / ensambria"
-          ssh "${ssh_args[@]}" "$target" \
+          # Tailscale SSH validates the advertised host key and uses the
+          # daemon-backed transport required by userspace-networking runners.
+          tailscale ssh "$target" \
             "sudo -n docker exec -i --user postgres crm-postgres psql --no-psqlrc --set ON_ERROR_STOP=1 --username postgres --dbname ensambria" \
             < "$script"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"

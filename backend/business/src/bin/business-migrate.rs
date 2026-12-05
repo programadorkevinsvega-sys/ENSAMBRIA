@@ -27,7 +27,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // CI may inject MIGRATIONS_DATABASE_URL directly. Staging resolves the
     // dedicated core_migrator login from its SSM SecureString parameter.
-    let database_url = resolve_postgres_url_for_role("core_migrator", "MIGRATIONS_DATABASE_URL")
+    let database_url = resolve_postgres_url_for_role("core_migrator", "MIGRATIONS_DATABASE_URL", "backend-business")
         .await
         .map_err(|err| io::Error::other(format!("database credentials: {err}")))?;
     let bootstrap_path = migrations_directory.join(BOOTSTRAP);

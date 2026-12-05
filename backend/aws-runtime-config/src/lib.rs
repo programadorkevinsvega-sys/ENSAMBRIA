@@ -2,7 +2,7 @@
 //!
 //! PostgreSQL login credentials are resolved independently per database role
 //! from AWS Systems Manager Parameter Store SecureString parameters:
-//! `/ensambria/{environment}/postgres/credentials/{role}`. Pool budgets use
+//! `postgres/secret-prefix` followed by the role name. Pool budgets use
 //! String parameters below `/ensambria/{environment}/postgres/capacity/`.
 //! The values stay in memory and are never written to `.env` or logged.
 //!
@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_REGION` | systemd workload identity configuration |
 //! | `ENSAMBRIA_ENV` | systemd environment name (for example `staging`) |
-//! | PostgreSQL role login | SSM SecureString `postgres/credentials/{role}` |
+//! | PostgreSQL role login | SSM SecureString `postgres/secret-prefix/{role}` |
 //! | PostgreSQL pool limits | SSM String `postgres/capacity/client-pool-max` / `worker-pool-max` |
 //! | `NATS_SECRET_ID`, `REDIS_SECRET_ID` | Secrets Manager references for non-PostgreSQL dependencies |
 
@@ -126,7 +126,7 @@ struct SsmParameter {
 }
 
 /// Exact JSON object written by infra/postgres/install_all-2_postgres_pgbouncer_backup.sh
-/// to /ensambria/{environment}/postgres/credentials/{role}.
+/// to `${APP_SECRET_PREFIX%/}/{role}` using `postgres/secret-prefix` from SSM.
 #[derive(Debug, serde::Deserialize)]
 struct PostgresRoleParameter {
     username: String,
@@ -164,18 +164,17 @@ pub async fn resolve_postgres_url_for_role(
     }
 
     let environment = postgres_environment()?;
-    let parameter_name = format!(
-        "/ensambria/{environment}/postgres/credentials/{role}"
-    );
-    let value = fetch_ssm_parameter(&parameter_name, "SecureString", true)?;
-    let credentials: PostgresRoleParameter =
-        serde_json::from_str(&value).map_err(|_| SecretError::InvalidPostgresRoleParameter {
-            parameter_name: parameter_name.clone(),
-        })?;
+    let parameter_reference = format!("PostgreSQL role {role} via SSM postgres/secret-prefix");
+    let value = fetch_ssm_parameter(&environment, "SecureString", role, true)?;
+    let credentials: PostgresRoleParameter = serde_json::from_str(&value).map_err(|_| {
+        SecretError::InvalidPostgresRoleParameter {
+            parameter_name: parameter_reference.clone(),
+        }
+    })?;
 
     if credentials.username != role {
         return Err(SecretError::PostgresRoleMismatch {
-            parameter_name,
+            parameter_name: parameter_reference,
             role: role.to_owned(),
         });
     }
@@ -186,7 +185,9 @@ pub async fn resolve_postgres_url_for_role(
         || !valid_postgres_host(&credentials.host)
         || !valid_postgres_database(&credentials.database)
     {
-        return Err(SecretError::InvalidPostgresRoleParameter { parameter_name });
+        return Err(SecretError::InvalidPostgresRoleParameter {
+            parameter_name: format!("PostgreSQL role {role}"),
+        });
     }
 
     let tls = TlsPaths::for_service(tls_identity)?;
@@ -241,7 +242,7 @@ pub async fn resolve_postgres_pool_limit(
     let environment = postgres_environment()?;
     let parameter_name =
         format!("/ensambria/{environment}/postgres/capacity/{capacity_parameter}");
-    let value = fetch_ssm_parameter(&parameter_name, "String", false)?;
+    let value = fetch_ssm_parameter(&environment, "String", capacity_parameter, false)?;
     value
         .parse::<u32>()
         .ok()
@@ -250,24 +251,25 @@ pub async fn resolve_postgres_pool_limit(
 }
 
 fn fetch_ssm_parameter(
-    parameter_name: &str,
+    environment: &str,
     expected_type: &'static str,
+    name: &str,
     with_decryption: bool,
 ) -> Result<String, SecretError> {
-    let (operation, environment, name) = if expected_type == "SecureString" && with_decryption {
-        let remainder = parameter_name.strip_prefix("/ensambria/")
-            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
-        let (environment, role) = remainder.split_once("/postgres/credentials/")
-            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
-        ("role", environment, role)
+    let (operation, reference) = if expected_type == "SecureString" && with_decryption {
+        if !valid_postgres_role(name) {
+            return Err(SecretError::InvalidVariable("PostgreSQL role"));
+        }
+        ("role", format!("PostgreSQL role {name}"))
     } else if expected_type == "String" && !with_decryption {
-        let remainder = parameter_name.strip_prefix("/ensambria/")
-            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
-        let (environment, capacity) = remainder.split_once("/postgres/capacity/")
-            .ok_or_else(|| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
-        ("capacity", environment, capacity)
+        if !matches!(name, "client-pool-max" | "worker-pool-max") {
+            return Err(SecretError::InvalidVariable("PostgreSQL capacity parameter"));
+        }
+        ("capacity", format!("PostgreSQL capacity {name}"))
     } else {
-        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
+        return Err(SecretError::ParameterStoreCall {
+            parameter_name: "unsupported PostgreSQL SSM parameter request".to_owned(),
+        });
     };
 
     let output = Command::new("/usr/bin/sudo")
@@ -281,12 +283,19 @@ fn fetch_ssm_parameter(
         .output()
         .map_err(|_| SecretError::AwsCommandUnavailable)?;
     if !output.status.success() {
-        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
+        return Err(SecretError::ParameterStoreCall {
+            parameter_name: reference,
+        });
     }
-    let value = String::from_utf8(output.stdout)
-        .map_err(|_| SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() })?;
+    let value = String::from_utf8(output.stdout).map_err(|_| {
+        SecretError::ParameterStoreCall {
+            parameter_name: reference.clone(),
+        }
+    })?;
     if value.trim().is_empty() {
-        return Err(SecretError::ParameterStoreCall { parameter_name: parameter_name.to_owned() });
+        return Err(SecretError::ParameterStoreCall {
+            parameter_name: reference,
+        });
     }
     Ok(value)
 }

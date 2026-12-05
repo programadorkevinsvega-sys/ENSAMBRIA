@@ -207,7 +207,7 @@ pub async fn resolve_postgres_url_for_role(
         event = "aws.ssm.postgres_url.resolved",
         component = "postgres",
         role,
-        parameter_name,
+        parameter_name = parameter_reference,
         result = "success"
     );
     Ok(url)

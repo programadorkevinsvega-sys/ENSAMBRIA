@@ -55,14 +55,47 @@ ensure_directory() {
     local directory="$1"
     local group="$2"
     local mode="$3"
+    local actual
     if [[ -e "$directory" ]]; then
         [[ -d "$directory" && ! -L "$directory" ]] \
             || fail "invalid directory at ${directory}"
-        [[ "$(stat -c '%U:%G:%a' "$directory")" == "root:${group}:${mode}" ]] \
-            || fail "unexpected owner or permissions at ${directory}"
+        actual="$(stat -c '%U:%G:%a' "$directory")" \
+            || fail "could not inspect directory at ${directory}"
+        [[ "$actual" == "root:${group}:${mode}" ]] \
+            || fail "unexpected owner or permissions at ${directory}: found ${actual}; expected root:${group}:${mode}"
     else
         install -d -o root -g "$group" -m "$mode" "$directory"
     fi
+}
+
+# Reconcile only the shared /etc/apps parent directory. Do not recursively
+# change ownership or permissions of application-specific content beneath it.
+normalize_directory() {
+    local directory="$1"
+    local group="$2"
+    local mode="$3"
+    local actual
+
+    if [[ -L "$directory" ]]; then
+        fail "invalid directory at ${directory}: symbolic links are not accepted"
+    elif [[ -d "$directory" ]]; then
+        :
+    elif [[ -e "$directory" ]]; then
+        fail "invalid directory at ${directory}: path exists but is not a directory"
+    else
+        install -d -o root -g "$group" -m "$mode" "$directory" \
+            || fail "could not create directory at ${directory}"
+    fi
+
+    chown "root:${group}" -- "$directory" \
+        || fail "could not set owner root:${group} at ${directory}"
+    chmod "$mode" -- "$directory" \
+        || fail "could not set permissions ${mode} at ${directory}"
+
+    actual="$(stat -c '%U:%G:%a' "$directory")" \
+        || fail "could not inspect directory at ${directory}"
+    [[ "$actual" == "root:${group}:${mode}" ]] \
+        || fail "directory metadata mismatch at ${directory}: found ${actual}; expected root:${group}:${mode}"
 }
 
 wait_until_healthy() {
@@ -389,7 +422,7 @@ ensure_user "$migrator_user" "$migrator_group"
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
 ensure_directory "$release_root" "$artifact_group" 750
-ensure_directory /etc/apps ubuntu 750
+normalize_directory /etc/apps ubuntu 750
 ensure_directory /etc/apps/ensambria root 755
 ensure_directory "$environment_directory" root 755
 

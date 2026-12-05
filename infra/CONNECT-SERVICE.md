@@ -437,108 +437,74 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 ### Regla fundamental
 
 Las contraseñas y credenciales **nunca van en `.env`, archivos de configuración
-ni en el repositorio**. El backend las lee de AWS Secrets Manager al arrancar,
-las guarda en memoria y las usa para construir los connection pools. Si el
-proceso reinicia, vuelve a leer de AWS.
+ni en el repositorio**. Cada servicio obtiene la identidad AWS mediante el
+certificado `app-principal` que permanece root-only; los procesos de aplicación
+no reciben el perfil AWS ni acceso a esa clave privada.
+
+### PostgreSQL — SSM Parameter Store, por rol
+
+PostgreSQL staging no usa `POSTGRES_SECRET_ID`, `DATABASE_URL` ni URLs por rol en `.env`.
+Cada login se lee desde su propio SSM `SecureString`:
+
+| Pool / proceso | Parámetro |
+|---|---|
+| CORE API | `/ensambria/staging/postgres/credentials/core_identity_auth_runtime` |
+| CORE Tenancy | `/ensambria/staging/postgres/credentials/core_tenancy_runtime` |
+| BUSINESS | `/ensambria/staging/postgres/credentials/business_establishment_catalog_runtime` |
+| Migraciones CORE/BUSINESS | `/ensambria/staging/postgres/credentials/core_migrator` |
+| Email worker | `/ensambria/staging/postgres/credentials/core_email_worker` |
+| Outbox relay | `/ensambria/staging/postgres/credentials/core_outbox_relay` |
+
+Cada valor JSON contiene `username`, `password`, `database`, `host`, `port` y `sslmode`.
+El backend valida que `username` coincida con el rol solicitado y construye la URL mTLS
+en memoria. El broker root `/usr/local/sbin/ensambria-postgres-ssm` ejecuta
+`aws ssm get-parameter --with-decryption` con IAM Roles Anywhere y autoriza cada usuario
+Linux únicamente para sus roles permitidos.
+
+Los límites de pool se leen de SSM `String`: `client-pool-max` y `worker-pool-max` bajo
+`/ensambria/staging/postgres/capacity/`. No se incluyen URLs, usuarios, passwords,
+hosts/puertos ni límites de pool PostgreSQL en `.env`.
+
+El cliente mTLS de PostgreSQL usa certificados independientes:
+- CORE: `/etc/ensambria/credentials/backend-core/`.
+- BUSINESS: `/etc/ensambria/credentials/backend-business/`.
+
+El certificado `app-principal` es únicamente la identidad IAM. No se usa como certificado
+cliente PostgreSQL ni se comparte con systemd. Los grupos `ensambria-core-db-client` y
+`ensambria-business-db-client` otorgan lectura solo al backend correspondiente; los
+migradores usan ambos.
 
 ### Qué va en el `.env` del backend
 
-Solo referencias y coordenadas — nunca valores secretos:
+Solo referencias para las dependencias que continúan usando Secrets Manager y ajustes
+de aplicación no sensibles. Ejemplo:
 
 ```env
-# Perfil AWS — el proceso usa su certificado mTLS para obtener credenciales
-AWS_PROFILE=ensambria-staging
-
-# IDs de secretos en Secrets Manager
-POSTGRES_SECRET_ID=ensambria/staging/postgres/backend-core
-REDIS_SECRET_ID=ensambria/staging/redis/acl
 NATS_SECRET_ID=ensambria/staging/nats/backend-core
-
-# Hosts y puertos (no secretos)
-POSTGRES_HOST=postgres.tail4eafc5.ts.net
-POSTGRES_PORT_WRITE=5432
-POSTGRES_PORT_READ=5433
-POSTGRES_DBNAME=ensambria
-REDIS_HOST=100.83.115.18
-REDIS_PORT=6379
+REDIS_SECRET_ID=ensambria/staging/redis/acl
 NATS_HOST=nats.tail4eafc5.ts.net
 NATS_PORT=4222
-
-# Rutas a certificados mTLS del backend (generados al enrolar la VM)
-TLS_CA_BUNDLE=/etc/ensambria/credentials/backend-core/ca-bundle.crt
-TLS_CERT=/etc/ensambria/credentials/backend-core/service.crt
-TLS_KEY=/etc/ensambria/credentials/backend-core/service.key
+REDIS_HOST=100.83.115.18
+REDIS_PORT=6379
+CORE_PUBLIC_BASE_URL=https://<dominio-publico>
 ```
 
-### Flujo de arranque del backend
+No añadas `AWS_PROFILE`, `POSTGRES_SECRET_ID`, `DATABASE_URL`, `MIGRATIONS_DATABASE_URL`,
+`BUSINESS_DATABASE_URL`, `CORE_TENANCY_DATABASE_URL`, `TLS_CA_BUNDLE`, `TLS_CERT` o
+`TLS_KEY` al `.env` de staging.
+
+### Flujo de arranque
 
 ```
-1. Leer variables de entorno (hosts, puertos, secret IDs, rutas TLS)
-2. Llamar a AWS Secrets Manager con AWS_PROFILE=ensambria-staging
-3. Parsear el JSON del secreto → obtener usuario y contraseña
-4. Construir connection strings en memoria
-5. Inicializar pools de conexión con TLS/mTLS
-6. Arrancar el servidor
+1. systemd inicia el proceso sin credenciales AWS ni URLs PostgreSQL heredadas.
+2. El runtime selecciona el login PostgreSQL que corresponde a su pool.
+3. El runtime llama al broker root acotado mediante sudo.
+4. El broker obtiene el SecureString del rol con IAM Roles Anywhere y lo devuelve en memoria.
+5. El runtime construye la conexión mTLS con el certificado backend-core o backend-business.
+6. El pool aplica el límite obtenido desde el SSM String correspondiente.
 ```
 
-Las credenciales nunca tocan disco, nunca aparecen en logs, nunca van al repo.
-
-### Ejemplo Rust — leer secreto y construir pool PostgreSQL
-
-```rust
-use aws_config::BehaviorVersion;
-use aws_sdk_secretsmanager::Client;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-struct PostgresSecret {
-    username: String,
-    password: String,
-}
-
-async fn build_pg_pool(config: &AppConfig) -> Result<PgPool, Error> {
-    // 1. Leer credenciales de AWS Secrets Manager
-    let aws_cfg = aws_config::defaults(BehaviorVersion::latest()).load().await;
-    let sm_client = Client::new(&aws_cfg);
-
-    let secret = sm_client
-        .get_secret_value()
-        .secret_id(&config.postgres_secret_id)
-        .send()
-        .await?;
-
-    let creds: PostgresSecret = serde_json::from_str(
-        secret.secret_string().unwrap_or_default()
-    )?;
-
-    // 2. Construir connection string con mTLS
-    let conn_str = format!(
-        "postgresql://{}:{}@{}:{}/{}?\
-         sslmode=verify-full&\
-         sslrootcert={}&\
-         sslcert={}&\
-         sslkey={}",
-        creds.username,
-        creds.password,
-        config.postgres_host,
-        config.postgres_port_write,
-        config.postgres_dbname,
-        config.tls_ca_bundle,
-        config.tls_cert,
-        config.tls_key,
-    );
-
-    // 3. Crear pool — las credenciales quedan solo en memoria
-    PgPoolOptions::new()
-        .max_connections(10)
-        .connect(&conn_str)
-        .await
-        .map_err(Into::into)
-}
-```
-
-Para la réplica de lectura, usar el mismo secreto pero `postgres_port_read = 5433`.
-
+Las contraseñas no se escriben en disco ni se imprimen en logs.
 ### Ejemplo Rust — leer secreto y conectar Redis con TLS
 
 ```rust

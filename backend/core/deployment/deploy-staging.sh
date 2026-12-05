@@ -17,7 +17,6 @@ readonly service_group=ensambria-core
 readonly migrator_user=ensambria-core-migrator
 readonly migrator_group=ensambria-core-migrator
 readonly artifact_group=ensambria-core-artifacts
-readonly aws_group=ensambria-aws
 readonly install_root=/opt/apps/ensambria
 readonly release_root=/opt/apps/ensambria/releases
 readonly current_link=/opt/apps/ensambria/current
@@ -50,14 +49,16 @@ ensure_user() {
         || fail "unexpected service account configuration for ${user}"
     id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$artifact_group" \
         || usermod -aG "$artifact_group" "$user"
-    id -Gn "$user" | tr ' ' '\n' | grep -Fxq "$aws_group" \
-        || usermod -aG "$aws_group" "$user"
 }
 
-prepare_aws_runtime_identity() {
+prepare_postgres_ssm_access() {
     local source_config=/root/.aws/config
-    local destination_config=/etc/ensambria/aws/config
+    local private_key=/etc/ensambria/credentials/app-principal/service.key
     local account
+    local temporary_sudoers
+    local user
+    local role
+    local capacity
 
     [[ -r "$source_config" ]] \
         || fail "the existing IAM Roles Anywhere profile is missing at /root/.aws/config"
@@ -65,146 +66,105 @@ prepare_aws_runtime_identity() {
         || fail "aws_signing_helper is not installed at /usr/local/bin/aws_signing_helper"
     command -v aws >/dev/null 2>&1 \
         || fail "AWS CLI v2 is not installed on the application VM"
+    [[ -f "$private_key" && ! -L "$private_key" ]] \
+        || fail "the enrolled app-principal private key is missing or invalid"
+    [[ "$(stat -c '%U:%G:%a' "$private_key")" == "root:root:600" ]] \
+        || fail "the app-principal private key must remain root-owned with mode 0600"
 
-    install -d -o root -g root -m 0755 /etc/ensambria
-    install -d -o root -g root -m 0755 /etc/ensambria/aws
-
-    python3 - "$source_config" "$destination_config" "$aws_group" <<'PY'
+    python3 - "$source_config" <<'PY'
 import configparser
-import grp
-import os
-import pathlib
 import shlex
 import sys
-import tempfile
 
-source = pathlib.Path(sys.argv[1])
-destination = pathlib.Path(sys.argv[2])
-group_name = sys.argv[3]
-group_id = grp.getgrnam(group_name).gr_gid
-
-text = source.read_text(encoding="utf-8")
 parser = configparser.ConfigParser(interpolation=None)
-parser.read_string(text)
+parser.read(sys.argv[1])
 section = "profile ensambria-staging"
 if not parser.has_section(section):
     raise SystemExit("existing AWS config has no [profile ensambria-staging] section")
-
-region = parser.get(section, "region", fallback="")
-credential_process = parser.get(section, "credential_process", fallback="")
-if region != "us-east-1" or not credential_process:
-    raise SystemExit("existing ENSAMBRIA staging AWS profile is incomplete")
-arguments = shlex.split(credential_process)
-if len(arguments) < 3 or arguments[:2] != [
-    "/usr/local/bin/aws_signing_helper",
-    "credential-process",
-]:
+if parser.get(section, "region", fallback="") != "us-east-1":
+    raise SystemExit("existing ENSAMBRIA staging AWS profile has an unexpected region")
+command = parser.get(section, "credential_process", fallback="")
+if not command:
+    raise SystemExit("existing ENSAMBRIA staging AWS profile has no credential_process")
+command = command.replace("\\\\\n", " ")
+arguments = shlex.split(command)
+if arguments[:2] != ["/usr/local/bin/aws_signing_helper", "credential-process"]:
     raise SystemExit("existing AWS profile does not use aws_signing_helper credential-process")
-
-def option_value(name):
+required = {
+    "--certificate": "/etc/ensambria/credentials/app-principal/service.crt",
+    "--private-key": "/etc/ensambria/credentials/app-principal/service.key",
+    "--region": "us-east-1",
+}
+for option, expected in required.items():
     try:
-        index = arguments.index(name)
-        return pathlib.Path(arguments[index + 1])
+        actual = arguments[arguments.index(option) + 1]
     except (ValueError, IndexError):
-        raise SystemExit(f"existing AWS profile is missing {name}")
-
-certificate = option_value("--certificate")
-private_key = option_value("--private-key")
-credential_dir = pathlib.Path("/etc/ensambria/credentials/app-principal")
-expected_certificate = credential_dir / "service.crt"
-expected_key = credential_dir / "service.key"
-if certificate != expected_certificate or private_key != expected_key:
-    raise SystemExit("AWS profile must use the existing app-principal workload certificate")
-
-credentials_root = pathlib.Path("/etc/ensambria/credentials")
-for directory, mode in ((credentials_root, 0o710), (credential_dir, 0o750)):
-    if directory.is_symlink() or not directory.is_dir():
-        raise SystemExit(f"invalid workload credential directory: {directory}")
-    os.chown(directory, 0, group_id)
-    os.chmod(directory, mode)
-
-for path, mode in (
-    (expected_certificate, 0o640),
-    (expected_key, 0o640),
-    (credential_dir / "ca-bundle.crt", 0o640),
-):
-    if path.is_symlink() or not path.is_file():
-        raise SystemExit(f"required app-principal credential file is missing or invalid: {path}")
-    os.chown(path, 0, group_id)
-    os.chmod(path, mode)
-
-lines = text.splitlines()
-header = f"[{section}]"
-try:
-    start = lines.index(header)
-except ValueError:
-    raise SystemExit("existing AWS profile section could not be isolated")
-end = next(
-    (index for index in range(start + 1, len(lines)) if lines[index].startswith("[")),
-    len(lines),
-)
-profile_text = "\n".join(lines[start:end]).strip() + "\n"
-fd, temporary_name = tempfile.mkstemp(prefix=".config.", dir=str(destination.parent))
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as output:
-        output.write(profile_text)
-        output.flush()
-        os.fsync(output.fileno())
-    os.chown(temporary_name, 0, 0)
-    os.chmod(temporary_name, 0o644)
-    os.replace(temporary_name, destination)
-except BaseException:
-    try:
-        os.unlink(temporary_name)
-    except FileNotFoundError:
-        pass
-    raise
+        raise SystemExit(f"existing AWS profile is missing {option}")
+    if actual != expected:
+        raise SystemExit(f"existing AWS profile has an unexpected {option}")
+if not any(item.startswith("--trust-anchor-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its Roles Anywhere trust anchor")
+if not any(item.startswith("--profile-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its Roles Anywhere profile")
+if not any(item.startswith("--role-arn") for item in arguments):
+    raise SystemExit("existing AWS profile is missing its IAM role")
 PY
 
-    for runtime_user in "$service_user" "$business_service_user" "$migrator_user"; do
-        account="$(runuser -u "$runtime_user" -- env \
-            AWS_CONFIG_FILE="$destination_config" \
-            AWS_PROFILE=ensambria-staging \
-            AWS_REGION=us-east-1 \
-            aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
-            || fail "IAM Roles Anywhere credentials are unavailable to ${runtime_user}"
-        [[ "$account" == "939529920494" ]] \
-            || fail "AWS profile for ${runtime_user} resolved to an unexpected account"
+    account="$(AWS_CONFIG_FILE="$source_config" AWS_PROFILE=ensambria-staging AWS_REGION=us-east-1 \
+        aws sts get-caller-identity --query Account --output text 2>/dev/null)" \
+        || fail "the existing app-principal IAM Roles Anywhere identity cannot authenticate to AWS"
+    [[ "$account" == "939529920494" ]] \
+        || fail "the app-principal AWS profile resolved to an unexpected account"
+
+    install -o root -g root -m 0755 "$staging_directory/ensambria-postgres-ssm.py" \
+        /usr/local/sbin/ensambria-postgres-ssm
+
+    [[ -d /etc/sudoers.d && ! -L /etc/sudoers.d ]] \
+        || fail "/etc/sudoers.d is missing or invalid"
+    temporary_sudoers="$(mktemp /run/ensambria-postgres-ssm.sudoers.XXXXXX)"
+    cat > "$temporary_sudoers" <<'SUDOERS'
+ensambria-core ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+ensambria-core-migrator ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+ensambria-business ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
+SUDOERS
+    chown root:root "$temporary_sudoers"
+    chmod 0440 "$temporary_sudoers"
+    visudo -cf "$temporary_sudoers" >/dev/null \
+        || fail "PostgreSQL SSM sudoers policy is invalid"
+    install -o root -g root -m 0440 "$temporary_sudoers" /etc/sudoers.d/ensambria-postgres-ssm
+    rm -f -- "$temporary_sudoers"
+    visudo -c >/dev/null || fail "the system sudoers configuration is invalid"
+
+    for user in "$service_user" "$business_service_user" "$migrator_user"; do
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm identity staging check >/dev/null \
+            || fail "${user} cannot use the existing app-principal AWS identity"
     done
 
-    for role in \
-        core_identity_auth_runtime \
-        core_tenancy_runtime \
-        core_migrator \
-        core_email_worker \
-        core_outbox_relay \
-        business_establishment_catalog_runtime
-    do
-        account="$(runuser -u "$service_user" -- env \
-            AWS_CONFIG_FILE="$destination_config" \
-            AWS_PROFILE=ensambria-staging \
-            AWS_REGION=us-east-1 \
-            aws ssm get-parameter \
-                --name "/ensambria/staging/postgres/credentials/${role}" \
-                --with-decryption \
-                --query Parameter.Type --output text 2>/dev/null)" \
-            || fail "app-principal cannot read the PostgreSQL SecureString for role ${role}"
-        [[ "$account" == "SecureString" ]] \
-            || fail "PostgreSQL credential for role ${role} is not an SSM SecureString"
-    done
+    while read -r user role; do
+        [[ -n "$user" ]] || continue
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm role staging "$role" >/dev/null \
+            || fail "${user} cannot read the PostgreSQL SecureString for role ${role}"
+    done <<'ROLE_ACCESS'
+ensambria-core core_identity_auth_runtime
+ensambria-core core_email_worker
+ensambria-core-migrator core_migrator
+ensambria-business core_identity_auth_runtime
+ensambria-business core_tenancy_runtime
+ensambria-business business_establishment_catalog_runtime
+ROLE_ACCESS
 
-    for capacity in client-pool-max worker-pool-max; do
-        account="$(runuser -u "$service_user" -- env \
-            AWS_CONFIG_FILE="$destination_config" \
-            AWS_PROFILE=ensambria-staging \
-            AWS_REGION=us-east-1 \
-            aws ssm get-parameter \
-                --name "/ensambria/staging/postgres/capacity/${capacity}" \
-                --query Parameter.Type --output text 2>/dev/null)" \
-            || fail "app-principal cannot read PostgreSQL capacity setting ${capacity}"
-        [[ "$account" == "String" ]] \
-            || fail "PostgreSQL capacity setting ${capacity} must be an SSM String"
-    done
+    while read -r user capacity; do
+        [[ -n "$user" ]] || continue
+        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
+            /usr/local/sbin/ensambria-postgres-ssm capacity staging "$capacity" >/dev/null \
+            || fail "${user} cannot read PostgreSQL pool capacity ${capacity}"
+    done <<'CAPACITY_ACCESS'
+ensambria-core client-pool-max
+ensambria-core worker-pool-max
+ensambria-business client-pool-max
+CAPACITY_ACCESS
 }
 
 ensure_directory() {
@@ -515,6 +475,7 @@ for required_file in \
     "${staging_directory}/ensambria-env-reload.service" \
     "${staging_directory}/ensambria-env-reload.path" \
     "${staging_directory}/validate_staging_package.py" \
+    "${staging_directory}/ensambria-postgres-ssm.py" \
     "${staging_directory}/core-staging.tar.gz"
 do
     [[ -s "$required_file" ]] || fail "required deployment file is missing"
@@ -572,11 +533,10 @@ ensure_group "$service_group"
 ensure_group "$migrator_group"
 ensure_group "$artifact_group"
 ensure_group "$business_service_group"
-ensure_group "$aws_group"
 ensure_user "$service_user" "$service_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
-prepare_aws_runtime_identity
+prepare_postgres_ssm_access
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
 ensure_directory "$release_root" "$artifact_group" 750

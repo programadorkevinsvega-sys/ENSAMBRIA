@@ -84,7 +84,7 @@ async fn health_check(address: std::net::SocketAddr) -> Result<(), Box<dyn Error
 
 async fn run() -> Result<(), Box<dyn Error>> {
     let database_url =
-        resolve_postgres_url_for_role("core_identity_auth_runtime", "DATABASE_URL").await?;
+        resolve_postgres_url_for_role("core_identity_auth_runtime", "DATABASE_URL", "backend-core").await?;
     let max_connections = resolve_postgres_pool_limit(
         "client-pool-max",
         "CORE_DATABASE_MAX_CONNECTIONS",

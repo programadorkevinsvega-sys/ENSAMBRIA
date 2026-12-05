@@ -10,7 +10,7 @@ Wants=network-online.target
 Type=simple
 User=ensambria-business
 Group=ensambria-business
-SupplementaryGroups=ensambria-core-artifacts
+SupplementaryGroups=ensambria-core-artifacts ensambria-business-db-client
 WorkingDirectory=/opt/apps/ensambria
 EnvironmentFile=/etc/apps/ensambria/core/.env
 Environment=ENSAMBRIA_ENV=staging

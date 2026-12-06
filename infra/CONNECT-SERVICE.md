@@ -97,12 +97,12 @@ Los backends deben usar **el primario para escritura y la réplica para lectura*
 ### Cómo conectarse desde una aplicación
 
 Las credenciales PostgreSQL de staging no se almacenan en Secrets Manager ni en `.env`.
-El instalador PostgreSQL publica en SSM Parameter Store el prefijo real de los
-parámetros de login como `String` en
-`/ensambria/staging/postgres/secret-prefix`. Cada credencial se publica como
-`SecureString` en `<valor-del-prefijo>/<role>`. El runtime obtiene primero ese
-prefijo y construye la ruta de cada rol; no debe asumir una carpeta fija como
-`credentials/` ni escribir el prefijo en `.env`.
+El instalador PostgreSQL publica el prefijo de los parámetros de login como
+SSM `String` en `/ensambria/staging/postgres/secret-prefix`. El instalador
+valida que su valor sea exactamente `/ensambria/staging/postgres/credentials`.
+Cada credencial se publica como `SecureString` en
+`<valor-de-secret-prefix>/<role>`. El runtime lee el parámetro de prefijo y
+deriva de él la ruta del rol; no obtiene ni guarda ese valor en `.env`.
 
 Roles consumidos por los procesos ENSAMBRIA:
 
@@ -161,15 +161,14 @@ permanentes ni entrega contraseñas o URLs al archivo `.env`.
 
 El broker usa el rol AWS existente de `app-principal`. Su política debe permitir
 `ssm:GetParameter` sobre: (1) el parámetro exacto
-`parameter/ensambria/staging/postgres/secret-prefix`; (2) los parámetros por rol
-bajo el prefijo que devuelve ese parámetro (ajustar el ARN al valor real configurado,
-sin ampliar el permiso a otros secretos PostgreSQL); y (3) los dos parámetros de
-capacidad que consume el servicio. El patrón del prefijo de roles debe quedar limitado
-al entorno `staging` y a los logins autorizados. Si los SecureString usan una CMK
-administrada por ENSAMBRIA, el rol también necesita `kms:Decrypt` sobre esa clave concreta.
+`parameter/ensambria/staging/postgres/secret-prefix`; (2) los parámetros de roles
+bajo el prefijo validado por el instalador
+`parameter/ensambria/staging/postgres/credentials/*`; y (3) los dos parámetros de
+capacidad que consume el servicio. El broker limita además los logins por usuario
+Linux. Si los SecureString usan una CMK administrada por ENSAMBRIA, el rol también
+necesita `kms:Decrypt` sobre esa clave concreta.
 
-Ejemplo de recursos SSM — sustituir el marcador por el prefijo real sin la barra inicial
-y limitarlo al conjunto de roles de la tabla anterior:
+Ejemplo de recursos SSM — limitarlo a los roles utilizados por el servicio:
 
 ```json
 {
@@ -177,7 +176,7 @@ y limitarlo al conjunto de roles de la tabla anterior:
   "Action": "ssm:GetParameter",
   "Resource": [
     "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/secret-prefix",
-    "arn:aws:ssm:us-east-1:939529920494:parameter/<prefijo-real-configurado>/*",
+    "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/credentials/*",
     "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/capacity/client-pool-max",
     "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/capacity/worker-pool-max"
   ]
@@ -467,7 +466,8 @@ no reciben el perfil AWS ni acceso a esa clave privada.
 
 PostgreSQL staging no usa `POSTGRES_SECRET_ID`, `DATABASE_URL` ni URLs por rol en `.env`.
 Cada login se lee desde su propio SSM `SecureString`. La ruta completa se construye
-como `<valor-de-/ensambria/staging/postgres/secret-prefix>/<role>`:
+como `<valor-de-/ensambria/staging/postgres/secret-prefix>/<role>`; el valor actual,
+validado por el instalador, es `/ensambria/staging/postgres/credentials`:
 
 | Pool / proceso | Login PostgreSQL |
 |---|---|

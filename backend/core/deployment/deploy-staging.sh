@@ -54,30 +54,30 @@ ensure_user() {
 }
 
 prepare_postgres_tls_clients() {
-    local directory group user path
+    local directory=/etc/ensambria/credentials/app-principal
+    local user path
     ensure_group "$core_db_client_group"
     ensure_group "$business_db_client_group"
 
-    for directory_group in "$core_db_client_group" "$business_db_client_group"; do
-        case "$directory_group" in
-            "$core_db_client_group") directory=/etc/ensambria/credentials/backend-core ;;
-            "$business_db_client_group") directory=/etc/ensambria/credentials/backend-business ;;
-        esac
-        [[ -d "$directory" && ! -L "$directory" ]] \
-            || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
-        chown "root:${directory_group}" -- "$directory" \
-            || fail "could not set PostgreSQL certificate directory group at ${directory}"
-        chmod 0750 -- "$directory" \
-            || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
-        for file in ca-bundle.crt service.crt service.key; do
-            path="${directory}/${file}"
-            [[ -f "$path" && ! -L "$path" ]] \
-                || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
-            chown "root:${directory_group}" -- "$path" \
-                || fail "could not set PostgreSQL client certificate group at ${path}"
-            chmod 0640 -- "$path" \
-                || fail "could not set PostgreSQL client certificate permissions at ${path}"
-        done
+    [[ -d "$directory" && ! -L "$directory" ]] \
+        || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
+
+    # All service accounts share the same certificate directory. A directory can
+    # only have one group owner, so use the artifact group, which every service
+    # account already belongs to via ensure_user. The db-client groups still exist
+    # for SupplementaryGroups= in the systemd units; they are not the directory owner.
+    chown "root:${artifact_group}" -- "$directory" \
+        || fail "could not set PostgreSQL certificate directory group at ${directory}"
+    chmod 0750 -- "$directory" \
+        || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
+    for file in ca-bundle.crt service.crt service.key; do
+        path="${directory}/${file}"
+        [[ -f "$path" && ! -L "$path" ]] \
+            || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
+        chown "root:${artifact_group}" -- "$path" \
+            || fail "could not set PostgreSQL client certificate group at ${path}"
+        chmod 0640 -- "$path" \
+            || fail "could not set PostgreSQL client certificate permissions at ${path}"
     done
 
     usermod -aG "$core_db_client_group" "$service_user"
@@ -87,13 +87,13 @@ prepare_postgres_tls_clients() {
 
     for user in "$service_user" "$migrator_user"; do
         for file in ca-bundle.crt service.crt service.key; do
-            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-core/${file}" \
+            runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
         done
     done
     for user in "$business_service_user" "$migrator_user"; do
         for file in ca-bundle.crt service.crt service.key; do
-            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-business/${file}" \
+            runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
         done
     done

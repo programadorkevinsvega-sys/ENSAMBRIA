@@ -267,7 +267,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         workflow_path = repository_root / ".github/workflows/core-staging-deploy.yml"
         workflow_source = workflow_path.read_text(encoding="utf-8")
 
-        required_block = self.script_source.split("for required_file in", 1)[1].split("\\ndo", 1)[0]
+        required_block = self.script_source.split("for required_file in", 1)[1].split("do", 1)[0]
         required_files = [
             line.split("${staging_directory}/", 1)[1].split('"', 1)[0]
             for line in required_block.splitlines()
@@ -284,7 +284,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         assembly = workflow_source[assembly_start:assembly_end]
         tar_start = assembly.index('          tar --create --file "$bundle"')
         tar_end = assembly.index('          test -s "$bundle"', tar_start)
-        tar_inputs = set(assembly[tar_start:tar_end].replace("\\\n", " ").split())
+        tar_inputs = set(assembly[tar_start:tar_end].split())
 
         for filename in required_files:
             with self.subTest(filename=filename):

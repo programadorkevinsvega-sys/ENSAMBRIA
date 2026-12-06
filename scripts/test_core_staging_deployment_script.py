@@ -11,6 +11,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.script_source = self.script_path.read_text(encoding="utf-8")
         self.helper_path = repository_root / "backend/core/deployment/ensambria-postgres-ssm.py"
         self.helper_source = self.helper_path.read_text(encoding="utf-8")
+        self.postgres_installer_path = (
+            repository_root / "infra/postgres/install_all-2_postgres_pgbouncer_backup.sh"
+        )
+        self.postgres_installer_source = self.postgres_installer_path.read_text(encoding="utf-8")
         helper_spec = importlib.util.spec_from_file_location(
             "ensambria_postgres_ssm", self.helper_path
         )
@@ -109,8 +113,24 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             self.assertNotIn(name, required_block)
             self.assertIn(name, forbidden_block)
 
-        # PostgreSQL role credentials use the existing installer-managed
-        # prefix in Parameter Store, not a hard-coded /credentials path.
+        # The SSM prefix and accepted role path must remain synchronized with
+        # the PostgreSQL installer instead of drifting into parallel config.
+        self.assertIn(
+            'APP_SECRET_PREFIX="${APP_SECRET_PREFIX:-$(ssm_value postgres/secret-prefix 1)}"',
+            self.postgres_installer_source,
+        )
+        self.assertIn(
+            '[[ "$APP_SECRET_PREFIX" == "${AWS_SSM_PREFIX%/}/postgres/credentials" ]]',
+            self.postgres_installer_source,
+        )
+        self.assertIn(
+            'prefix_parameter_name = postgres_secret_prefix_parameter_name(environment)',
+            self.helper_source,
+        )
+        self.assertIn(
+            'expected_prefix = f"${postgres_root}/credentials"',
+            self.helper_source,
+        )
         self.assertIn(
             "postgres_secret_prefix_parameter_name(environment)",
             self.helper_source,

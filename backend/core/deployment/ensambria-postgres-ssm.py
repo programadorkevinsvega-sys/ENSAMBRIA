@@ -52,6 +52,31 @@ class BrokerError(Exception):
     pass
 
 
+def postgres_secret_prefix_parameter_name(environment: str) -> str:
+    if not ENVIRONMENT_PATTERN.fullmatch(environment):
+        raise BrokerError("environment name is invalid")
+    return f"/ensambria/{environment}/postgres/secret-prefix"
+
+
+def postgres_role_parameter_name(environment: str, prefix: str, role: str) -> str:
+    if not ENVIRONMENT_PATTERN.fullmatch(environment):
+        raise BrokerError("environment name is invalid")
+    if not ROLE_PATTERN.fullmatch(role):
+        raise BrokerError("PostgreSQL role name is invalid")
+
+    postgres_root = f"/ensambria/{environment}/postgres"
+    if (
+        not isinstance(prefix, str)
+        or (prefix != postgres_root and not prefix.startswith(postgres_root + "/"))
+        or len(prefix) > 480
+        or "//" in prefix
+        or any(part in {"", ".", ".."} for part in prefix.strip("/").split("/"))
+        or not re.fullmatch(r"/[A-Za-z0-9_./-]+", prefix)
+    ):
+        raise BrokerError("PostgreSQL credential prefix is outside the approved environment path")
+    return f"{prefix.rstrip('/')}/{role}"
+
+
 def caller_identity() -> str:
     caller = os.environ.get("SUDO_USER", "")
     caller_uid = os.environ.get("SUDO_UID", "")
@@ -103,9 +128,9 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
         if not ROLE_PATTERN.fullmatch(name):
             raise BrokerError("PostgreSQL role name is invalid")
 
-        # The PostgreSQL installer owns this prefix. Do not assume a hardcoded
-        # /credentials path: it is configured in SSM at postgres/secret-prefix.
-        prefix_parameter_name = f"/ensambria/{environment}/postgres/secret-prefix"
+        # Resolve the existing installer-managed prefix; never assume a
+        # particular directory name such as "credentials".
+        prefix_parameter_name = postgres_secret_prefix_parameter_name(environment)
         prefix_document = aws_cli(
             "ssm", "get-parameter", "--name", prefix_parameter_name
         )
@@ -115,18 +140,7 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
         if prefix_parameter.get("Name") != prefix_parameter_name or prefix_parameter.get("Type") != "String":
             raise BrokerError("PostgreSQL credential prefix must be the expected SSM String")
         prefix = prefix_parameter.get("Value")
-        postgres_root = f"/ensambria/{environment}/postgres"
-        if (
-            not isinstance(prefix, str)
-            or (prefix != postgres_root and not prefix.startswith(postgres_root + "/"))
-            or len(prefix) > 480
-            or "//" in prefix
-            or any(part in {"", ".", ".."} for part in prefix.strip("/").split("/"))
-            or not re.fullmatch(r"/[A-Za-z0-9_./-]+", prefix)
-        ):
-            raise BrokerError("PostgreSQL credential prefix is outside the approved environment path")
-
-        parameter_name = f"{prefix.rstrip('/')}/{name}"
+        parameter_name = postgres_role_parameter_name(environment, prefix, name)
         document = aws_cli(
             "ssm", "get-parameter", "--name", parameter_name,
             "--with-decryption",

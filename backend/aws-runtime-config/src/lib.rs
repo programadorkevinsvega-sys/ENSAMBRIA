@@ -113,20 +113,6 @@ impl TlsPaths {
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
-struct SsmGetParameterResponse {
-    #[serde(rename = "Parameter")]
-    parameter: SsmParameter,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct SsmParameter {
-    #[serde(rename = "Type")]
-    parameter_type: String,
-    #[serde(rename = "Value")]
-    value: String,
-}
-
 /// Exact JSON object written by infra/postgres/install_all-2_postgres_pgbouncer_backup.sh
 /// to `${APP_SECRET_PREFIX%/}/{role}` using `postgres/secret-prefix` from SSM.
 #[derive(Debug, serde::Deserialize)]

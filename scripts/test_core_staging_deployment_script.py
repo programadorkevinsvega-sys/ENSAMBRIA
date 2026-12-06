@@ -133,24 +133,26 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertEqual(
             self.helper_module.postgres_role_parameter_name(
                 "staging",
-                "/ensambria/staging/postgres",
+                "/ensambria/staging/postgres/credentials",
                 "core_migrator",
             ),
-            "/ensambria/staging/postgres/core_migrator",
+            "/ensambria/staging/postgres/credentials/core_migrator",
         )
         self.assertEqual(
             self.helper_module.postgres_role_parameter_name(
                 "staging",
-                "/ensambria/staging/postgres/role-credentials",
+                "/ensambria/staging/postgres/credentials",
                 "business_establishment_catalog_runtime",
             ),
-            "/ensambria/staging/postgres/role-credentials/business_establishment_catalog_runtime",
+            "/ensambria/staging/postgres/credentials/business_establishment_catalog_runtime",
         )
         for invalid_prefix in (
-            "/ensambria/production/postgres/roles",
-            "/ensambria/staging/postgres/../shared",
-            "/ensambria/staging/postgresql/roles",
-            "/ensambria/staging/postgres//roles",
+            "/ensambria/production/postgres/credentials",
+            "/ensambria/staging/postgres",
+            "/ensambria/staging/postgres/role-credentials",
+            "/ensambria/staging/postgres/credentials/../shared",
+            "/ensambria/staging/postgresql/credentials",
+            "/ensambria/staging/postgres/credentials/",
         ):
             with self.subTest(prefix=invalid_prefix):
                 with self.assertRaises(self.helper_module.BrokerError):

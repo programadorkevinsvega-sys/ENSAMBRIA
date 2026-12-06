@@ -1,3 +1,4 @@
+import importlib.util
 import subprocess
 import unittest
 from pathlib import Path
@@ -10,6 +11,11 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.script_source = self.script_path.read_text(encoding="utf-8")
         self.helper_path = repository_root / "backend/core/deployment/ensambria-postgres-ssm.py"
         self.helper_source = self.helper_path.read_text(encoding="utf-8")
+        helper_spec = importlib.util.spec_from_file_location(
+            "ensambria_postgres_ssm", self.helper_path
+        )
+        self.helper_module = importlib.util.module_from_spec(helper_spec)
+        helper_spec.loader.exec_module(self.helper_module)
 
     def test_bash_syntax(self):
         result = subprocess.run(
@@ -103,15 +109,58 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             self.assertNotIn(name, required_block)
             self.assertIn(name, forbidden_block)
 
-        for name in (
-            "/ensambria/staging/postgres/credentials/",
-            "/ensambria/staging/postgres/capacity/",
-            "--with-decryption",
-            "SecureString",
-            "client-pool-max",
-            "worker-pool-max",
+        # PostgreSQL role credentials use the existing installer-managed
+        # prefix in Parameter Store, not a hard-coded /credentials path.
+        self.assertIn(
+            "postgres_secret_prefix_parameter_name(environment)",
+            self.helper_source,
+        )
+        self.assertIn(
+            "postgres_role_parameter_name(environment, prefix, name)",
+            self.helper_source,
+        )
+        self.assertIn('"--with-decryption"', self.helper_source)
+        self.assertIn('"SecureString"', self.helper_source)
+        self.assertIn('f"/ensambria/{environment}/postgres/capacity/{name}"', self.helper_source)
+        self.assertIn("client-pool-max", self.helper_source)
+        self.assertIn("worker-pool-max", self.helper_source)
+        self.assertNotIn("/ensambria/staging/postgres/credentials/", self.helper_source)
+
+        self.assertEqual(
+            self.helper_module.postgres_secret_prefix_parameter_name("staging"),
+            "/ensambria/staging/postgres/secret-prefix",
+        )
+        self.assertEqual(
+            self.helper_module.postgres_role_parameter_name(
+                "staging",
+                "/ensambria/staging/postgres",
+                "core_migrator",
+            ),
+            "/ensambria/staging/postgres/core_migrator",
+        )
+        self.assertEqual(
+            self.helper_module.postgres_role_parameter_name(
+                "staging",
+                "/ensambria/staging/postgres/role-credentials",
+                "business_establishment_catalog_runtime",
+            ),
+            "/ensambria/staging/postgres/role-credentials/business_establishment_catalog_runtime",
+        )
+        for invalid_prefix in (
+            "/ensambria/production/postgres/roles",
+            "/ensambria/staging/postgres/../shared",
+            "/ensambria/staging/postgresql/roles",
+            "/ensambria/staging/postgres//roles",
         ):
-            self.assertIn(name, self.helper_source)
+            with self.subTest(prefix=invalid_prefix):
+                with self.assertRaises(self.helper_module.BrokerError):
+                    self.helper_module.postgres_role_parameter_name(
+                        "staging", invalid_prefix, "core_migrator"
+                    )
+        with self.assertRaises(self.helper_module.BrokerError):
+            self.helper_module.postgres_role_parameter_name(
+                "staging", "/ensambria/staging/postgres/roles", "invalid-role"
+            )
 
         self.assertIn('"/usr/local/sbin/ensambria-postgres-ssm"', self.script_source)
         self.assertIn('NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm', self.script_source)

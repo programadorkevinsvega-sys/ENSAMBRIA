@@ -208,6 +208,13 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('usermod -aG "$core_db_client_group" "$migrator_user"', self.script_source)
         self.assertIn('usermod -aG "$business_db_client_group" "$migrator_user"', self.script_source)
         self.assertNotIn('chmod 0640 -- "$private_key"', self.script_source)
+        # service.key belongs to IAM Roles Anywhere and must never be chmod/chown'd
+        # by the PostgreSQL TLS client setup. Only ca-bundle.crt and service.crt are
+        # PostgreSQL client certificates; service.key must stay root:root:0600.
+        tls_fn = self.script_source.split("prepare_postgres_tls_clients() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn('for file in ca-bundle.crt service.crt service.key', tls_fn)
+        self.assertIn('for file in ca-bundle.crt service.crt', tls_fn)
+        self.assertIn('"root:root:600"', self.script_source)
         self.assertIn("prepare_postgres_ssm_access", self.script_source)
         self.assertIn("runuser -u \"$user\"", self.script_source)
         self.assertIn("SUDO_USER", self.helper_source)

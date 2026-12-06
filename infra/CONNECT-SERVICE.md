@@ -97,9 +97,12 @@ Los backends deben usar **el primario para escritura y la réplica para lectura*
 ### Cómo conectarse desde una aplicación
 
 Las credenciales PostgreSQL de staging no se almacenan en Secrets Manager ni en `.env`.
-El instalador PostgreSQL publica un `SecureString` independiente por login en SSM Parameter Store:
-
-`/ensambria/staging/postgres/credentials/<role>`
+El instalador PostgreSQL publica en SSM Parameter Store el prefijo real de los
+parámetros de login como `String` en
+`/ensambria/staging/postgres/secret-prefix`. Cada credencial se publica como
+`SecureString` en `<valor-del-prefijo>/<role>`. El runtime obtiene primero ese
+prefijo y construye la ruta de cada rol; no debe asumir una carpeta fija como
+`credentials/` ni escribir el prefijo en `.env`.
 
 Roles consumidos por los procesos ENSAMBRIA:
 
@@ -119,10 +122,14 @@ el rol y construye la URL PostgreSQL en memoria. No imprime ni persiste el valor
 Comprobación operativa sin revelar el valor del parámetro:
 
 ```bash
+POSTGRES_SECRET_PREFIX="$(AWS_PROFILE=ensambria-staging aws ssm get-parameter \
+  --name /ensambria/staging/postgres/secret-prefix \
+  --query Parameter.Value --output text)"
+
 AWS_PROFILE=ensambria-staging aws ssm get-parameter \
-  --name /ensambria/staging/postgres/credentials/core_identity_auth_runtime \
+  --name "${POSTGRES_SECRET_PREFIX%/}/core_identity_auth_runtime" \
   --with-decryption --query Parameter.Type --output text
-# Debe responder: SecureString
+# Debe responder: SecureString. No mostrar ni guardar Parameter.Value.
 ```
 
 Los límites de pool se leen como `String` en:
@@ -152,10 +159,30 @@ El broker ejecuta SSM como root bajo el perfil Roles Anywhere existente y limita
 cada usuario Linux a sus roles y parámetros de pool autorizados. No utiliza access keys
 permanentes ni entrega contraseñas o URLs al archivo `.env`.
 
-El acceso IAM requerido debe permitir `ssm:GetParameter` únicamente sobre el prefijo
-`parameter/ensambria/staging/postgres/credentials/*` y los parámetros de capacidad
-`parameter/ensambria/staging/postgres/capacity/*`. Si los SecureString usan una CMK
+El broker usa el rol AWS existente de `app-principal`. Su política debe permitir
+`ssm:GetParameter` sobre: (1) el parámetro exacto
+`parameter/ensambria/staging/postgres/secret-prefix`; (2) los parámetros por rol
+bajo el prefijo que devuelve ese parámetro (ajustar el ARN al valor real configurado,
+sin ampliar el permiso a otros secretos PostgreSQL); y (3) los dos parámetros de
+capacidad que consume el servicio. El patrón del prefijo de roles debe quedar limitado
+al entorno `staging` y a los logins autorizados. Si los SecureString usan una CMK
 administrada por ENSAMBRIA, el rol también necesita `kms:Decrypt` sobre esa clave concreta.
+
+Ejemplo de recursos SSM — sustituir el marcador por el prefijo real sin la barra inicial
+y limitarlo al conjunto de roles de la tabla anterior:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "ssm:GetParameter",
+  "Resource": [
+    "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/secret-prefix",
+    "arn:aws:ssm:us-east-1:939529920494:parameter/<prefijo-real-configurado>/*",
+    "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/capacity/client-pool-max",
+    "arn:aws:ssm:us-east-1:939529920494:parameter/ensambria/staging/postgres/capacity/worker-pool-max"
+  ]
+}
+```
 
 **Paso 2 — Obtener el CA bundle desde Parameter Store:**
 
@@ -212,18 +239,13 @@ PgBouncer escucha en `postgres.tail4eafc5.ts.net:6432` y hace pool hacia el prim
 Úsalo para escritura cuando la aplicación no gestione su propio pool.
 Ver `docs/rules/ENSAMBRIA_Connection_Pooling_PostgreSQL.md` para la política de pools.
 
-### Rol IAM que necesita la aplicación
+PostgreSQL no requiere un secreto de Secrets Manager ni permisos
+`secretsmanager:GetSecretValue`. El permiso de Parameter Store y el acceso al CA
+bundle se conceden por el rol existente usado por el broker; no se deben duplicar
+credenciales PostgreSQL para cada backend.
 
-```json
-{
-  "Effect": "Allow",
-  "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-  "Resource": "arn:aws:secretsmanager:us-east-1:939529920494:secret:ensambria/staging/postgres/<nombre-app>*"
-}
-```
-
-Más los permisos de Parameter Store para leer el CA bundle (ya incluidos en el rol
-`ensambria-staging-postgres-vm` y deben incluirse en cualquier rol de aplicación):
+Los permisos de Parameter Store para leer el CA bundle (ya incluidos en el rol
+`ensambria-staging-postgres-vm` y necesarios para el enrolamiento de clientes):
 
 ```json
 {
@@ -398,7 +420,7 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 - [ ] Perfil `ensambria-staging` en `/root/.aws/config` apunta a cuenta `939529920494`
 - [ ] `AWS_PROFILE=ensambria-staging aws sts get-caller-identity` devuelve rol correcto
 - [ ] Prueba de acceso denegado fuera de scope falla con `AccessDeniedException`
-- [ ] Secreto de PostgreSQL existe y la app puede leerlo con `ensambria-staging`
+- [ ] `postgres/secret-prefix` existe como SSM `String` y cada login requerido existe como SSM `SecureString` bajo ese prefijo; el broker puede leerlos con la identidad existente
 - [ ] Conexión a primario (`5432`) verificada — `pg_is_in_recovery = f`
 - [ ] Conexión a réplica (`5433`) verificada — `pg_is_in_recovery = t`
 - [ ] Secreto de Redis existe y la app puede leerlo (si usa Redis)
@@ -409,11 +431,11 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 
 ## Referencia rápida
 
-| Servicio | Host Tailscale | Puerto escritura | Puerto lectura | Secreto AWS |
+| Servicio | Host Tailscale | Puerto escritura | Puerto lectura | Configuración AWS |
 |---|---|---|---|---|
-| PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | `ensambria/staging/postgres/<app>` |
-| PostgreSQL réplica | `app-replica.tail4eafc5.ts.net` | — | `5432` | mismo secreto |
-| PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo secreto |
+| PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | SSM `SecureString` por rol |
+| PostgreSQL réplica | `app-replica.tail4eafc5.ts.net` | — | `5432` | mismo contrato SSM por rol |
+| PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo contrato SSM por rol |
 | Redis (TLS mTLS) | `100.83.115.18` | `6379` | — | `ensambria/staging/redis/acl` |
 | NATS JetStream | `nats.tail4eafc5.ts.net` | `4222` | — | `ensambria/staging/nats/<app>` |
 | step-ca | `secretos.tail4eafc5.ts.net` | `9000` | — | — |
@@ -444,16 +466,17 @@ no reciben el perfil AWS ni acceso a esa clave privada.
 ### PostgreSQL — SSM Parameter Store, por rol
 
 PostgreSQL staging no usa `POSTGRES_SECRET_ID`, `DATABASE_URL` ni URLs por rol en `.env`.
-Cada login se lee desde su propio SSM `SecureString`:
+Cada login se lee desde su propio SSM `SecureString`. La ruta completa se construye
+como `<valor-de-/ensambria/staging/postgres/secret-prefix>/<role>`:
 
-| Pool / proceso | Parámetro |
+| Pool / proceso | Login PostgreSQL |
 |---|---|
-| CORE API | `/ensambria/staging/postgres/credentials/core_identity_auth_runtime` |
-| CORE Tenancy | `/ensambria/staging/postgres/credentials/core_tenancy_runtime` |
-| BUSINESS | `/ensambria/staging/postgres/credentials/business_establishment_catalog_runtime` |
-| Migraciones CORE/BUSINESS | `/ensambria/staging/postgres/credentials/core_migrator` |
-| Email worker | `/ensambria/staging/postgres/credentials/core_email_worker` |
-| Outbox relay | `/ensambria/staging/postgres/credentials/core_outbox_relay` |
+| CORE API | `core_identity_auth_runtime` |
+| CORE Tenancy | `core_tenancy_runtime` |
+| BUSINESS | `business_establishment_catalog_runtime` |
+| Migraciones CORE/BUSINESS | `core_migrator` |
+| Email worker | `core_email_worker` |
+| Outbox relay | `core_outbox_relay` |
 
 Cada valor JSON contiene `username`, `password`, `database`, `host`, `port` y `sslmode`.
 El backend valida que `username` coincida con el rol solicitado y construye la URL mTLS

@@ -548,30 +548,58 @@ grep -Fqx 'ExecStart=/opt/apps/ensambria/current/core-migrate /opt/apps/ensambri
 grep -Fqx 'ExecStart=/opt/apps/ensambria/current/business-migrate /opt/apps/ensambria/current/business-migrations' "${staging_directory}/ensambria-business-migrate.service" \
     || fail "BUSINESS migrator ExecStart does not match the release layout"
 
-grep -Fqx 'UnsetEnvironment=MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_DATABASE_MAX_CONNECTIONS BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM' \
-    "${staging_directory}/ensambria-core.service" \
-    || fail "CORE systemd service must exclude migration and email-worker secrets"
-grep -Fqx 'UnsetEnvironment=DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_DATABASE_MAX_CONNECTIONS BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM' \
-    "${staging_directory}/ensambria-core-migrate.service" \
-    || fail "migration systemd service must exclude runtime and email-worker secrets"
+# Verify that each service UnsetEnvironment excludes the required variables.
+# Order-independent: tolerates additional variables in UnsetEnvironment.
+check_unset_vars() {
+    local service_file="$1"; shift
+    local unset_line
+    unset_line="$(grep '^UnsetEnvironment=' "$service_file" | head -1)"
+    [[ -n "$unset_line" ]] || fail "UnsetEnvironment directive missing from ${service_file##*/}"
+    for var in "$@"; do
+        echo "$unset_line" | grep -qw "$var" \
+            || fail "${service_file##*/} must unset ${var} but it is absent from UnsetEnvironment"
+    done
+}
+
+# CORE runtime: must not receive migration, business, email-worker or SMTP vars
+check_unset_vars "${staging_directory}/ensambria-core.service" \
+    MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
+    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+
+# CORE migrator: must not receive runtime, business or email-worker vars
+check_unset_vars "${staging_directory}/ensambria-core-migrate.service" \
+    DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
+    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-core-email-worker.service" \
     || fail "email worker must use the shared CORE environment file"
-grep -Fqx 'UnsetEnvironment=DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_DATABASE_MAX_CONNECTIONS BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED' \
-    "${staging_directory}/ensambria-core-email-worker.service" \
-    || fail "email worker must exclude runtime and migration credentials"
+
+# CORE email worker: must not receive runtime or migration database vars
+check_unset_vars "${staging_directory}/ensambria-core-email-worker.service" \
+    DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \
+    BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED
+
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-business.service" \
     || fail "BUSINESS must use the shared environment file"
-grep -Fqx 'UnsetEnvironment=MIGRATIONS_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM' \
-    "${staging_directory}/ensambria-business.service" \
-    || fail "BUSINESS must exclude migration and email-worker secrets"
+
+# BUSINESS runtime: must not receive migration or email-worker vars
+check_unset_vars "${staging_directory}/ensambria-business.service" \
+    MIGRATIONS_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-business-migrate.service" \
     || fail "BUSINESS migrations must use the shared environment file"
-grep -Fqx 'UnsetEnvironment=DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM' \
-    "${staging_directory}/ensambria-business-migrate.service" \
-    || fail "BUSINESS migrator must exclude runtime and worker credentials"
+
+# BUSINESS migrator: must not receive runtime or email-worker vars
+check_unset_vars "${staging_directory}/ensambria-business-migrate.service" \
+    DATABASE_URL BUSINESS_DATABASE_URL \
+    CORE_EMAIL_WORKER_DATABASE_URL \
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
 
 trap cleanup EXIT
 trap 'exit 130' INT

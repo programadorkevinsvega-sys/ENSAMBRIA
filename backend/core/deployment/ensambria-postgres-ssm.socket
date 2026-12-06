@@ -1,0 +1,13 @@
+[Unit]
+Description=ENSAMBRIA PostgreSQL SSM credential broker socket
+Before=ensambria-core.service ensambria-core-migrate.service ensambria-core-email-worker.service ensambria-business.service ensambria-business-migrate.service
+
+[Socket]
+ListenStream=/run/ensambria-postgres-ssm.sock
+SocketMode=0660
+SocketUser=root
+SocketGroup=ensambria-core-artifacts
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

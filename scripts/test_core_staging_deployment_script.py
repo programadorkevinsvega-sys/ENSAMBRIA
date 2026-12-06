@@ -185,15 +185,12 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             )
 
         self.assertIn('/usr/local/sbin/ensambria-postgres-ssm', self.script_source)
-        self.assertIn('NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm', self.script_source)
+        self.assertIn('ensambria-postgres-ssm.socket', self.script_source)
         self.assertIn('POSTGRES_SECRET_ID', self.script_source)
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
 
     def test_service_accounts_use_scoped_root_broker_without_exposing_private_key(self):
-        for service_user in ("ensambria-core", "ensambria-core-migrator", "ensambria-business"):
-            self.assertIn(f"{service_user} ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm", self.script_source)
-
         self.assertIn('/root/.aws/config', self.script_source)
         self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
         self.assertIn("root:root:600", self.script_source)
@@ -215,9 +212,18 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn('for file in ca-bundle.crt service.crt service.key', tls_fn)
         self.assertIn('for file in ca-bundle.crt service.crt', tls_fn)
         self.assertIn('"root:root:600"', self.script_source)
-        self.assertIn("prepare_postgres_ssm_access", self.script_source)
-        self.assertIn("runuser -u \"$user\"", self.script_source)
-        self.assertIn("SUDO_USER", self.helper_source)
+        # Broker is socket-activated; sudo is incompatible with NoNewPrivileges=true.
+        self.assertIn("prepare_postgres_ssm_socket", self.script_source)
+        self.assertIn("ensambria-postgres-ssm.socket", self.script_source)
+        self.assertIn('ensambria-postgres-ssm@.service', self.script_source)
+        self.assertIn("AF_UNIX", self.script_source)
+        self.assertNotIn("visudo", self.script_source)
+        self.assertNotIn("NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm", self.script_source)
+        self.assertNotIn("ALL=(root)", self.script_source)
+        # Broker source must use SO_PEERCRED for authorization (no SUDO_USER)
+        self.assertIn("SO_PEERCRED", self.helper_source)
+        self.assertIn("peer_uid", self.helper_source)
+        self.assertNotIn("SUDO_USER", self.helper_source)
         self.assertIn('AWS_CONFIG_FILE = "/root/.aws/config"', self.helper_source)
         self.assertIn("core_migrator", self.helper_source)
         self.assertIn("business_establishment_catalog_runtime", self.helper_source)

@@ -105,14 +105,14 @@ prepare_postgres_tls_clients() {
     done
 }
 
-prepare_postgres_ssm_access() {
+prepare_postgres_ssm_socket() {
     local source_config=/root/.aws/config
     local private_key=/etc/ensambria/credentials/app-principal/service.key
     local account
-    local temporary_sudoers
     local user
     local role
     local capacity
+    local response
 
     [[ -r "$source_config" ]] \
         || fail "the existing IAM Roles Anywhere profile is missing at /root/.aws/config"
@@ -170,36 +170,62 @@ PY
     [[ "$account" == "939529920494" ]] \
         || fail "the app-principal AWS profile resolved to an unexpected account"
 
+    # Install the broker executable and socket-activated systemd units.
+    # Service accounts connect over the Unix socket; no sudo escalation is needed
+    # or permitted. NoNewPrivileges=true in all service units is preserved.
     install -o root -g root -m 0755 "$staging_directory/ensambria-postgres-ssm.py" \
         /usr/local/sbin/ensambria-postgres-ssm
+    install -o root -g root -m 0644 \
+        "${staging_directory}/ensambria-postgres-ssm.socket" \
+        /etc/systemd/system/ensambria-postgres-ssm.socket
+    install -o root -g root -m 0644 \
+        "${staging_directory}/ensambria-postgres-ssm@.service" \
+        "/etc/systemd/system/ensambria-postgres-ssm@.service"
+    systemctl daemon-reload
+    systemctl enable --now ensambria-postgres-ssm.socket \
+        || fail "could not enable the PostgreSQL SSM broker socket"
 
-    [[ -d /etc/sudoers.d && ! -L /etc/sudoers.d ]] \
-        || fail "/etc/sudoers.d is missing or invalid"
-    temporary_sudoers="$(mktemp /run/ensambria-postgres-ssm.sudoers.XXXXXX)"
-    cat > "$temporary_sudoers" <<'SUDOERS'
-ensambria-core ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
-ensambria-core-migrator ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
-ensambria-business ALL=(root) NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm
-SUDOERS
-    chown root:root "$temporary_sudoers"
-    chmod 0440 "$temporary_sudoers"
-    visudo -cf "$temporary_sudoers" >/dev/null \
-        || fail "PostgreSQL SSM sudoers policy is invalid"
-    install -o root -g root -m 0440 "$temporary_sudoers" /etc/sudoers.d/ensambria-postgres-ssm
-    rm -f -- "$temporary_sudoers"
-    visudo -c >/dev/null || fail "the system sudoers configuration is invalid"
+    # Remove any legacy sudoers entry from the previous sudo-based mechanism.
+    rm -f /etc/sudoers.d/ensambria-postgres-ssm
 
-    for user in "$service_user" "$business_service_user" "$migrator_user"; do
-        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
-            /usr/local/sbin/ensambria-postgres-ssm identity staging check >/dev/null \
-            || fail "${user} cannot use the existing app-principal AWS identity"
-    done
+    # Verify the broker responds correctly over the socket as root (CLI identity check).
+    /usr/local/sbin/ensambria-postgres-ssm identity staging check >/dev/null \
+        || fail "the app-principal IAM Roles Anywhere identity check failed"
+
+    # Verify each service account can reach the socket and read its authorized roles.
+    # The socket is owned root:ensambria-core-artifacts:0660; all service accounts
+    # belong to ensambria-core-artifacts via ensure_user.
+    ssm_socket_query() {
+        local as_user="$1" request="$2"
+        local socket=/run/ensambria-postgres-ssm.sock
+        response=$(runuser -u "$as_user" -- \
+            python3 -c "
+import socket, sys
+sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+sock.settimeout(15)
+sock.connect('${socket}')
+sock.sendall(b'${request}\n')
+data = b''
+while True:
+    chunk = sock.recv(4096)
+    if not chunk:
+        break
+    data += chunk
+    if b'\n' in data:
+        break
+sock.close()
+line = data.split(b'\n')[0].decode()
+if line.startswith('ERROR'):
+    raise SystemExit(line)
+print(line)
+" 2>&1) || return 1
+        [[ "$response" != ERROR* ]] || return 1
+    }
 
     while read -r user role; do
         [[ -n "$user" ]] || continue
-        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
-            /usr/local/sbin/ensambria-postgres-ssm role staging "$role" >/dev/null \
-            || fail "${user} cannot read the PostgreSQL SecureString for role ${role}"
+        ssm_socket_query "$user" "role staging ${role}" \
+            || fail "${user} cannot read the PostgreSQL SecureString for role ${role} via the SSM socket"
     done <<'ROLE_ACCESS'
 ensambria-core core_identity_auth_runtime
 ensambria-core core_email_worker
@@ -211,9 +237,8 @@ ROLE_ACCESS
 
     while read -r user capacity; do
         [[ -n "$user" ]] || continue
-        runuser -u "$user" -- env -u SUDO_USER /usr/bin/sudo -n \
-            /usr/local/sbin/ensambria-postgres-ssm capacity staging "$capacity" >/dev/null \
-            || fail "${user} cannot read PostgreSQL pool capacity ${capacity}"
+        ssm_socket_query "$user" "capacity staging ${capacity}" \
+            || fail "${user} cannot read PostgreSQL pool capacity ${capacity} via the SSM socket"
     done <<'CAPACITY_ACCESS'
 ensambria-core client-pool-max
 ensambria-core worker-pool-max
@@ -528,6 +553,8 @@ for required_file in \
     "${staging_directory}/ensambria-business-migrate.service" \
     "${staging_directory}/ensambria-env-reload.service" \
     "${staging_directory}/ensambria-env-reload.path" \
+    "${staging_directory}/ensambria-postgres-ssm.socket" \
+    "${staging_directory}/ensambria-postgres-ssm@.service" \
     "${staging_directory}/validate_staging_package.py" \
     "${staging_directory}/ensambria-postgres-ssm.py" \
     "${staging_directory}/core-staging.tar.gz"
@@ -619,7 +646,7 @@ ensure_user "$service_user" "$service_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
 prepare_postgres_tls_clients
-prepare_postgres_ssm_access
+prepare_postgres_ssm_socket
 ensure_directory /opt/apps root 755
 ensure_directory "$install_root" "$artifact_group" 750
 ensure_directory "$release_root" "$artifact_group" 750

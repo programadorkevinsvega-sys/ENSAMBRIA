@@ -65,16 +65,10 @@ def postgres_role_parameter_name(environment: str, prefix: str, role: str) -> st
         raise BrokerError("PostgreSQL role name is invalid")
 
     postgres_root = f"/ensambria/{environment}/postgres"
-    if (
-        not isinstance(prefix, str)
-        or (prefix != postgres_root and not prefix.startswith(postgres_root + "/"))
-        or len(prefix) > 480
-        or "//" in prefix
-        or any(part in {"", ".", ".."} for part in prefix.strip("/").split("/"))
-        or not re.fullmatch(r"/[A-Za-z0-9_./-]+", prefix)
-    ):
-        raise BrokerError("PostgreSQL credential prefix is outside the approved environment path")
-    return f"{prefix.rstrip('/')}/{role}"
+    expected_prefix = f"{postgres_root}/credentials"
+    if prefix != expected_prefix:
+        raise BrokerError("PostgreSQL credential prefix does not match the installer contract")
+    return f"{expected_prefix}/{role}"
 
 
 def caller_identity() -> str:

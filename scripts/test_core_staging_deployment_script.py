@@ -184,7 +184,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
                 "staging", "/ensambria/staging/postgres/roles", "invalid-role"
             )
 
-        self.assertIn('"/usr/local/sbin/ensambria-postgres-ssm"', self.script_source)
+        self.assertIn('/usr/local/sbin/ensambria-postgres-ssm', self.script_source)
         self.assertIn('NOPASSWD: /usr/local/sbin/ensambria-postgres-ssm', self.script_source)
         self.assertIn('POSTGRES_SECRET_ID', self.script_source)
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)

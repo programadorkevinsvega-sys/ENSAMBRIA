@@ -83,8 +83,10 @@ Ver `infra/step-ca/ENROLL-SERVICE.md` para el procedimiento completo. Resumen:
 
 ### Excepción PostgreSQL staging — SSM broker con identidad app-principal
 
-PostgreSQL staging almacena sus credenciales de login por rol como SSM `SecureString` bajo
-`/ensambria/staging/postgres/credentials/<role>`. Los límites de pools se leen de SSM `String`:
+PostgreSQL staging publica el prefijo de credenciales como SSM `String` en
+`/ensambria/staging/postgres/secret-prefix`; el instalador valida que su valor sea
+`/ensambria/staging/postgres/credentials`. El runtime deriva desde ese valor cada ruta
+`<prefix>/<role>` y obtiene cada login como SSM `SecureString`. Los límites de pools se leen de SSM `String`:
 `/ensambria/staging/postgres/capacity/client-pool-max` y
 `/ensambria/staging/postgres/capacity/worker-pool-max`. No se usan URLs ni credenciales PostgreSQL
 en `.env`.

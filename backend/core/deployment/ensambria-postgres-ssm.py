@@ -288,7 +288,12 @@ def _accept_loop(server: socket.socket) -> None:
 
 
 def main_server() -> int:
-    """Socket-activation entry point: inherit fd 3 from systemd."""
+    """Socket-activation entry point: inherit fd 3 from systemd.
+
+    With Accept=yes in the .socket unit, systemd accepts each connection and
+    passes the already-connected fd to a fresh service instance. There is no
+    listen/accept loop here — fd 3 IS the connected peer socket.
+    """
     listen_fds = int(os.environ.get("LISTEN_FDS", "0"))
     if listen_fds < 1:
         print(
@@ -298,12 +303,12 @@ def main_server() -> int:
         )
         return 1
 
-    # Adopt the first socket fd passed by systemd
+    # Adopt the already-connected socket fd passed by systemd (Accept=yes).
     raw_fd = SD_LISTEN_FDS_START
-    server = socket.fromfd(raw_fd, socket.AF_UNIX, socket.SOCK_STREAM)
+    conn = socket.fromfd(raw_fd, socket.AF_UNIX, socket.SOCK_STREAM)
     os.close(raw_fd)
 
-    _accept_loop(server)
+    serve_connection(conn)
     return 0
 
 

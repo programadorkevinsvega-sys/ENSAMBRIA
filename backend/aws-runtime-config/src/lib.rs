@@ -36,7 +36,9 @@ pub enum SecretError {
     AwsCall(String),
     #[error("AWS Systems Manager Parameter Store request failed for {parameter_name}")]
     ParameterStoreCall { parameter_name: String },
-    #[error("Parameter Store value {parameter_name} has type {actual_type}, expected {expected_type}")]
+    #[error(
+        "Parameter Store value {parameter_name} has type {actual_type}, expected {expected_type}"
+    )]
     InvalidParameterType {
         parameter_name: String,
         actual_type: String,
@@ -166,11 +168,10 @@ pub async fn resolve_postgres_url_for_role(
     let environment = postgres_environment()?;
     let parameter_reference = format!("PostgreSQL role {role} via SSM postgres/secret-prefix");
     let value = fetch_ssm_parameter(&environment, "SecureString", role, true)?;
-    let credentials: PostgresRoleParameter = serde_json::from_str(&value).map_err(|_| {
-        SecretError::InvalidPostgresRoleParameter {
+    let credentials: PostgresRoleParameter =
+        serde_json::from_str(&value).map_err(|_| SecretError::InvalidPostgresRoleParameter {
             parameter_name: parameter_reference.clone(),
-        }
-    })?;
+        })?;
 
     if credentials.username != role {
         return Err(SecretError::PostgresRoleMismatch {
@@ -222,8 +223,7 @@ pub async fn resolve_postgres_pool_limit(
     direct_url_variable: &'static str,
     ci_default: u32,
 ) -> Result<u32, SecretError> {
-    let direct_url_is_set = env::var(direct_url_variable)
-        .is_ok_and(|value| !value.is_empty());
+    let direct_url_is_set = env::var(direct_url_variable).is_ok_and(|value| !value.is_empty());
 
     // Environment overrides are accepted only by ephemeral CI/test runs
     // that explicitly inject a direct database URL. Staging always gets its
@@ -240,8 +240,7 @@ pub async fn resolve_postgres_pool_limit(
     }
 
     let environment = postgres_environment()?;
-    let parameter_name =
-        format!("/ensambria/{environment}/postgres/capacity/{capacity_parameter}");
+    let parameter_name = format!("/ensambria/{environment}/postgres/capacity/{capacity_parameter}");
     let value = fetch_ssm_parameter(&environment, "String", capacity_parameter, false)?;
     value
         .parse::<u32>()
@@ -263,7 +262,9 @@ fn fetch_ssm_parameter(
         ("role", format!("PostgreSQL role {name}"))
     } else if expected_type == "String" && !with_decryption {
         if !matches!(name, "client-pool-max" | "worker-pool-max") {
-            return Err(SecretError::InvalidVariable("PostgreSQL capacity parameter"));
+            return Err(SecretError::InvalidVariable(
+                "PostgreSQL capacity parameter",
+            ));
         }
         ("capacity", format!("PostgreSQL capacity {name}"))
     } else {
@@ -287,10 +288,8 @@ fn fetch_ssm_parameter(
             parameter_name: reference,
         });
     }
-    let value = String::from_utf8(output.stdout).map_err(|_| {
-        SecretError::ParameterStoreCall {
-            parameter_name: reference.clone(),
-        }
+    let value = String::from_utf8(output.stdout).map_err(|_| SecretError::ParameterStoreCall {
+        parameter_name: reference.clone(),
     })?;
     if value.trim().is_empty() {
         return Err(SecretError::ParameterStoreCall {
@@ -420,9 +419,7 @@ fn urlencoded(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        urlencoded, valid_postgres_database, valid_postgres_host, valid_postgres_role,
-    };
+    use super::{urlencoded, valid_postgres_database, valid_postgres_host, valid_postgres_role};
 
     #[test]
     fn encodes_special_characters_in_password() {
@@ -441,7 +438,9 @@ mod tests {
     #[test]
     fn validates_canonical_postgres_role_names() {
         assert!(valid_postgres_role("core_migrator"));
-        assert!(valid_postgres_role("business_establishment_catalog_runtime"));
+        assert!(valid_postgres_role(
+            "business_establishment_catalog_runtime"
+        ));
         assert!(!valid_postgres_role("Core_Migrator"));
         assert!(!valid_postgres_role("core-migrator"));
         assert!(!valid_postgres_role("core_migrator;DROP"));
@@ -459,18 +458,35 @@ mod tests {
     #[test]
     fn separates_backend_database_client_certificates_from_iam_identity() {
         let core = super::TlsPaths::for_service("backend-core").unwrap();
-        assert_eq!(core.ca_bundle, "/etc/ensambria/credentials/backend-core/ca-bundle.crt");
-        assert_eq!(core.cert, "/etc/ensambria/credentials/backend-core/service.crt");
-        assert_eq!(core.key, "/etc/ensambria/credentials/backend-core/service.key");
+        assert_eq!(
+            core.ca_bundle,
+            "/etc/ensambria/credentials/backend-core/ca-bundle.crt"
+        );
+        assert_eq!(
+            core.cert,
+            "/etc/ensambria/credentials/backend-core/service.crt"
+        );
+        assert_eq!(
+            core.key,
+            "/etc/ensambria/credentials/backend-core/service.key"
+        );
 
         let business = super::TlsPaths::for_service("backend-business").unwrap();
-        assert_eq!(business.ca_bundle, "/etc/ensambria/credentials/backend-business/ca-bundle.crt");
-        assert_eq!(business.cert, "/etc/ensambria/credentials/backend-business/service.crt");
-        assert_eq!(business.key, "/etc/ensambria/credentials/backend-business/service.key");
+        assert_eq!(
+            business.ca_bundle,
+            "/etc/ensambria/credentials/backend-business/ca-bundle.crt"
+        );
+        assert_eq!(
+            business.cert,
+            "/etc/ensambria/credentials/backend-business/service.crt"
+        );
+        assert_eq!(
+            business.key,
+            "/etc/ensambria/credentials/backend-business/service.key"
+        );
 
         assert!(super::TlsPaths::for_service("app-principal").is_err());
     }
-
 
     #[test]
     fn keeps_tls_file_paths_separate_from_database_role_parameters() {

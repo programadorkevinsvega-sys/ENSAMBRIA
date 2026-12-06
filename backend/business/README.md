@@ -6,7 +6,10 @@ The BUSINESS bounded context now has a runnable HTTP process and a first tenant-
 
 Staging PostgreSQL configuration is not stored in `.env`.
 Each process resolves its own database login from AWS Systems Manager Parameter Store
-using the existing IAM Roles Anywhere `ensambria-staging` workload identity:
+using the existing IAM Roles Anywhere `ensambria-staging` identity through the root-owned
+SSM broker. It first reads `/ensambria/staging/postgres/secret-prefix`; the installer
+validates the current value as `/ensambria/staging/postgres/credentials`. The table below
+shows the resulting role parameter paths, not paths stored in `.env`:
 
 | Process / pool | SSM parameter |
 |---|---|

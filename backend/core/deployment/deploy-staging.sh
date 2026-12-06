@@ -62,15 +62,17 @@ prepare_postgres_tls_clients() {
     [[ -d "$directory" && ! -L "$directory" ]] \
         || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
 
-    # All service accounts share the same certificate directory. A directory can
-    # only have one group owner, so use the artifact group, which every service
-    # account already belongs to via ensure_user. The db-client groups still exist
-    # for SupplementaryGroups= in the systemd units; they are not the directory owner.
+    # The directory is shared with the app-principal AWS identity (IAM Roles Anywhere).
+    # service.key is owned root:root:0600 for that identity and must not be touched here.
+    # Set the directory and the two PostgreSQL client certificate files (ca-bundle.crt,
+    # service.crt) to the artifact group, which every service account belongs to via
+    # ensure_user. The db-client groups are retained for SupplementaryGroups= in the
+    # systemd units; they are not the directory owner.
     chown "root:${artifact_group}" -- "$directory" \
         || fail "could not set PostgreSQL certificate directory group at ${directory}"
     chmod 0750 -- "$directory" \
         || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
-    for file in ca-bundle.crt service.crt service.key; do
+    for file in ca-bundle.crt service.crt; do
         path="${directory}/${file}"
         [[ -f "$path" && ! -L "$path" ]] \
             || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
@@ -79,6 +81,10 @@ prepare_postgres_tls_clients() {
         chmod 0640 -- "$path" \
             || fail "could not set PostgreSQL client certificate permissions at ${path}"
     done
+    # Verify service.key is present but do not modify its ownership or permissions.
+    # It belongs to the IAM Roles Anywhere identity and must remain root:root:0600.
+    [[ -f "${directory}/service.key" && ! -L "${directory}/service.key" ]] \
+        || fail "required PostgreSQL client certificate file is missing or invalid: ${directory}/service.key"
 
     usermod -aG "$core_db_client_group" "$service_user"
     usermod -aG "$core_db_client_group" "$migrator_user"
@@ -86,13 +92,13 @@ prepare_postgres_tls_clients() {
     usermod -aG "$business_db_client_group" "$migrator_user"
 
     for user in "$service_user" "$migrator_user"; do
-        for file in ca-bundle.crt service.crt service.key; do
+        for file in ca-bundle.crt service.crt; do
             runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
         done
     done
     for user in "$business_service_user" "$migrator_user"; do
-        for file in ca-bundle.crt service.crt service.key; do
+        for file in ca-bundle.crt service.crt; do
             runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
         done

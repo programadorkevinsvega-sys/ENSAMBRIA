@@ -54,17 +54,16 @@ ensure_user() {
 }
 
 prepare_postgres_tls_clients() {
-    local directory group user path
+    local directory=/etc/ensambria/credentials/app-principal
+    local user path
     ensure_group "$core_db_client_group"
     ensure_group "$business_db_client_group"
 
+    [[ -d "$directory" && ! -L "$directory" ]] \
+        || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
+
+    # Both service groups read from the shared app-principal certificate directory.
     for directory_group in "$core_db_client_group" "$business_db_client_group"; do
-        case "$directory_group" in
-            "$core_db_client_group") directory=/etc/ensambria/credentials/backend-core ;;
-            "$business_db_client_group") directory=/etc/ensambria/credentials/backend-business ;;
-        esac
-        [[ -d "$directory" && ! -L "$directory" ]] \
-            || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
         chown "root:${directory_group}" -- "$directory" \
             || fail "could not set PostgreSQL certificate directory group at ${directory}"
         chmod 0750 -- "$directory" \
@@ -87,13 +86,13 @@ prepare_postgres_tls_clients() {
 
     for user in "$service_user" "$migrator_user"; do
         for file in ca-bundle.crt service.crt service.key; do
-            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-core/${file}" \
+            runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
         done
     done
     for user in "$business_service_user" "$migrator_user"; do
         for file in ca-bundle.crt service.crt service.key; do
-            runuser -u "$user" -- test -r "/etc/ensambria/credentials/backend-business/${file}" \
+            runuser -u "$user" -- test -r "${directory}/${file}" \
                 || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
         done
     done

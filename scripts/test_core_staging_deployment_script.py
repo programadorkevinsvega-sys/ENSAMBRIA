@@ -262,6 +262,36 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             self.fail(f"PostgreSQL SSM broker Python is invalid: {error}")
 
 
+    def test_staging_bundle_contains_every_file_required_by_deployer(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        workflow_path = repository_root / ".github/workflows/core-staging-deploy.yml"
+        workflow_source = workflow_path.read_text(encoding="utf-8")
+
+        required_block = self.script_source.split("for required_file in", 1)[1].split("do", 1)[0]
+        required_files = [
+            line.split("${staging_directory}/", 1)[1].split('"', 1)[0]
+            for line in required_block.splitlines()
+            if "${staging_directory}/" in line
+        ]
+        self.assertTrue(required_files, "the deployer's required-file preflight must be explicit")
+
+        assembly_start = workflow_source.index(
+            "      - name: Assemble single-stream staging deployment bundle"
+        )
+        assembly_end = workflow_source.index(
+            "      - name: Validate Tailscale SSH deployment settings", assembly_start
+        )
+        assembly = workflow_source[assembly_start:assembly_end]
+        tar_start = assembly.index('          tar --create --file "$bundle"')
+        tar_end = assembly.index('          test -s "$bundle"', tar_start)
+        tar_inputs = set(assembly[tar_start:tar_end].split())
+
+        for filename in required_files:
+            with self.subTest(filename=filename):
+                self.assertIn(f'"$bundle_directory/{filename}"', assembly)
+                self.assertIn(filename, tar_inputs)
+
+
 
 if __name__ == "__main__":
     unittest.main()

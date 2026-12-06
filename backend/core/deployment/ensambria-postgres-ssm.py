@@ -1,10 +1,25 @@
 #!/usr/bin/python3
 """Narrow SSM Parameter Store broker for unprivileged ENSAMBRIA services.
 
-Runs as root only through a root-owned sudoers entry. The invoking systemd
-account is read from SUDO_USER and is authorized for a fixed set of PostgreSQL
-login roles and pool parameters. The app-principal private key and AWS config
-remain root-only; decrypted values are emitted only to the requesting process.
+Operates as a systemd socket-activated daemon (ensambria-postgres-ssm.socket +
+ensambria-postgres-ssm@.service). Runs as root; service accounts connect over
+a Unix socket and are authorized by their kernel-verified UID. The app-principal
+private key and AWS config remain root-only; decrypted values are written only
+to the requesting connection and never logged.
+
+The legacy CLI mode (sudo-based) is intentionally removed. NoNewPrivileges=true
+in service units is incompatible with SUID sudo escalation; the socket protocol
+is the only supported access path.
+
+Protocol (newline-delimited over the Unix socket):
+  Request:  <operation> <environment> <name>\\n
+  Response: <json-value>\\n   on success
+            ERROR <message>\\n on failure
+
+Allowed operations:
+  role     <env> <role-name>   → JSON credential object
+  capacity <env> <name>        → decimal string (pool size)
+  identity <env> check         → AWS account ID string
 """
 
 from __future__ import annotations
@@ -14,6 +29,8 @@ import os
 import pwd
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 from typing import Any
@@ -24,7 +41,13 @@ AWS_CONFIG_FILE = "/root/.aws/config"
 AWS_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ACCOUNT_ID = "939529920494"
 
-ROLE_ACCESS = {
+# Unix socket path; must match ensambria-postgres-ssm.socket ListenStream=
+SOCKET_PATH = "/run/ensambria-postgres-ssm.sock"
+
+# Systemd socket activation: fd 3 is the first passed socket
+SD_LISTEN_FDS_START = 3
+
+ROLE_ACCESS: dict[str, set[str]] = {
     "ensambria-core": {
         "core_identity_auth_runtime",
         "core_email_worker",
@@ -37,11 +60,12 @@ ROLE_ACCESS = {
         "business_establishment_catalog_runtime",
     },
 }
-CAPACITY_ACCESS = {
+CAPACITY_ACCESS: dict[str, set[str]] = {
     "ensambria-core": {"client-pool-max", "worker-pool-max"},
     "ensambria-business": {"client-pool-max"},
     "ensambria-core-migrator": set(),
 }
+
 ENVIRONMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
 ROLE_PATTERN = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 HOST_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
@@ -51,6 +75,10 @@ DATABASE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,63}$")
 class BrokerError(Exception):
     pass
 
+
+# ---------------------------------------------------------------------------
+# SSM helpers (unchanged from previous version)
+# ---------------------------------------------------------------------------
 
 def postgres_secret_prefix_parameter_name(environment: str) -> str:
     if not ENVIRONMENT_PATTERN.fullmatch(environment):
@@ -63,26 +91,11 @@ def postgres_role_parameter_name(environment: str, prefix: str, role: str) -> st
         raise BrokerError("environment name is invalid")
     if not ROLE_PATTERN.fullmatch(role):
         raise BrokerError("PostgreSQL role name is invalid")
-
     postgres_root = f"/ensambria/{environment}/postgres"
     expected_prefix = f"{postgres_root}/credentials"
     if prefix != expected_prefix:
         raise BrokerError("PostgreSQL credential prefix does not match the installer contract")
     return f"{expected_prefix}/{role}"
-
-
-def caller_identity() -> str:
-    caller = os.environ.get("SUDO_USER", "")
-    caller_uid = os.environ.get("SUDO_UID", "")
-    if os.geteuid() != 0 or not caller or not caller_uid.isdecimal():
-        raise BrokerError("caller is not an authorized ENSAMBRIA service account")
-    try:
-        authenticated_caller = pwd.getpwuid(int(caller_uid)).pw_name
-    except KeyError as error:
-        raise BrokerError("sudo caller identity is invalid") from error
-    if caller != authenticated_caller or caller not in ROLE_ACCESS:
-        raise BrokerError("caller is not an authorized ENSAMBRIA service account")
-    return caller
 
 
 def aws_cli(*arguments: str) -> dict[str, Any]:
@@ -121,23 +134,18 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
     if parameter_type == "SecureString":
         if not ROLE_PATTERN.fullmatch(name):
             raise BrokerError("PostgreSQL role name is invalid")
-
-        # Resolve the existing installer-managed prefix; never assume a
-        # particular directory name such as "credentials".
         prefix_parameter_name = postgres_secret_prefix_parameter_name(environment)
-        prefix_document = aws_cli(
-            "ssm", "get-parameter", "--name", prefix_parameter_name
-        )
+        prefix_document = aws_cli("ssm", "get-parameter", "--name", prefix_parameter_name)
         prefix_parameter = prefix_document.get("Parameter")
         if not isinstance(prefix_parameter, dict):
             raise BrokerError("PostgreSQL credential prefix parameter is invalid")
-        if prefix_parameter.get("Name") != prefix_parameter_name or prefix_parameter.get("Type") != "String":
+        if (prefix_parameter.get("Name") != prefix_parameter_name
+                or prefix_parameter.get("Type") != "String"):
             raise BrokerError("PostgreSQL credential prefix must be the expected SSM String")
         prefix = prefix_parameter.get("Value")
         parameter_name = postgres_role_parameter_name(environment, prefix, name)
         document = aws_cli(
-            "ssm", "get-parameter", "--name", parameter_name,
-            "--with-decryption",
+            "ssm", "get-parameter", "--name", parameter_name, "--with-decryption",
         )
     elif parameter_type == "String":
         if name not in {"client-pool-max", "worker-pool-max"}:
@@ -182,34 +190,152 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
     return value
 
 
-def main(arguments: list[str]) -> int:
-    if len(arguments) != 3:
-        raise BrokerError("expected operation, environment and role/capacity name")
-    caller = caller_identity()
-    operation, environment, name = arguments
+# ---------------------------------------------------------------------------
+# Authorization: kernel-verified UID via SO_PEERCRED
+# ---------------------------------------------------------------------------
+
+def caller_name_from_uid(uid: int) -> str:
+    """Return the username for uid, raising BrokerError if not an authorized service account."""
+    try:
+        name = pwd.getpwuid(uid).pw_name
+    except KeyError as error:
+        raise BrokerError("caller UID does not map to a known user") from error
+    if name not in ROLE_ACCESS:
+        raise BrokerError("caller is not an authorized ENSAMBRIA service account")
+    return name
+
+
+def peer_uid(conn: socket.socket) -> int:
+    """Return the kernel-verified UID of the connected peer via SO_PEERCRED."""
+    # struct ucred: pid(int32), uid(uint32), gid(uint32) — 12 bytes on Linux
+    import struct
+    SO_PEERCRED = 17  # Linux constant
+    cred = conn.getsockopt(socket.SOL_SOCKET, SO_PEERCRED, 12)
+    _pid, uid, _gid = struct.unpack("iii", cred)
+    return uid
+
+
+# ---------------------------------------------------------------------------
+# Request handler
+# ---------------------------------------------------------------------------
+
+def handle_request(caller: str, operation: str, environment: str, name: str) -> str:
     if operation == "role":
         if name not in ROLE_ACCESS[caller]:
             raise BrokerError("service account is not authorized for this PostgreSQL role")
-        value = get_parameter(environment, "SecureString", name)
+        return get_parameter(environment, "SecureString", name)
     elif operation == "capacity":
         if name not in CAPACITY_ACCESS[caller]:
             raise BrokerError("service account is not authorized for this pool setting")
-        value = get_parameter(environment, "String", name)
+        return get_parameter(environment, "String", name)
     elif operation == "identity" and name == "check":
         identity = aws_cli("sts", "get-caller-identity")
         if identity.get("Account") != ACCOUNT_ID:
             raise BrokerError("IAM Roles Anywhere resolved to an unexpected AWS account")
-        value = ACCOUNT_ID
+        return ACCOUNT_ID
     else:
         raise BrokerError("operation is not allowed")
 
+
+def serve_connection(conn: socket.socket) -> None:
+    """Read one request from conn, authorize by peer UID, write one response."""
+    try:
+        uid = peer_uid(conn)
+        caller = caller_name_from_uid(uid)
+
+        data = b""
+        conn.settimeout(10.0)
+        while b"\n" not in data:
+            chunk = conn.recv(256)
+            if not chunk:
+                return
+            data += chunk
+            if len(data) > 256:
+                conn.sendall(b"ERROR request too long\n")
+                return
+
+        line = data.split(b"\n", 1)[0].decode("ascii", errors="replace").strip()
+        parts = line.split()
+        if len(parts) != 3:
+            conn.sendall(b"ERROR expected: <operation> <environment> <name>\n")
+            return
+
+        operation, environment, name = parts
+        value = handle_request(caller, operation, environment, name)
+        conn.sendall((value + "\n").encode())
+    except BrokerError as error:
+        conn.sendall(f"ERROR {error}\n".encode())
+    except (OSError, subprocess.TimeoutExpired):
+        conn.sendall(b"ERROR broker internal failure\n")
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Socket-activated server entry point
+# ---------------------------------------------------------------------------
+
+def _accept_loop(server: socket.socket) -> None:
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+    server.listen(16)
+    while True:
+        try:
+            conn, _ = server.accept()
+        except OSError:
+            break
+        serve_connection(conn)
+
+
+def main_server() -> int:
+    """Socket-activation entry point: inherit fd 3 from systemd."""
+    listen_fds = int(os.environ.get("LISTEN_FDS", "0"))
+    if listen_fds < 1:
+        print(
+            "ensambria-postgres-ssm: no socket passed by systemd "
+            "(LISTEN_FDS not set); run via ensambria-postgres-ssm.socket",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Adopt the first socket fd passed by systemd
+    raw_fd = SD_LISTEN_FDS_START
+    server = socket.fromfd(raw_fd, socket.AF_UNIX, socket.SOCK_STREAM)
+    os.close(raw_fd)
+
+    _accept_loop(server)
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Legacy CLI kept for deploy-time identity check only (not for service access)
+# ---------------------------------------------------------------------------
+
+def main_cli(arguments: list[str]) -> int:
+    """CLI mode: only 'identity <env> check' is supported (used by deploy-staging.sh)."""
+    if len(arguments) != 3:
+        raise BrokerError("expected operation, environment and name")
+    operation, environment, name = arguments
+    if operation != "identity" or name != "check":
+        raise BrokerError(
+            "CLI mode only supports 'identity <env> check'; "
+            "service accounts must use the Unix socket"
+        )
+    # CLI callers must be root (deploy script verification, not a service account)
+    if os.geteuid() != 0:
+        raise BrokerError("CLI identity check must run as root")
+    value = handle_request("ensambria-core", operation, environment, name)
     sys.stdout.write(value)
     return 0
 
 
 if __name__ == "__main__":
+    # If LISTEN_FDS is set, we were socket-activated; otherwise CLI mode.
     try:
-        raise SystemExit(main(sys.argv[1:]))
-    except (BrokerError, OSError, subprocess.TimeoutExpired):
-        print("ENSAMBRIA PostgreSQL SSM broker failed", file=sys.stderr)
+        if os.environ.get("LISTEN_FDS"):
+            raise SystemExit(main_server())
+        else:
+            raise SystemExit(main_cli(sys.argv[1:]))
+    except (BrokerError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"ENSAMBRIA PostgreSQL SSM broker failed: {exc}", file=sys.stderr)
         raise SystemExit(1)

@@ -10,9 +10,12 @@ use ensambria_core::{
 async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
 
-    let database_url =
-        resolve_postgres_url_for_role("core_email_worker", "CORE_EMAIL_WORKER_DATABASE_URL", "backend-core")
-            .await?;
+    let database_url = resolve_postgres_url_for_role(
+        "core_email_worker",
+        "CORE_EMAIL_WORKER_DATABASE_URL",
+        "backend-core",
+    )
+    .await?;
     let max_connections = resolve_postgres_pool_limit(
         "worker-pool-max",
         "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
@@ -20,12 +23,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         3,
     )
     .await?;
-    let pool = PgDatabaseConfiguration::from_url_with_max_connections(
-        &database_url,
-        max_connections,
-    )?
-    .connect()
-    .await?;
+    let pool =
+        PgDatabaseConfiguration::from_url_with_max_connections(&database_url, max_connections)?
+            .connect()
+            .await?;
 
     tracing::info!(
         event = "auth.email_worker.started",

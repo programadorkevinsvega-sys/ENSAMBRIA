@@ -62,21 +62,22 @@ prepare_postgres_tls_clients() {
     [[ -d "$directory" && ! -L "$directory" ]] \
         || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
 
-    # Both service groups read from the shared app-principal certificate directory.
-    for directory_group in "$core_db_client_group" "$business_db_client_group"; do
-        chown "root:${directory_group}" -- "$directory" \
-            || fail "could not set PostgreSQL certificate directory group at ${directory}"
-        chmod 0750 -- "$directory" \
-            || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
-        for file in ca-bundle.crt service.crt service.key; do
-            path="${directory}/${file}"
-            [[ -f "$path" && ! -L "$path" ]] \
-                || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
-            chown "root:${directory_group}" -- "$path" \
-                || fail "could not set PostgreSQL client certificate group at ${path}"
-            chmod 0640 -- "$path" \
-                || fail "could not set PostgreSQL client certificate permissions at ${path}"
-        done
+    # All service accounts share the same certificate directory. A directory can
+    # only have one group owner, so use the artifact group, which every service
+    # account already belongs to via ensure_user. The db-client groups still exist
+    # for SupplementaryGroups= in the systemd units; they are not the directory owner.
+    chown "root:${artifact_group}" -- "$directory" \
+        || fail "could not set PostgreSQL certificate directory group at ${directory}"
+    chmod 0750 -- "$directory" \
+        || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
+    for file in ca-bundle.crt service.crt service.key; do
+        path="${directory}/${file}"
+        [[ -f "$path" && ! -L "$path" ]] \
+            || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
+        chown "root:${artifact_group}" -- "$path" \
+            || fail "could not set PostgreSQL client certificate group at ${path}"
+        chmod 0640 -- "$path" \
+            || fail "could not set PostgreSQL client certificate permissions at ${path}"
     done
 
     usermod -aG "$core_db_client_group" "$service_user"

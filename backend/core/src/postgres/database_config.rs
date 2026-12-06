@@ -260,7 +260,6 @@ mod tests {
         assert!(configuration.is_ok());
     }
 
-
     #[test]
     fn parses_email_worker_settings_from_its_dedicated_variables() {
         let result = PgDatabaseConfiguration::from_values_with_variable_names(

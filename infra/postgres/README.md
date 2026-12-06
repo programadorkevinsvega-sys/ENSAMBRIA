@@ -100,6 +100,98 @@ to the configured bucket prefix and emits AWS process-credential JSON version 1.
 Its executable and each argument are separate repeatable pgBackRest config
 entries, as required by the upstream option format.
 
+## PostgreSQL runtime credentials in SSM
+
+The credential broker (`ensambria-postgres-ssm.py`) reads PostgreSQL login
+credentials from SSM Parameter Store at runtime. These parameters are **not**
+created by the main installer — they must be provisioned separately before the
+first deployment, and re-provisioned after any full infrastructure teardown.
+
+### Required parameters
+
+| Type | Path |
+|---|---|
+| `String` | `/ensambria/<env>/postgres/secret-prefix` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/core_identity_auth_runtime` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/core_email_worker` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/core_outbox_relay` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/core_migrator` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/core_tenancy_runtime` |
+| `SecureString` | `/ensambria/<env>/postgres/credentials/business_establishment_catalog_runtime` |
+| `String` | `/ensambria/<env>/postgres/capacity/client-pool-max` |
+| `String` | `/ensambria/<env>/postgres/capacity/worker-pool-max` |
+
+`secret-prefix` must equal `/ensambria/<env>/postgres/credentials` — the broker
+validates this against the installer contract before reading any credential.
+
+Each `SecureString` credential parameter contains a JSON object:
+
+```json
+{
+  "username": "<role>",
+  "password": "<scram-sha-256 password>",
+  "database": "ensambria",
+  "host": "<postgres tailscale dns name>",
+  "port": 5432,
+  "sslmode": "verify-full"
+}
+```
+
+The broker rejects any credential where `username` does not match the role name,
+`sslmode` is not `verify-full`, or `port` is outside `1–65535`.
+
+### IAM policy requirement
+
+The application VM role (e.g. `ensambria-staging-app-vm`) must have
+`ssm:GetParameter` on the `credentials/*`, `capacity/*`, and `secret-prefix`
+paths, and `kms:Decrypt` scoped to `ssm.<region>.amazonaws.com` via
+`kms:ViaService`. The provisioning script adds these statements automatically.
+
+### pg_hba.conf requirement
+
+The PostgreSQL VM must allow connections from all network addresses of the
+application VM: Tailscale IP, private VPC IP, and public IP. Each source
+requires a `hostnossl ... reject` line followed by a
+`hostssl ... scram-sha-256 clientcert=verify-ca` line. Without these entries
+the runtime connection attempt is rejected before the credential is used.
+
+For the current staging topology (VM-Redis-Bogota as the application host):
+
+| Address | Purpose |
+|---|---|
+| `100.83.115.18/32` | Tailscale IP |
+| `10.0.12.19/32` | Private VPC IP |
+| `16.56.65.96/32` | Public IP |
+
+Update this table and the corresponding `pg_hba.conf` block when VM addresses
+change or new application VMs are added.
+
+### Provisioning from scratch
+
+Use `provision-postgres-ssm-credentials.sh` to create all parameters, set the
+PostgreSQL passwords, and update the IAM policy in one step:
+
+```sh
+AWS_PROFILE=<admin-profile> bash infra/postgres/provision-postgres-ssm-credentials.sh \
+  --env staging \
+  --pg-host postgres.tail4eafc5.ts.net \
+  --pg-db ensambria \
+  --app-vm-role ensambria-staging-app-vm
+```
+
+The script requires:
+- An AWS admin profile with `ssm:PutParameter`, `iam:GetRolePolicy`, and
+  `iam:PutRolePolicy`
+- Tailscale SSH access to `root@postgres` (used to run `ALTER ROLE ... PASSWORD`)
+- The PostgreSQL runtime roles already created by the main installer
+
+### Ongoing rotation
+
+Use `rotate-postgres-login-secrets.sh` for periodic rotation. It reads the
+existing SSM parameters, generates new passwords, sets them in PostgreSQL,
+and promotes the new credentials atomically. It requires the parameters
+provisioned by this step to exist first.
+
 ## Installation and validation
 
 The existing installer installs the host monitoring components and copies the

@@ -25,7 +25,7 @@ The canonical administrative bootstrap is `backend/core/deployment/provision-mod
 - `platform_product_catalog_runtime`, `platform_tenant_onboarding_runtime`
 - `core_email_worker`, `core_outbox_relay`
 
-The bootstrap deliberately does **not** create or rotate LOGIN passwords. If any login is absent or has unsafe attributes, it fails with the exact missing/invalid role names before changing schemas. It creates or repairs only the five NOLOGIN schema-owner roles: `core_identity_auth_schema_owner`, `core_tenancy_schema_owner`, `business_establishment_catalog_schema_owner`, `platform_product_catalog_schema_owner`, and `platform_tenant_onboarding_schema_owner`. The operator must ensure each application's connection URL matches the secret-managed password for its dedicated login.
+The bootstrap deliberately does **not** create or rotate LOGIN passwords. If any login is absent or has unsafe attributes, it fails with the exact missing/invalid role names before changing schemas. It creates or repairs only the five NOLOGIN schema-owner roles: `core_identity_auth_schema_owner`, `core_tenancy_schema_owner`, `business_establishment_catalog_schema_owner`, `platform_product_catalog_schema_owner`, and `platform_tenant_onboarding_schema_owner`. Staging stores each login's credential JSON in its own SSM Parameter Store `SecureString` at `/ensambria/staging/postgres/credentials/<role>`; each parameter's `username` must match the PostgreSQL role name. The app-principal IAM Roles Anywhere identity reads only the configured staging parameter paths.
 
 The bootstrap grants `core_migrator` membership only in the five schema-owner roles, creates and assigns ownership of the five canonical schemas, revokes database CREATE from `PUBLIC` and `core_migrator`, revokes schema access from `PUBLIC`, and grants only the cross-schema namespace usage required by CORE identity DDL. It verifies the exact five direct schema-owner memberships and rejects any additional role membership. It does not grant runtime table/function access; migrations own those narrowly scoped grants. It must not grant runtime roles to `core_migrator`.
 
@@ -38,35 +38,23 @@ Never commit passwords or place them in CI logs.
 
 Build and run the separate `core-email-worker` binary. It connects using its own PostgreSQL login, polls every five seconds, and processes batches of 25. The systemd unit is installed by staging deployment but intentionally is not enabled automatically: enable it only after the Resend domain is verified and the single shared CORE environment file contains the worker database credential and Resend SMTP secrets.
 
-Before enabling the worker, the database operator must provision its dedicated login (the restricted migrator cannot create roles), grant database connection, and apply the outbox grants. For example, using the approved database administration channel and a secret-managed password:
+Before enabling the worker, the database operator must provision its dedicated login (the restricted migrator cannot create roles), grant database connection, and apply the outbox grants. The provisioned login's JSON credential record is stored as an SSM Parameter Store `SecureString` at `/ensambria/staging/postgres/credentials/core_email_worker`. The deployment verifies its presence and type without printing its value.
 
-```sql
-CREATE ROLE core_email_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '<injected-secret>';
-GRANT CONNECT ON DATABASE ensambria TO core_email_worker;
-GRANT USAGE ON SCHEMA core TO core_email_worker;
-GRANT SELECT, UPDATE ON core.email_outbox TO core_email_worker;
-```
+The worker's PostgreSQL pool limit is read from the SSM String parameter `/ensambria/staging/postgres/capacity/worker-pool-max`. PostgreSQL URLs and pool credentials are not entries in the shared `.env`. That file remains root-owned mode 0600 and carries only app settings and the SMTP configuration:
 
-The migration applies the grants automatically when the role already exists; it deliberately does not create privileged database logins. All CORE workloads use one shared file: `/etc/apps/ensambria/core/.env`, owned by root with mode 0600. The worker uses these dedicated entries in that file:
-
-- `CORE_EMAIL_WORKER_DATABASE_URL`: the dedicated `core_email_worker` PostgreSQL role (not `DATABASE_URL`)
-- `CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS`
-- `CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS`
-- `CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS` (optional)
-- `CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS` (optional)
 - `CORE_SMTP_HOST`
 - `CORE_SMTP_PORT` (STARTTLS; Resend uses 587)
 - `CORE_SMTP_USERNAME`
 - `CORE_SMTP_PASSWORD`
 - `CORE_SMTP_FROM`
 
-The runtime, migrator, and email-worker systemd units all load the same `.env`. Their `UnsetEnvironment` directives remove credentials and secrets not needed by each process: the API cannot see migration, worker-database, or SMTP credentials; the migrator cannot see runtime, worker-database, or SMTP credentials; and the worker cannot see runtime or migration credentials. The worker's Rust configuration reads only the `CORE_EMAIL_WORKER_DATABASE_*` variables and cannot fall back to `DATABASE_URL`.
+The runtime, migrator, and email-worker systemd units load the same application `.env`, but receive the existing IAM Roles Anywhere `app-principal` identity via their systemd environment and a restricted local certificate group. Each process requests only its own SSM PostgreSQL role parameter; the shared IAM workload identity is used to authenticate to AWS, while PostgreSQL still enforces the distinct database login and grants. Direct URL variables remain available only in ephemeral CI/integration tests and are unset by staging systemd units.
 
 The staging provider is Resend over SMTP; no provider-specific Rust SDK is required because the worker already uses the generic Lettre STARTTLS transport. Configure `smtp.resend.com`, port `587`, username `resend`, and a Resend API key as the SMTP password. Port 587 is intentional: the worker uses STARTTLS, while Resend's port 465 is implicit TLS and is not compatible with this STARTTLS transport. Create a Resend API key with sending permission limited to the verified sender domain, and set `CORE_SMTP_FROM` to an address on that verified domain.
 
 Add the sending-domain records shown by Resend to the authoritative Cloudflare DNS zone, preserving each record's exact name and value. Do not change the registrar at IONOS or replace Cloudflare nameservers for this integration. Do not overwrite existing root MX records used to receive mail. If an SPF TXT record already exists at a hostname where Resend asks for one, merge the authorized senders into a single SPF policy rather than publishing multiple SPF records. Keep provider-specific MX/SPF records on the return-path hostname Resend specifies. Verify the domain in Resend before enabling the worker.
 
-The worker validates the SMTP configuration at startup and uses STARTTLS. Missing SMTP credentials mean delivery is not configured; CI's fake transport does not prove real provider delivery. After provisioning the single shared `.env`, an operator can enable and start `ensambria-core-email-worker.service`.
+The worker validates the SMTP configuration at startup and uses STARTTLS. Missing SMTP credentials mean delivery is not configured; CI's fake transport does not prove real provider delivery. Its PostgreSQL login is resolved from the `core_email_worker` SSM SecureString parameter, while SMTP settings remain application configuration supplied through the shared `.env`.
 
 Messages are claimed with row locks and expiring leases, so crashed workers do not strand jobs. Failures are retried with exponential backoff, up to ten attempts; exhausted messages become `dead` for operator inspection. Delivery is at-least-once: a crash after SMTP accepts a message but before the database marks it sent can cause a duplicate. Message bodies contain short-lived links and are scrubbed after success or terminal failure; database access to the outbox must remain restricted.
 

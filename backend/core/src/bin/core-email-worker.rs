@@ -1,6 +1,6 @@
 use std::{error::Error, time::Duration};
 
-use ensambria_aws_runtime_config::resolve_postgres_write_url_lazy;
+use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_core::{
     identity_authentication::email_outbox::run_smtp_worker_from_env,
     observability::initialize_tracing, postgres::PgDatabaseConfiguration,
@@ -10,17 +10,23 @@ use ensambria_core::{
 async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
 
-    let database_url = resolve_postgres_write_url_lazy().await?;
-
-    let pool = PgDatabaseConfiguration::from_env_with_url(
-        &database_url,
-        "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
-        "CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS",
-        "CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS",
-        "CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS",
-    )?
-    .connect()
+    let database_url = resolve_postgres_url_for_role(
+        "core_email_worker",
+        "CORE_EMAIL_WORKER_DATABASE_URL",
+        "backend-core",
+    )
     .await?;
+    let max_connections = resolve_postgres_pool_limit(
+        "worker-pool-max",
+        "CORE_EMAIL_WORKER_DATABASE_MAX_CONNECTIONS",
+        "CORE_EMAIL_WORKER_DATABASE_URL",
+        3,
+    )
+    .await?;
+    let pool =
+        PgDatabaseConfiguration::from_url_with_max_connections(&database_url, max_connections)?
+            .connect()
+            .await?;
 
     tracing::info!(
         event = "auth.email_worker.started",

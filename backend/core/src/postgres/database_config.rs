@@ -57,6 +57,31 @@ impl PgDatabaseConfiguration {
         )
     }
 
+    /// Builds a configuration from a role-resolved URL and an SSM pool limit.
+    ///
+    /// PostgreSQL connection identity and pool capacity are retrieved from
+    /// Parameter Store. Timeouts remain conservative code defaults rather than
+    /// values stored in the shared application .env file.
+    pub fn from_url_with_max_connections(
+        url: &str,
+        max_connections: u32,
+    ) -> Result<Self, PgDatabaseConfigurationError> {
+        let pool = PgPoolConfiguration::new(
+            max_connections,
+            Duration::from_secs(5),
+            Some(Duration::from_secs(600)),
+            Some(Duration::from_secs(1800)),
+        )
+        .map_err(PgDatabaseConfigurationError::InvalidPoolConfiguration)?;
+        let connect_options = PgConnectOptions::from_str(url)
+            .map_err(|_| PgDatabaseConfigurationError::InvalidDatabaseUrl)?;
+
+        Ok(Self {
+            connect_options,
+            pool,
+        })
+    }
+
     /// Builds a configuration from an already-resolved connection URL and
     /// pool settings read from environment variables.
     ///
@@ -223,6 +248,14 @@ mod tests {
     #[test]
     fn parses_runtime_settings_without_logging_database_url() {
         let configuration = PgDatabaseConfiguration::from_values(valid_values);
+
+        assert!(configuration.is_ok());
+    }
+
+    #[test]
+    fn builds_a_pool_from_role_resolved_url_and_capacity_limit() {
+        let configuration =
+            PgDatabaseConfiguration::from_url_with_max_connections("postgres://localhost/core", 8);
 
         assert!(configuration.is_ok());
     }

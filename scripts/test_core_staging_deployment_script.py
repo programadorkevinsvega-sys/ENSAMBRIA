@@ -128,7 +128,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             self.helper_source,
         )
         self.assertIn(
-            'expected_prefix = f"${postgres_root}/credentials"',
+            'expected_prefix = f"{postgres_root}/credentials"',
             self.helper_source,
         )
         self.assertIn(

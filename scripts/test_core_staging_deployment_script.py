@@ -200,8 +200,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('readonly core_db_client_group=ensambria-core-db-client', self.script_source)
         self.assertIn('readonly business_db_client_group=ensambria-business-db-client', self.script_source)
         self.assertIn('prepare_postgres_tls_clients', self.script_source)
-        self.assertIn('/etc/ensambria/credentials/backend-core', self.script_source)
-        self.assertIn('/etc/ensambria/credentials/backend-business', self.script_source)
+        # Both service groups share the single enrolled certificate directory on the VM.
+        self.assertIn('/etc/ensambria/credentials/app-principal', self.script_source)
+        self.assertNotIn('/etc/ensambria/credentials/backend-core', self.script_source)
+        self.assertNotIn('/etc/ensambria/credentials/backend-business', self.script_source)
         self.assertIn('chmod 0640 -- "$path"', self.script_source)
         self.assertIn('usermod -aG "$core_db_client_group" "$migrator_user"', self.script_source)
         self.assertIn('usermod -aG "$business_db_client_group" "$migrator_user"', self.script_source)

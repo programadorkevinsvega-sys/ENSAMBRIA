@@ -861,12 +861,10 @@ find "$release_directory/migrations" "$release_directory/business-migrations" -t
 # worker. systemd loads the same EnvironmentFile as the production unit. This
 # runs before systemd activation and before either database migration.
 if ! systemd-run --quiet --wait --pipe --collect \
-    --property="User=$service_user" \
-    --property="Group=$service_group" \
     --property="EnvironmentFile=$environment_file" \
     --property="Environment=ENSAMBRIA_ENV=staging" \
     "$release_directory/core-email-worker" --check-smtp-config; then
-    fail "SMTP preflight failed; verify CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME, CORE_SMTP_PASSWORD and CORE_SMTP_FROM in ${environment_file}. No migrations or services were started."
+    fail "SMTP preflight failed; verify CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME, CORE_SMTP_PASSWORD and CORE_SMTP_FROM in ${environment_file}. No CORE/BUSINESS migrations or application runtime services were started."
 fi
 
 previous_release=""

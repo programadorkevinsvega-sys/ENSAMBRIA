@@ -190,7 +190,44 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
 
-    def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
+    def test_smtp_configuration_is_checked_with_runtime_parser_before_migrations(self):
+        required_start = self.script_source.index("for required_variable in ")
+        forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
+        required_block = self.script_source[required_start:forbidden_start]
+        for variable in (
+            "CORE_SMTP_HOST",
+            "CORE_SMTP_PORT",
+            "CORE_SMTP_USERNAME",
+            "CORE_SMTP_PASSWORD",
+            "CORE_SMTP_FROM",
+        ):
+            with self.subTest(variable=variable):
+                self.assertIn(variable, required_block)
+
+        preflight = self.script_source.index("smtp_preflight_unit=")
+        first_migration = self.script_source.index('systemctl start "$migration_service_name"')
+        self.assertLess(preflight, first_migration)
+        self.assertIn('systemd-run --quiet --wait --pipe --collect', self.script_source)
+        self.assertIn('--property="EnvironmentFile=$environment_file"', self.script_source)
+        self.assertIn('--check-smtp-config', self.script_source)
+        self.assertIn("No migrations or services were started", self.script_source)
+
+        worker_source = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/src/bin/core-email-worker.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn('--check-smtp-config', worker_source)
+        self.assertIn("SmtpEmailDelivery::from_env()", worker_source)
+        self.assertIn("Validate SMTP before contacting SSM/PostgreSQL", worker_source)
+
+        service_source = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/src/identity_authentication/service.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("required_smtp_value", service_source)
+        self.assertIn('contains("REPLACE_WITH")', service_source)
+
+        def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)
         self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
         self.assertIn("root:root:600", self.script_source)

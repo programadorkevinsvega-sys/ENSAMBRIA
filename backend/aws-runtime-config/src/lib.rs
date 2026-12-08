@@ -537,6 +537,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn broker_client_sends_capacity_requests_and_reads_the_limit() {
+        let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
+        let broker_task = tokio::spawn(async move {
+            let mut request = [0_u8; 128];
+            let bytes_read = broker.read(&mut request).await.expect("request must be readable");
+            assert_eq!(&request[..bytes_read], b"capacity staging client-pool-max\n");
+            broker
+                .write_all(b"24\n")
+                .await
+                .expect("capacity response must be writable");
+        });
+
+        let response = request_ssm_broker(
+            &mut client,
+            "capacity",
+            "staging",
+            "client-pool-max",
+        )
+        .await
+        .expect("valid capacity response must be accepted");
+        broker_task.await.expect("broker task must finish");
+        assert_eq!(response, "24");
+    }
+
+    #[tokio::test]
     async fn broker_client_rejects_authorization_errors_without_exposing_them() {
         let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
         let broker_task = tokio::spawn(async move {

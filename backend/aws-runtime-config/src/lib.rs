@@ -283,7 +283,7 @@ async fn fetch_ssm_parameter(
                 event = "aws.ssm.postgres_broker.failed",
                 component = "postgres",
                 operation,
-                parameter_name = reference,
+                parameter_name = %reference,
                 failure_class = "broker_transport_or_response",
                 result = "failure"
             );
@@ -317,7 +317,7 @@ async fn request_ssm_broker(
     environment: &str,
     name: &str,
 ) -> io::Result<String> {
-    let request = format!("{operation} {environment} {name}\\n");
+    let request = format!("{operation} {environment} {name}\n");
     stream.write_all(request.as_bytes()).await?;
 
     let mut response = Vec::with_capacity(256);
@@ -339,7 +339,7 @@ async fn request_ssm_broker(
         }
 
         response.extend_from_slice(&chunk[..bytes_read]);
-        if let Some(line_end) = response.iter().position(|byte| *byte == b'\\n') {
+        if let Some(line_end) = response.iter().position(|byte| *byte == b'\n') {
             if line_end + 1 != response.len() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -505,12 +505,12 @@ mod tests {
         let broker_task = tokio::spawn(async move {
             let mut request = Vec::new();
             let mut chunk = [0_u8; 64];
-            while !request.ends_with(b"\\n") {
+            while !request.ends_with(b"\n") {
                 let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
                 assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
-            assert_eq!(request, b"role staging core_migrator\\n");
+            assert_eq!(request, b"role staging core_migrator\n");
             broker
                 .write_all(
                     b"{\\\"username\\\":\\\"core_migrator\\\",\\\"password\\\":\\\"not-logged\\\"}\\n",
@@ -545,7 +545,7 @@ mod tests {
                 b"role staging core_migrator\\n"
             );
             broker
-                .write_all(b"ERROR caller is not authorized\\n")
+                .write_all(b"ERROR caller is not authorized\n")
                 .await
                 .expect("broker error must be writable");
         });
@@ -556,7 +556,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn broker_client_rejects_unterminated_and_oversized_responses() {
+    async fn broker_client_rejects_oversized_responses() {
         let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
         let broker_task = tokio::spawn(async move {
             broker

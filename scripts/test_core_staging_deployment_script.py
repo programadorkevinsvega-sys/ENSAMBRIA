@@ -197,19 +197,24 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('readonly core_db_client_group=ensambria-core-db-client', self.script_source)
         self.assertIn('readonly business_db_client_group=ensambria-business-db-client', self.script_source)
         self.assertIn('prepare_postgres_tls_clients', self.script_source)
-        # Both service groups share the single enrolled certificate directory on the VM.
+        # app-principal remains root-only for its private key; PostgreSQL uses the
+        # existing backend-specific credential directories already present on the VM.
         self.assertIn('/etc/ensambria/credentials/app-principal', self.script_source)
-        self.assertNotIn('/etc/ensambria/credentials/backend-core', self.script_source)
-        self.assertNotIn('/etc/ensambria/credentials/backend-business', self.script_source)
+        self.assertIn('local core_directory=/etc/ensambria/credentials/backend-core', self.script_source)
+        self.assertIn('local business_directory=/etc/ensambria/credentials/backend-business', self.script_source)
+        self.assertIn('prepare_backend_postgres_tls_client "$core_directory" "$core_db_client_group"', self.script_source)
+        self.assertIn('prepare_backend_postgres_tls_client "$business_directory" "$business_db_client_group"', self.script_source)
+        self.assertIn('chmod 0750 -- "$directory"', self.script_source)
         self.assertIn('chmod 0640 -- "$path"', self.script_source)
+        self.assertIn('for file in ca-bundle.crt service.crt service.key', self.script_source)
         self.assertIn('usermod -aG "$core_db_client_group" "$migrator_user"', self.script_source)
         self.assertIn('usermod -aG "$business_db_client_group" "$migrator_user"', self.script_source)
+        # The app-principal private key remains root:root:0600.
+        self.assertIn('"root:root:600"', self.script_source)
         self.assertNotIn('chmod 0640 -- "$private_key"', self.script_source)
-        # service.key belongs to IAM Roles Anywhere and must never be chmod/chown'd
-        # by the PostgreSQL TLS client setup. Only ca-bundle.crt and service.crt are
-        # PostgreSQL client certificates; service.key must stay root:root:0600.
         tls_fn = self.script_source.split("prepare_postgres_tls_clients() {", 1)[1].split("\n}\n", 1)[0]
-        self.assertNotIn('for file in ca-bundle.crt service.crt service.key', tls_fn)
+        self.assertIn('cannot traverse BUSINESS PostgreSQL TLS directory', tls_fn)
+        self.assertIn('cannot read BUSINESS PostgreSQL TLS file', tls_fn)
         self.assertIn('for file in ca-bundle.crt service.crt', tls_fn)
         self.assertIn('"root:root:600"', self.script_source)
         # Broker is socket-activated; sudo is incompatible with NoNewPrivileges=true.

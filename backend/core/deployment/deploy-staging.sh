@@ -404,7 +404,8 @@ for line in sys.stdin:
     if not isinstance(event_record, dict):
         continue
     fields = event_record.get("fields")
-    if not isinstance(fields, dict) or fields.get("event") != "database.migrations.failed":
+    migration_failure_events = {"database.migrations.failed", "aws.ssm.postgres_broker.failed"}
+    if not isinstance(fields, dict) or fields.get("event") not in migration_failure_events:
         continue
 
     spans = event_record.get("spans")

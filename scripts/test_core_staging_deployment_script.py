@@ -210,7 +210,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('systemd-run --quiet --wait --pipe --collect', self.script_source)
         self.assertIn('--property="EnvironmentFile=$environment_file"', self.script_source)
         self.assertIn('--check-smtp-config', self.script_source)
-        self.assertIn("No migrations or services were started", self.script_source)
+        self.assertIn("No CORE/BUSINESS migrations or application runtime services were started", self.script_source)
 
         worker_source = (
             Path(__file__).resolve().parents[1]

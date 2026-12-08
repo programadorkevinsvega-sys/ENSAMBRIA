@@ -202,7 +202,7 @@ PY
             python3 -c "
 import socket, sys
 sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-sock.settimeout(15)
+sock.settimeout(50)
 sock.connect('${socket}')
 sock.sendall(b'${request}\n')
 data = b''

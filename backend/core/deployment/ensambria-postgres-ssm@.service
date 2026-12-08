@@ -1,6 +1,7 @@
 [Unit]
 Description=ENSAMBRIA PostgreSQL SSM credential broker (per-connection)
 Requires=ensambria-postgres-ssm.socket
+CollectMode=inactive-or-failed
 
 [Service]
 Type=simple

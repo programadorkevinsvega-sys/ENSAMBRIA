@@ -29,7 +29,6 @@ import os
 import pwd
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -275,35 +274,56 @@ def serve_connection(conn: socket.socket) -> None:
 # Socket-activated server entry point
 # ---------------------------------------------------------------------------
 
-def _accept_loop(server: socket.socket) -> None:
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
-    server.listen(16)
-    while True:
+def systemd_accepted_connection() -> socket.socket:
+    """Adopt the single connected AF_UNIX socket passed by an Accept=yes unit.
+
+    With Accept=yes, systemd creates one service instance per incoming
+    connection and passes the already-accepted connection as fd 3. It is not
+    a listening socket: this process must handle exactly one request and exit.
+    """
+    listen_pid = os.environ.get("LISTEN_PID", "")
+    listen_fds = os.environ.get("LISTEN_FDS", "")
+
+    if not listen_pid.isdecimal() or int(listen_pid) != os.getpid():
+        raise BrokerError("systemd socket activation PID does not match this process")
+    if listen_fds != "1":
+        raise BrokerError("systemd must pass exactly one accepted connection")
+
+    # Do not leak socket-activation metadata into the AWS CLI subprocess.
+    for variable in ("LISTEN_PID", "LISTEN_PIDFDID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        os.environ.pop(variable, None)
+
+    raw_fd = SD_LISTEN_FDS_START
+    try:
+        connection = socket.fromfd(raw_fd, socket.AF_UNIX, socket.SOCK_STREAM)
+    except OSError as error:
+        raise BrokerError("could not adopt the systemd connection socket") from error
+    finally:
         try:
-            conn, _ = server.accept()
+            os.close(raw_fd)
         except OSError:
-            break
-        serve_connection(conn)
+            pass
+
+    try:
+        socket_type = connection.getsockopt(socket.SOL_SOCKET, socket.SO_TYPE)
+        if socket_type != socket.SOCK_STREAM:
+            raise BrokerError("systemd passed a non-stream socket")
+        accepting = connection.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+        if accepting != 0:
+            raise BrokerError(
+                "systemd passed a listening socket; this broker requires Accept=yes"
+            )
+    except (OSError, BrokerError):
+        connection.close()
+        raise
+
+    return connection
 
 
 def main_server() -> int:
-    """Socket-activation entry point: inherit fd 3 from systemd."""
-    listen_fds = int(os.environ.get("LISTEN_FDS", "0"))
-    if listen_fds < 1:
-        print(
-            "ensambria-postgres-ssm: no socket passed by systemd "
-            "(LISTEN_FDS not set); run via ensambria-postgres-ssm.socket",
-            file=sys.stderr,
-        )
-        return 1
-
-    # Adopt the first socket fd passed by systemd
-    raw_fd = SD_LISTEN_FDS_START
-    server = socket.fromfd(raw_fd, socket.AF_UNIX, socket.SOCK_STREAM)
-    os.close(raw_fd)
-
-    _accept_loop(server)
+    """Handle the one accepted connection supplied by systemd, then exit."""
+    connection = systemd_accepted_connection()
+    serve_connection(connection)
     return 0
 
 

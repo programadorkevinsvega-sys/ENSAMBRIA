@@ -171,7 +171,10 @@ class PostgresSsmSocketActivationTests(unittest.TestCase):
         self.assertIn("Accept=yes", socket_unit)
         self.assertIn("ListenStream=/run/ensambria-postgres-ssm.sock", socket_unit)
         self.assertIn("ExecStart=/usr/local/sbin/ensambria-postgres-ssm", service_unit)
-        self.assertIn("CollectMode=inactive-or-failed", service_unit)
+        unit_section = service_unit.split("[Service]", 1)[0]
+        service_section = service_unit.split("[Service]", 1)[1]
+        self.assertIn("CollectMode=inactive-or-failed", unit_section)
+        self.assertNotIn("CollectMode=", service_section)
 
 
 if __name__ == "__main__":

@@ -510,23 +510,26 @@ mod tests {
             let mut request = Vec::new();
             let mut chunk = [0_u8; 64];
             while !request.ends_with(b"\n") {
-                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
-                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                let bytes_read = broker
+                    .read(&mut chunk)
+                    .await
+                    .expect("request must be readable");
+                assert_ne!(
+                    bytes_read, 0,
+                    "client must send one newline-terminated request"
+                );
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
             assert_eq!(request.as_slice(), b"role staging core_migrator\n");
             broker
-                .write_all(
-                    b"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}\n",
-                )
+                .write_all(b"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}\n")
                 .await
                 .expect("broker response must be writable");
         });
 
-        let response =
-            request_ssm_broker(&mut client, "role", "staging", "core_migrator")
-                .await
-                .expect("valid broker response must be accepted");
+        let response = request_ssm_broker(&mut client, "role", "staging", "core_migrator")
+            .await
+            .expect("valid broker response must be accepted");
         broker_task.await.expect("broker task must finish");
         assert_eq!(
             response,
@@ -541,8 +544,14 @@ mod tests {
             let mut request = Vec::new();
             let mut chunk = [0_u8; 64];
             while !request.ends_with(b"\n") {
-                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
-                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                let bytes_read = broker
+                    .read(&mut chunk)
+                    .await
+                    .expect("request must be readable");
+                assert_ne!(
+                    bytes_read, 0,
+                    "client must send one newline-terminated request"
+                );
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
             assert_eq!(request.as_slice(), b"capacity staging client-pool-max\n");
@@ -552,10 +561,9 @@ mod tests {
                 .expect("capacity response must be writable");
         });
 
-        let response =
-            request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
-                .await
-                .expect("valid capacity response must be accepted");
+        let response = request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
+            .await
+            .expect("valid capacity response must be accepted");
         broker_task.await.expect("broker task must finish");
         assert_eq!(response, "24");
     }
@@ -567,8 +575,14 @@ mod tests {
             let mut request = Vec::new();
             let mut chunk = [0_u8; 64];
             while !request.ends_with(b"\n") {
-                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
-                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                let bytes_read = broker
+                    .read(&mut chunk)
+                    .await
+                    .expect("request must be readable");
+                assert_ne!(
+                    bytes_read, 0,
+                    "client must send one newline-terminated request"
+                );
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
             assert_eq!(request.as_slice(), b"role staging core_migrator\n");

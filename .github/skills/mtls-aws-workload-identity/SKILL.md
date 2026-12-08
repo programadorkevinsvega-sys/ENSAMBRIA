@@ -92,9 +92,14 @@ PostgreSQL staging publica el prefijo de credenciales como SSM `String` en
 en `.env`.
 
 Los procesos systemd no reciben `AWS_PROFILE`, `AWS_CONFIG_FILE` ni acceso de lectura a la clave
-privada. El despliegue instala `/usr/local/sbin/ensambria-postgres-ssm`, un intermediario root
-invocable por `sudo` con una política limitada por usuario Linux y rol PostgreSQL. El intermediario
-usa el perfil existente `/root/.aws/config` (`ensambria-staging`) y `aws_signing_helper`.
+privada. El despliegue instala `/usr/local/sbin/ensambria-postgres-ssm` como broker root activado
+por `systemd` mediante `/run/ensambria-postgres-ssm.sock` (`Accept=yes`). Los clientes Rust se
+conectan directamente al socket Unix; no invocan `sudo`, AWS CLI ni SDK para leer credenciales
+PostgreSQL. El broker verifica la UID del proceso con `SO_PEERCRED` y limita cada solicitud por
+identidad del proceso, operación, ambiente y allowlist de roles/capacidades. El grupo del socket
+solo permite conectar y no sustituye esa autorización interna. El broker usa el perfil existente
+`/root/.aws/config` (`ensambria-staging`) y `aws_signing_helper`; el modo CLI root queda reservado
+para la comprobación de identidad del despliegue.
 
 La clave de `app-principal` se mantiene `root:root 0600` y nunca se entrega a procesos systemd.
 Para el cliente PostgreSQL se usan certificados locales distintos, enrolados en step-ca:

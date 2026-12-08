@@ -860,9 +860,7 @@ find "$release_directory/migrations" "$release_directory/business-migrations" -t
 # Validate the exact SMTP configuration with the same Rust parser used by the
 # worker. systemd loads the same EnvironmentFile as the production unit. This
 # runs before systemd activation and before either database migration.
-smtp_preflight_unit="ensambria-smtp-preflight-$"
 if ! systemd-run --quiet --wait --pipe --collect \
-    --unit="$smtp_preflight_unit" \
     --property="User=$service_user" \
     --property="Group=$service_group" \
     --property="EnvironmentFile=$environment_file" \

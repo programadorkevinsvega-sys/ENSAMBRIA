@@ -513,7 +513,7 @@ mod tests {
             assert_eq!(request, b"role staging core_migrator\n");
             broker
                 .write_all(
-                    b"{\\\"username\\\":\\\"core_migrator\\\",\\\"password\\\":\\\"not-logged\\\"}\\n",
+                    b"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}\n",
                 )
                 .await
                 .expect("broker response must be writable");
@@ -530,7 +530,7 @@ mod tests {
         broker_task.await.expect("broker task must finish");
         assert_eq!(
             response,
-            r#"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}"#
+            r#"{"username":"core_migrator","password":"not-logged"}"#
         );
     }
 
@@ -542,7 +542,7 @@ mod tests {
             let bytes_read = broker.read(&mut request).await.expect("request must be readable");
             assert_eq!(
                 &request[..bytes_read],
-                b"role staging core_migrator\\n"
+                b"role staging core_migrator\n"
             );
             broker
                 .write_all(b"ERROR caller is not authorized\n")

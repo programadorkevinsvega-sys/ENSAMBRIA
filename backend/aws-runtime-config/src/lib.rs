@@ -4,7 +4,9 @@
 //! from AWS Systems Manager Parameter Store SecureString parameters:
 //! `postgres/secret-prefix` followed by the role name. Pool budgets use
 //! String parameters below `/ensambria/{environment}/postgres/capacity/`.
-//! The values stay in memory and are never written to `.env` or logged.
+//! The values stay in memory and are never written to `.env` or logged. Rust
+//! workloads retrieve PostgreSQL values through the root-owned local Unix
+//! socket broker; they do not invoke sudo or AWS APIs for PostgreSQL access.
 //!
 //! NATS and Redis ACL credentials continue to use AWS Secrets Manager.
 //! All AWS access uses the workload's existing IAM Roles Anywhere identity
@@ -296,7 +298,7 @@ async fn fetch_ssm_parameter(
                 event = "aws.ssm.postgres_broker.failed",
                 component = "postgres",
                 operation,
-                parameter_name = reference,
+                parameter_name = %reference,
                 failure_class = "broker_timeout",
                 result = "failure"
             );

@@ -1393,7 +1393,7 @@ pub fn unix_time_now() -> Result<u64, AuthenticationError> {
 
 #[cfg(test)]
 mod smtp_tests {
-    use super::{smtp_value_is_configured, SmtpEmailDelivery};
+    use super::{SmtpEmailDelivery, smtp_value_is_configured};
 
     #[test]
     fn smtp_environment_rejects_empty_and_unresolved_template_values() {

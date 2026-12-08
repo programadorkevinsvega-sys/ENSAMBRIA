@@ -53,38 +53,76 @@ ensure_user() {
         || usermod -aG "$artifact_group" "$user"
 }
 
+prepare_backend_postgres_tls_client() {
+    local directory="$1"
+    local group="$2"
+    local file
+    local path
+
+    [[ -d "$directory" && ! -L "$directory" ]] \
+        || fail "required PostgreSQL backend TLS directory is missing or invalid: ${directory}"
+
+    # Reconcile permissions on the certificate material already enrolled on this VM.
+    # Never create, replace, or regenerate any key or certificate during deployment.
+    chown "root:${group}" -- "$directory" \
+        || fail "could not set PostgreSQL backend TLS directory group at ${directory}"
+    chmod 0750 -- "$directory" \
+        || fail "could not set PostgreSQL backend TLS directory permissions at ${directory}"
+
+    for file in ca-bundle.crt service.crt service.key; do
+        path="${directory}/${file}"
+        [[ -s "$path" && ! -L "$path" ]] \
+            || fail "required PostgreSQL backend TLS file is missing or invalid: ${path}"
+        chown "root:${group}" -- "$path" \
+            || fail "could not set PostgreSQL backend TLS file group at ${path}"
+        chmod 0640 -- "$path" \
+            || fail "could not set PostgreSQL backend TLS file permissions at ${path}"
+    done
+
+    [[ "$(stat -c '%U:%G:%a' "$directory")" == "root:${group}:750" ]] \
+        || fail "PostgreSQL backend TLS directory permissions did not converge: ${directory}"
+    for file in ca-bundle.crt service.crt service.key; do
+        path="${directory}/${file}"
+        [[ "$(stat -c '%U:%G:%a' "$path")" == "root:${group}:640" ]] \
+            || fail "PostgreSQL backend TLS file permissions did not converge: ${path}"
+    done
+}
+
 prepare_postgres_tls_clients() {
-    local directory=/etc/ensambria/credentials/app-principal
-    local user path
+    local app_principal_directory=/etc/ensambria/credentials/app-principal
+    local core_directory=/etc/ensambria/credentials/backend-core
+    local business_directory=/etc/ensambria/credentials/backend-business
+    local user
+    local file
+
     ensure_group "$core_db_client_group"
     ensure_group "$business_db_client_group"
 
-    [[ -d "$directory" && ! -L "$directory" ]] \
-        || fail "required PostgreSQL client certificate directory is missing or invalid: ${directory}"
-
-    # The directory is shared with the app-principal AWS identity (IAM Roles Anywhere).
-    # service.key is owned root:root:0600 for that identity and must not be touched here.
-    # Set the directory and the two PostgreSQL client certificate files (ca-bundle.crt,
-    # service.crt) to the artifact group, which every service account belongs to via
-    # ensure_user. The db-client groups are retained for SupplementaryGroups= in the
-    # systemd units; they are not the directory owner.
-    chown "root:${artifact_group}" -- "$directory" \
-        || fail "could not set PostgreSQL certificate directory group at ${directory}"
-    chmod 0750 -- "$directory" \
-        || fail "could not set PostgreSQL certificate directory permissions at ${directory}"
+    # Keep the existing app-principal identity private to the root SSM broker.
+    [[ -d "$app_principal_directory" && ! -L "$app_principal_directory" ]] \
+        || fail "required app-principal directory is missing or invalid: ${app_principal_directory}"
+    chown "root:${artifact_group}" -- "$app_principal_directory" \
+        || fail "could not set app-principal directory group"
+    chmod 0750 -- "$app_principal_directory" \
+        || fail "could not set app-principal directory permissions"
     for file in ca-bundle.crt service.crt; do
-        path="${directory}/${file}"
-        [[ -f "$path" && ! -L "$path" ]] \
-            || fail "required PostgreSQL client certificate file is missing or invalid: ${path}"
-        chown "root:${artifact_group}" -- "$path" \
-            || fail "could not set PostgreSQL client certificate group at ${path}"
-        chmod 0640 -- "$path" \
-            || fail "could not set PostgreSQL client certificate permissions at ${path}"
+        [[ -f "${app_principal_directory}/${file}" && ! -L "${app_principal_directory}/${file}" ]] \
+            || fail "required app-principal public file is missing or invalid: ${file}"
+        chown "root:${artifact_group}" -- "${app_principal_directory}/${file}" \
+            || fail "could not set app-principal public file group: ${file}"
+        chmod 0640 -- "${app_principal_directory}/${file}" \
+            || fail "could not set app-principal public file permissions: ${file}"
     done
-    # Verify service.key is present but do not modify its ownership or permissions.
-    # It belongs to the IAM Roles Anywhere identity and must remain root:root:0600.
-    [[ -f "${directory}/service.key" && ! -L "${directory}/service.key" ]] \
-        || fail "required PostgreSQL client certificate file is missing or invalid: ${directory}/service.key"
+    # The app-principal private key is used by the root SSM broker only.
+    [[ -f "${app_principal_directory}/service.key" && ! -L "${app_principal_directory}/service.key" ]] \
+        || fail "the existing app-principal private key is missing or invalid"
+    [[ "$(stat -c '%U:%G:%a' "${app_principal_directory}/service.key")" == "root:root:600" ]] \
+        || fail "the app-principal private key must remain root:root:0600"
+
+    # Configure the existing PostgreSQL client material in place. The service and
+    # migrator accounts receive access through the already provisioned DB-client groups.
+    prepare_backend_postgres_tls_client "$core_directory" "$core_db_client_group"
+    prepare_backend_postgres_tls_client "$business_directory" "$business_db_client_group"
 
     usermod -aG "$core_db_client_group" "$service_user"
     usermod -aG "$core_db_client_group" "$migrator_user"
@@ -92,15 +130,19 @@ prepare_postgres_tls_clients() {
     usermod -aG "$business_db_client_group" "$migrator_user"
 
     for user in "$service_user" "$migrator_user"; do
-        for file in ca-bundle.crt service.crt; do
-            runuser -u "$user" -- test -r "${directory}/${file}" \
-                || fail "${user} cannot read CORE PostgreSQL client certificate file ${file}"
+        runuser -u "$user" -- test -x "$core_directory" \
+            || fail "${user} cannot traverse CORE PostgreSQL TLS directory"
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "${core_directory}/${file}" \
+                || fail "${user} cannot read CORE PostgreSQL TLS file ${file}"
         done
     done
     for user in "$business_service_user" "$migrator_user"; do
-        for file in ca-bundle.crt service.crt; do
-            runuser -u "$user" -- test -r "${directory}/${file}" \
-                || fail "${user} cannot read BUSINESS PostgreSQL client certificate file ${file}"
+        runuser -u "$user" -- test -x "$business_directory" \
+            || fail "${user} cannot traverse BUSINESS PostgreSQL TLS directory"
+        for file in ca-bundle.crt service.crt service.key; do
+            runuser -u "$user" -- test -r "${business_directory}/${file}" \
+                || fail "${user} cannot read BUSINESS PostgreSQL TLS file ${file}"
         done
     done
 }

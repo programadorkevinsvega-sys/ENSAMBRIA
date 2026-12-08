@@ -257,6 +257,10 @@ jobs:
           grep -Fq 'SHA256SUMS' .github/workflows/core-staging-deploy.yml
           grep -Fq 'scripts/validate_staging_package.py' .github/workflows/core-staging-deploy.yml
           grep -Fq 'StartLimitBurst=5' backend/business/deployment/ensambria-business.service
+          grep -Fq -- '--check-smtp-config' backend/core/deployment/deploy-staging.sh
+          grep -Fq 'smtp_preflight_unit=' backend/core/deployment/deploy-staging.sh
+          grep -Fq 'CORE_SMTP_PASSWORD' backend/core/deployment/deploy-staging.sh
+          grep -Fq -- '--check-smtp-config' backend/core/src/bin/core-email-worker.rs
           grep -Fq 'chmod 0550' backend/core/deployment/deploy-staging.sh
           git fetch --no-tags origin main:refs/remotes/origin/main
           changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"

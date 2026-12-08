@@ -23,8 +23,17 @@
 use aws_config::BehaviorVersion;
 use aws_sdk_secretsmanager::Client;
 use serde::de::DeserializeOwned;
-use std::{env, process::Command};
+use std::{env, io, time::Duration};
 use thiserror::Error;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::UnixStream,
+    time::timeout,
+};
+
+const POSTGRES_SSM_BROKER_SOCKET: &str = "/run/ensambria-postgres-ssm.sock";
+const POSTGRES_SSM_BROKER_TIMEOUT: Duration = Duration::from_secs(50);
+const MAX_POSTGRES_SSM_RESPONSE_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Error)]
 pub enum SecretError {
@@ -51,8 +60,6 @@ pub enum SecretError {
         parameter_name: String,
         role: String,
     },
-    #[error("AWS command could not be started")]
-    AwsCommandUnavailable,
     #[error("PostgreSQL pool setting {parameter_name} is invalid")]
     InvalidPostgresPoolParameter { parameter_name: String },
     #[error("secret {secret_id} has no string value")]
@@ -153,7 +160,7 @@ pub async fn resolve_postgres_url_for_role(
 
     let environment = postgres_environment()?;
     let parameter_reference = format!("PostgreSQL role {role} via SSM postgres/secret-prefix");
-    let value = fetch_ssm_parameter(&environment, "SecureString", role, true)?;
+    let value = fetch_ssm_parameter(&environment, "SecureString", role, true).await?;
     let credentials: PostgresRoleParameter =
         serde_json::from_str(&value).map_err(|_| SecretError::InvalidPostgresRoleParameter {
             parameter_name: parameter_reference.clone(),
@@ -227,7 +234,7 @@ pub async fn resolve_postgres_pool_limit(
 
     let environment = postgres_environment()?;
     let parameter_name = format!("/ensambria/{environment}/postgres/capacity/{capacity_parameter}");
-    let value = fetch_ssm_parameter(&environment, "String", capacity_parameter, false)?;
+    let value = fetch_ssm_parameter(&environment, "String", capacity_parameter, false).await?;
     value
         .parse::<u32>()
         .ok()
@@ -235,12 +242,16 @@ pub async fn resolve_postgres_pool_limit(
         .ok_or(SecretError::InvalidPostgresPoolParameter { parameter_name })
 }
 
-fn fetch_ssm_parameter(
+async fn fetch_ssm_parameter(
     environment: &str,
     expected_type: &'static str,
     name: &str,
     with_decryption: bool,
 ) -> Result<String, SecretError> {
+    if !valid_postgres_environment(environment) {
+        return Err(SecretError::InvalidVariable("ENSAMBRIA_ENV"));
+    }
+
     let (operation, reference) = if expected_type == "SecureString" && with_decryption {
         if !valid_postgres_role(name) {
             return Err(SecretError::InvalidVariable("PostgreSQL role"));
@@ -259,42 +270,116 @@ fn fetch_ssm_parameter(
         });
     };
 
-    let output = Command::new("/usr/bin/sudo")
-        .args([
-            "-n",
-            "/usr/local/sbin/ensambria-postgres-ssm",
-            operation,
-            environment,
-            name,
-        ])
-        .output()
-        .map_err(|_| SecretError::AwsCommandUnavailable)?;
-    if !output.status.success() {
-        return Err(SecretError::ParameterStoreCall {
-            parameter_name: reference,
-        });
+    let broker_result = timeout(POSTGRES_SSM_BROKER_TIMEOUT, async {
+        let mut stream = UnixStream::connect(POSTGRES_SSM_BROKER_SOCKET).await?;
+        request_ssm_broker(&mut stream, operation, environment, name).await
+    })
+    .await;
+
+    match broker_result {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(_)) => {
+            tracing::error!(
+                event = "aws.ssm.postgres_broker.failed",
+                component = "postgres",
+                operation,
+                parameter_name = reference,
+                failure_class = "broker_transport_or_response",
+                result = "failure"
+            );
+            Err(SecretError::ParameterStoreCall {
+                parameter_name: reference,
+            })
+        }
+        Err(_) => {
+            tracing::error!(
+                event = "aws.ssm.postgres_broker.failed",
+                component = "postgres",
+                operation,
+                parameter_name = reference,
+                failure_class = "broker_timeout",
+                result = "failure"
+            );
+            Err(SecretError::ParameterStoreCall {
+                parameter_name: reference,
+            })
+        }
     }
-    let value = String::from_utf8(output.stdout).map_err(|_| SecretError::ParameterStoreCall {
-        parameter_name: reference.clone(),
-    })?;
-    if value.trim().is_empty() {
-        return Err(SecretError::ParameterStoreCall {
-            parameter_name: reference,
-        });
+}
+
+/// Exchange one bounded request with the systemd-activated root-owned SSM broker.
+///
+/// The broker authenticates the peer UID with SO_PEERCRED. The client therefore
+/// connects directly as its systemd service identity and never escalates via sudo.
+async fn request_ssm_broker(
+    stream: &mut UnixStream,
+    operation: &str,
+    environment: &str,
+    name: &str,
+) -> io::Result<String> {
+    let request = format!("{operation} {environment} {name}\\n");
+    stream.write_all(request.as_bytes()).await?;
+
+    let mut response = Vec::with_capacity(256);
+    let mut chunk = [0_u8; 1024];
+
+    loop {
+        let bytes_read = stream.read(&mut chunk).await?;
+        if bytes_read == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "SSM broker closed the connection before replying",
+            ));
+        }
+        if response.len() + bytes_read > MAX_POSTGRES_SSM_RESPONSE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "SSM broker response exceeded the configured limit",
+            ));
+        }
+
+        response.extend_from_slice(&chunk[..bytes_read]);
+        if let Some(line_end) = response.iter().position(|byte| *byte == b'\\n') {
+            if line_end + 1 != response.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "SSM broker returned trailing data",
+                ));
+            }
+            response.truncate(line_end);
+            let value = String::from_utf8(response).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "SSM broker response was not valid UTF-8",
+                )
+            })?;
+            if value.is_empty() || value.starts_with("ERROR ") {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "SSM broker rejected the request",
+                ));
+            }
+            return Ok(value);
+        }
     }
-    Ok(value)
 }
 
 fn postgres_environment() -> Result<String, SecretError> {
     let environment = env::var("ENSAMBRIA_ENV").unwrap_or_else(|_| "staging".to_owned());
-    if environment.is_empty()
-        || !environment
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-    {
+    if !valid_postgres_environment(&environment) {
         return Err(SecretError::InvalidVariable("ENSAMBRIA_ENV"));
     }
     Ok(environment)
+}
+
+fn valid_postgres_environment(environment: &str) -> bool {
+    let bytes = environment.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 32
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 fn valid_postgres_role(role: &str) -> bool {
@@ -405,7 +490,87 @@ fn urlencoded(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{urlencoded, valid_postgres_database, valid_postgres_host, valid_postgres_role};
+    use super::{
+        request_ssm_broker, urlencoded, valid_postgres_database, valid_postgres_environment,
+        valid_postgres_host, valid_postgres_role, MAX_POSTGRES_SSM_RESPONSE_BYTES,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::UnixStream,
+    };
+
+    #[tokio::test]
+    async fn broker_client_sends_the_role_request_and_reads_credential_json() {
+        let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
+        let broker_task = tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 64];
+            while !request.ends_with(b"\\n") {
+                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
+                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                request.extend_from_slice(&chunk[..bytes_read]);
+            }
+            assert_eq!(request, b"role staging core_migrator\\n");
+            broker
+                .write_all(
+                    b"{\\\"username\\\":\\\"core_migrator\\\",\\\"password\\\":\\\"not-logged\\\"}\\n",
+                )
+                .await
+                .expect("broker response must be writable");
+        });
+
+        let response = request_ssm_broker(
+            &mut client,
+            "role",
+            "staging",
+            "core_migrator",
+        )
+        .await
+        .expect("valid broker response must be accepted");
+        broker_task.await.expect("broker task must finish");
+        assert_eq!(
+            response,
+            r#"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn broker_client_rejects_authorization_errors_without_exposing_them() {
+        let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
+        let broker_task = tokio::spawn(async move {
+            let mut request = [0_u8; 128];
+            let bytes_read = broker.read(&mut request).await.expect("request must be readable");
+            assert_eq!(
+                &request[..bytes_read],
+                b"role staging core_migrator\\n"
+            );
+            broker
+                .write_all(b"ERROR caller is not authorized\\n")
+                .await
+                .expect("broker error must be writable");
+        });
+
+        let result = request_ssm_broker(&mut client, "role", "staging", "core_migrator").await;
+        broker_task.await.expect("broker task must finish");
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn broker_client_rejects_unterminated_and_oversized_responses() {
+        let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
+        let broker_task = tokio::spawn(async move {
+            broker
+                .write_all(&vec![b'x'; MAX_POSTGRES_SSM_RESPONSE_BYTES + 1])
+                .await
+                .expect("oversized broker response must be writable");
+        });
+        assert!(
+            request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
+                .await
+                .is_err()
+        );
+        broker_task.await.expect("broker task must finish");
+    }
 
     #[test]
     fn encodes_special_characters_in_password() {
@@ -421,6 +586,16 @@ mod tests {
     fn encodes_slash_and_at_sign() {
         assert_eq!(urlencoded("p/q@r"), "p%2Fq%40r");
     }
+    #[test]
+    fn validates_postgres_environment_names_against_broker_contract() {
+        assert!(valid_postgres_environment("staging"));
+        assert!(valid_postgres_environment("staging-1"));
+        assert!(!valid_postgres_environment(""));
+        assert!(!valid_postgres_environment("_staging"));
+        assert!(!valid_postgres_environment("staging/production"));
+        assert!(!valid_postgres_environment("a".repeat(33).as_str()));
+    }
+
     #[test]
     fn validates_canonical_postgres_role_names() {
         assert!(valid_postgres_role("core_migrator"));

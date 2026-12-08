@@ -5,7 +5,7 @@ description: "Use when connecting any backend, service, or VM to AWS resources (
 
 # mTLS y AWS Workload Identity
 
-Revisada el 2026-11-29.
+Revisada el 2026-12-08.
 
 ## Objetivo
 

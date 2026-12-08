@@ -13,7 +13,7 @@ use ensambria_core::{
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
-    if arguments.as_slice() == ["--check-smtp-config"] {
+    if arguments.len() == 1 && arguments[0] == "--check-smtp-config" {
         SmtpEmailDelivery::from_env().map_err(|_| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,

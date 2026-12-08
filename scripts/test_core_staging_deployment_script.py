@@ -190,7 +190,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
 
-    def test_service_accounts_use_scoped_root_broker_without_exposing_private_key(self):
+    def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)
         self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
         self.assertIn("root:root:600", self.script_source)

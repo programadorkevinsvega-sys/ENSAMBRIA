@@ -68,9 +68,17 @@ pub async fn run_smtp_worker_from_env(
 ) -> Result<(), EmailOutboxError> {
     let smtp =
         SmtpEmailDelivery::from_env().map_err(|_| EmailOutboxError::InvalidSmtpConfiguration)?;
-    EmailOutboxWorker
-        .run(pool, smtp, poll_interval, batch_size)
-        .await
+    run_smtp_worker(pool, smtp, poll_interval, batch_size).await
+}
+
+/// Runs the worker with an SMTP transport that was validated before database startup.
+pub async fn run_smtp_worker(
+    pool: PgPool,
+    smtp: SmtpEmailDelivery,
+    poll_interval: Duration,
+    batch_size: i64,
+) -> Result<(), EmailOutboxError> {
+    EmailOutboxWorker.run(pool, smtp, poll_interval, batch_size).await
 }
 
 #[derive(Debug, Clone, Copy, Default)]

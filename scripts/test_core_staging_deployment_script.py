@@ -204,7 +204,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             with self.subTest(variable=variable):
                 self.assertIn(variable, required_block)
 
-        preflight = self.script_source.index("smtp_preflight_unit=")
+        preflight = self.script_source.index("if ! systemd-run --quiet --wait --pipe --collect")
         first_migration = self.script_source.index('systemctl start "$migration_service_name"')
         self.assertLess(preflight, first_migration)
         self.assertIn('systemd-run --quiet --wait --pipe --collect', self.script_source)

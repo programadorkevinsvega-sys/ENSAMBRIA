@@ -1,6 +1,7 @@
 [Unit]
 Description=ENSAMBRIA PostgreSQL SSM credential broker (per-connection)
 Requires=ensambria-postgres-ssm.socket
+CollectMode=inactive-or-failed
 
 [Service]
 Type=simple
@@ -9,7 +10,6 @@ User=root
 Group=root
 TimeoutStartSec=30s
 TimeoutStopSec=10s
-CollectMode=inactive-or-failed
 # The broker reads /root/.aws/config and /etc/ensambria/credentials/app-principal/
 # and must remain root-owned. It never exposes the private key to service accounts.
 NoNewPrivileges=true

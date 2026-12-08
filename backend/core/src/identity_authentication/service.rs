@@ -88,9 +88,13 @@ impl fmt::Display for EmailDeliveryError {
 }
 impl Error for EmailDeliveryError {}
 
+fn smtp_value_is_configured(value: &str) -> bool {
+    !value.trim().is_empty() && !value.to_ascii_uppercase().contains("REPLACE_WITH")
+}
+
 fn required_smtp_value(name: &'static str) -> Result<String, EmailDeliveryError> {
     let value = std::env::var(name).map_err(|_| EmailDeliveryError)?;
-    if value.trim().is_empty() || value.to_ascii_uppercase().contains("REPLACE_WITH") {
+    if !smtp_value_is_configured(&value) {
         return Err(EmailDeliveryError);
     }
     Ok(value)
@@ -1389,7 +1393,18 @@ pub fn unix_time_now() -> Result<u64, AuthenticationError> {
 
 #[cfg(test)]
 mod smtp_tests {
-    use super::SmtpEmailDelivery;
+    use super::{smtp_value_is_configured, SmtpEmailDelivery};
+
+    #[test]
+    fn smtp_environment_rejects_empty_and_unresolved_template_values() {
+        assert!(!smtp_value_is_configured(""));
+        assert!(!smtp_value_is_configured("   "));
+        assert!(!smtp_value_is_configured("REPLACE_WITH_RESEND_API_KEY"));
+        assert!(!smtp_value_is_configured("no-reply@replace_with_domain"));
+        assert!(smtp_value_is_configured("smtp.resend.com"));
+        assert!(smtp_value_is_configured("re_0123456789abcdef"));
+        assert!(smtp_value_is_configured("no-reply@example.test"));
+    }
 
     #[test]
     fn smtp_transport_requires_authenticated_starttls_configuration() {

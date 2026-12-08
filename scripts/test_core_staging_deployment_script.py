@@ -227,7 +227,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn("required_smtp_value", service_source)
         self.assertIn('contains("REPLACE_WITH")', service_source)
 
-        def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
+    def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)
         self.assertIn('/etc/ensambria/credentials/app-principal/service.key', self.script_source)
         self.assertIn("root:root:600", self.script_source)

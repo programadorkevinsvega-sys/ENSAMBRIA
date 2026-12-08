@@ -523,9 +523,10 @@ mod tests {
                 .expect("broker response must be writable");
         });
 
-        let response = request_ssm_broker(&mut client, "role", "staging", "core_migrator")
-        .await
-        .expect("valid broker response must be accepted");
+        let response =
+            request_ssm_broker(&mut client, "role", "staging", "core_migrator")
+                .await
+                .expect("valid broker response must be accepted");
         broker_task.await.expect("broker task must finish");
         assert_eq!(
             response,
@@ -551,9 +552,10 @@ mod tests {
                 .expect("capacity response must be writable");
         });
 
-        let response = request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
-        .await
-        .expect("valid capacity response must be accepted");
+        let response =
+            request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
+                .await
+                .expect("valid capacity response must be accepted");
         broker_task.await.expect("broker task must finish");
         assert_eq!(response, "24");
     }
@@ -569,7 +571,7 @@ mod tests {
                 assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
-            assert_eq!(request, b"role staging core_migrator\n");
+            assert_eq!(request.as_slice(), b"role staging core_migrator\n");
             broker
                 .write_all(b"ERROR caller is not authorized\n")
                 .await
@@ -585,8 +587,9 @@ mod tests {
     async fn broker_client_rejects_oversized_responses() {
         let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
         let broker_task = tokio::spawn(async move {
+            let response = [b'x'; MAX_POSTGRES_SSM_RESPONSE_BYTES + 1];
             broker
-                .write_all(&vec![b'x'; MAX_POSTGRES_SSM_RESPONSE_BYTES + 1])
+                .write_all(&response)
                 .await
                 .expect("oversized broker response must be writable");
         });

@@ -514,7 +514,7 @@ mod tests {
                 assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
-            assert_eq!(request, b"role staging core_migrator\n");
+            assert_eq!(request.as_slice(), b"role staging core_migrator\n");
             broker
                 .write_all(
                     b"{\"username\":\"core_migrator\",\"password\":\"not-logged\"}\n",
@@ -523,12 +523,7 @@ mod tests {
                 .expect("broker response must be writable");
         });
 
-        let response = request_ssm_broker(
-            &mut client,
-            "role",
-            "staging",
-            "core_migrator",
-        )
+        let response = request_ssm_broker(&mut client, "role", "staging", "core_migrator")
         .await
         .expect("valid broker response must be accepted");
         broker_task.await.expect("broker task must finish");
@@ -549,19 +544,14 @@ mod tests {
                 assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
                 request.extend_from_slice(&chunk[..bytes_read]);
             }
-            assert_eq!(request, b"capacity staging client-pool-max\n");
+            assert_eq!(request.as_slice(), b"capacity staging client-pool-max\n");
             broker
                 .write_all(b"24\n")
                 .await
                 .expect("capacity response must be writable");
         });
 
-        let response = request_ssm_broker(
-            &mut client,
-            "capacity",
-            "staging",
-            "client-pool-max",
-        )
+        let response = request_ssm_broker(&mut client, "capacity", "staging", "client-pool-max")
         .await
         .expect("valid capacity response must be accepted");
         broker_task.await.expect("broker task must finish");

@@ -1028,8 +1028,8 @@ dependencies = [
 name = "ensambria-business-runtime"
 version = "0.1.0"
 dependencies = [
- "ensambria-aws-runtime-config",
  "axum",
+ "ensambria-aws-runtime-config",
  "ensambria-business",
  "ensambria-core",
  "ensambria-shared-cache",
@@ -1056,7 +1056,7 @@ dependencies = [
  "ensambria-shared-cache",
  "http 1.5.0",
  "lettre",
- "metrics",
+ "metrics 0.25.1",
  "metrics-exporter-prometheus",
  "ring",
  "serde",
@@ -2004,6 +2004,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrics"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb1b882a87a42420c952fbb7173ff4fa5d380b51eb26c95bf77435811201db7a"
+dependencies = [
+ "portable-atomic",
+ "rapidhash",
+]
+
+[[package]]
 name = "metrics-exporter-prometheus"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2016,7 +2026,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "ipnet",
- "metrics",
+ "metrics 0.24.6",
  "metrics-util",
  "quanta",
  "thiserror",
@@ -2033,7 +2043,7 @@ dependencies = [
  "crossbeam-epoch",
  "crossbeam-utils",
  "hashbrown 0.16.1",
- "metrics",
+ "metrics 0.24.6",
  "quanta",
  "rand 0.9.5",
  "rand_xoshiro",

@@ -69,6 +69,25 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn("email-worker.env", self.script_source)
         self.assertNotIn('systemctl enable "$email_worker_service_name"', self.script_source)
 
+    def test_environment_reload_clears_start_limits_before_restarting_services(self):
+        unit_path = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/deployment/ensambria-env-reload.service"
+        )
+        unit_source = unit_path.read_text(encoding="utf-8")
+        reset_line = (
+            "ExecStartPre=/bin/systemctl reset-failed "
+            "ensambria-core.service ensambria-core-email-worker.service "
+            "ensambria-business.service"
+        )
+        self.assertIn(reset_line, unit_source)
+        self.assertIn(
+            "ExecStart=/bin/systemctl restart "
+            "ensambria-core.service ensambria-core-email-worker.service ensambria-business.service",
+            unit_source,
+        )
+        self.assertLess(unit_source.index("ExecStartPre="), unit_source.index("ExecStart="))
+
     def test_business_health_uses_configured_non_conflicting_listener(self):
         self.assertIn('BUSINESS_HTTP_LISTEN_ADDRESS', self.script_source)
         self.assertIn('business_health_url', self.script_source)

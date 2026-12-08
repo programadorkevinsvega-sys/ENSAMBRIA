@@ -383,7 +383,7 @@ fn valid_postgres_environment(environment: &str) -> bool {
         && bytes[0].is_ascii_alphanumeric()
         && bytes
             .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.'))
 }
 
 fn valid_postgres_role(role: &str) -> bool {

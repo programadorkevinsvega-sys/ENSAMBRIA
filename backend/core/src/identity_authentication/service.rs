@@ -88,6 +88,14 @@ impl fmt::Display for EmailDeliveryError {
 }
 impl Error for EmailDeliveryError {}
 
+fn required_smtp_value(name: &'static str) -> Result<String, EmailDeliveryError> {
+    let value = std::env::var(name).map_err(|_| EmailDeliveryError)?;
+    if value.trim().is_empty() || value.to_ascii_uppercase().contains("REPLACE_WITH") {
+        return Err(EmailDeliveryError);
+    }
+    Ok(value)
+}
+
 pub struct SmtpEmailDelivery {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
@@ -98,14 +106,13 @@ impl SmtpEmailDelivery {
     /// Required variables: CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME,
     /// CORE_SMTP_PASSWORD and CORE_SMTP_FROM.
     pub fn from_env() -> Result<Self, EmailDeliveryError> {
-        let host = std::env::var("CORE_SMTP_HOST").map_err(|_| EmailDeliveryError)?;
-        let port = std::env::var("CORE_SMTP_PORT")
-            .map_err(|_| EmailDeliveryError)?
+        let host = required_smtp_value("CORE_SMTP_HOST")?;
+        let port = required_smtp_value("CORE_SMTP_PORT")?
             .parse::<u16>()
             .map_err(|_| EmailDeliveryError)?;
-        let username = std::env::var("CORE_SMTP_USERNAME").map_err(|_| EmailDeliveryError)?;
-        let password = std::env::var("CORE_SMTP_PASSWORD").map_err(|_| EmailDeliveryError)?;
-        let from = std::env::var("CORE_SMTP_FROM").map_err(|_| EmailDeliveryError)?;
+        let username = required_smtp_value("CORE_SMTP_USERNAME")?;
+        let password = required_smtp_value("CORE_SMTP_PASSWORD")?;
+        let from = required_smtp_value("CORE_SMTP_FROM")?;
         Self::new(&host, port, username, password, &from)
     }
 

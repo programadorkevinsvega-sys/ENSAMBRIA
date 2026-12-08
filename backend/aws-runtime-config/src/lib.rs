@@ -285,6 +285,7 @@ async fn fetch_ssm_parameter(
                 event = "aws.ssm.postgres_broker.failed",
                 component = "postgres",
                 operation,
+                dependency = "aws-ssm-broker",
                 parameter_name = %reference,
                 failure_class = "broker_transport_or_response",
                 result = "failure"
@@ -298,6 +299,7 @@ async fn fetch_ssm_parameter(
                 event = "aws.ssm.postgres_broker.failed",
                 component = "postgres",
                 operation,
+                dependency = "aws-ssm-broker",
                 parameter_name = %reference,
                 failure_class = "broker_timeout",
                 result = "failure"

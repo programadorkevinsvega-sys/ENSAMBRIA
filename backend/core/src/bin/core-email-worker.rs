@@ -2,10 +2,7 @@ use std::{error::Error, time::Duration};
 
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_core::{
-    identity_authentication::{
-        email_outbox::run_smtp_worker,
-        service::SmtpEmailDelivery,
-    },
+    identity_authentication::{email_outbox::run_smtp_worker, service::SmtpEmailDelivery},
     observability::initialize_tracing,
     postgres::PgDatabaseConfiguration,
 };

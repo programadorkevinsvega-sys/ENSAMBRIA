@@ -542,9 +542,14 @@ mod tests {
     async fn broker_client_sends_capacity_requests_and_reads_the_limit() {
         let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
         let broker_task = tokio::spawn(async move {
-            let mut request = [0_u8; 128];
-            let bytes_read = broker.read(&mut request).await.expect("request must be readable");
-            assert_eq!(&request[..bytes_read], b"capacity staging client-pool-max\n");
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 64];
+            while !request.ends_with(b"\n") {
+                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
+                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                request.extend_from_slice(&chunk[..bytes_read]);
+            }
+            assert_eq!(request, b"capacity staging client-pool-max\n");
             broker
                 .write_all(b"24\n")
                 .await
@@ -567,12 +572,14 @@ mod tests {
     async fn broker_client_rejects_authorization_errors_without_exposing_them() {
         let (mut client, mut broker) = UnixStream::pair().expect("Unix stream pair must work");
         let broker_task = tokio::spawn(async move {
-            let mut request = [0_u8; 128];
-            let bytes_read = broker.read(&mut request).await.expect("request must be readable");
-            assert_eq!(
-                &request[..bytes_read],
-                b"role staging core_migrator\n"
-            );
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 64];
+            while !request.ends_with(b"\n") {
+                let bytes_read = broker.read(&mut chunk).await.expect("request must be readable");
+                assert_ne!(bytes_read, 0, "client must send one newline-terminated request");
+                request.extend_from_slice(&chunk[..bytes_read]);
+            }
+            assert_eq!(request, b"role staging core_migrator\n");
             broker
                 .write_all(b"ERROR caller is not authorized\n")
                 .await

@@ -170,6 +170,19 @@ class PostgresSsmSocketActivationTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("sock.settimeout(50)", deployment_script)
 
+    def test_deployment_diagnostics_accept_sanitized_broker_failures(self):
+        deployment_script = (
+            REPOSITORY_ROOT / "backend/core/deployment/deploy-staging.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            '"aws.ssm.postgres_broker.failed"',
+            deployment_script,
+        )
+        self.assertIn(
+            'fields.get("event") not in migration_failure_events',
+            deployment_script,
+        )
+
     def test_socket_and_template_service_use_per_connection_activation(self):
         socket_unit = SOCKET_UNIT_PATH.read_text(encoding="utf-8")
         service_unit = SERVICE_UNIT_PATH.read_text(encoding="utf-8")

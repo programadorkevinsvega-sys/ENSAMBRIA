@@ -69,6 +69,25 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn("email-worker.env", self.script_source)
         self.assertNotIn('systemctl enable "$email_worker_service_name"', self.script_source)
 
+    def test_environment_reload_clears_start_limits_before_restarting_services(self):
+        unit_path = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/deployment/ensambria-env-reload.service"
+        )
+        unit_source = unit_path.read_text(encoding="utf-8")
+        reset_line = (
+            "ExecStartPre=/bin/systemctl reset-failed "
+            "ensambria-core.service ensambria-core-email-worker.service "
+            "ensambria-business.service"
+        )
+        self.assertIn(reset_line, unit_source)
+        self.assertIn(
+            "ExecStart=/bin/systemctl restart "
+            "ensambria-core.service ensambria-core-email-worker.service ensambria-business.service",
+            unit_source,
+        )
+        self.assertLess(unit_source.index("ExecStartPre="), unit_source.index("ExecStart="))
+
     def test_business_health_uses_configured_non_conflicting_listener(self):
         self.assertIn('BUSINESS_HTTP_LISTEN_ADDRESS', self.script_source)
         self.assertIn('business_health_url', self.script_source)
@@ -189,6 +208,43 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('POSTGRES_SECRET_ID', self.script_source)
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
+
+    def test_smtp_configuration_is_checked_with_runtime_parser_before_migrations(self):
+        required_start = self.script_source.index("for required_variable in ")
+        forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
+        required_block = self.script_source[required_start:forbidden_start]
+        for variable in (
+            "CORE_SMTP_HOST",
+            "CORE_SMTP_PORT",
+            "CORE_SMTP_USERNAME",
+            "CORE_SMTP_PASSWORD",
+            "CORE_SMTP_FROM",
+        ):
+            with self.subTest(variable=variable):
+                self.assertIn(variable, required_block)
+
+        preflight = self.script_source.index("if ! systemd-run --quiet --wait --pipe --collect")
+        first_migration = self.script_source.index('systemctl start "$migration_service_name"')
+        self.assertLess(preflight, first_migration)
+        self.assertIn('systemd-run --quiet --wait --pipe --collect', self.script_source)
+        self.assertIn('--property="EnvironmentFile=$environment_file"', self.script_source)
+        self.assertIn('--check-smtp-config', self.script_source)
+        self.assertIn("No CORE/BUSINESS migrations or application runtime services were started", self.script_source)
+
+        worker_source = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/src/bin/core-email-worker.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn('--check-smtp-config', worker_source)
+        self.assertIn("SmtpEmailDelivery::from_env()", worker_source)
+        self.assertIn("Validate SMTP before contacting SSM/PostgreSQL", worker_source)
+
+        service_source = (
+            Path(__file__).resolve().parents[1]
+            / "backend/core/src/identity_authentication/service.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn("required_smtp_value", service_source)
+        self.assertIn('contains("REPLACE_WITH")', service_source)
 
     def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)

@@ -768,7 +768,7 @@ except BaseException:
 PY
 
 # PostgreSQL identities, TLS endpoint metadata and pool budgets are resolved
-# from SSM Parameter Store. The shared .env contains only application settings.
+# from SSM Parameter Store. The shared .env contains app settings and SMTP configuration.
 for required_variable in \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
@@ -778,7 +778,12 @@ for required_variable in \
     CORE_PUBLIC_BASE_URL \
     CORE_MFA_ENCRYPTION_KEY_VERSION \
     CORE_MFA_ENCRYPTION_KEY_HEX \
-    CORE_AUTH_RATE_LIMIT_SECRET_HEX
+    CORE_AUTH_RATE_LIMIT_SECRET_HEX \
+    CORE_SMTP_HOST \
+    CORE_SMTP_PORT \
+    CORE_SMTP_USERNAME \
+    CORE_SMTP_PASSWORD \
+    CORE_SMTP_FROM
 do
     grep -q "^${required_variable}=." "$environment_file" \
         || fail "required CORE application setting is missing: ${required_variable}"
@@ -851,6 +856,16 @@ chown -R "root:${artifact_group}" "$release_directory"
 chmod 0550 "$release_directory" "$release_directory/core" "$release_directory/core-migrate" "$release_directory/core-email-worker" "$release_directory/business" "$release_directory/business-migrate"
 find "$release_directory/migrations" "$release_directory/business-migrations" -type d -exec chmod 0550 {} +
 find "$release_directory/migrations" "$release_directory/business-migrations" -type f -name '*.sql' -exec chmod 0440 {} +
+
+# Validate the exact SMTP configuration with the same Rust parser used by the
+# worker. systemd loads the same EnvironmentFile as the production unit. This
+# runs before systemd activation and before either database migration.
+if ! systemd-run --quiet --wait --pipe --collect \
+    --property="EnvironmentFile=$environment_file" \
+    --property="Environment=ENSAMBRIA_ENV=staging" \
+    "$release_directory/core-email-worker" --check-smtp-config; then
+    fail "SMTP preflight failed; verify CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME, CORE_SMTP_PASSWORD and CORE_SMTP_FROM in ${environment_file}. No CORE/BUSINESS migrations or application runtime services were started."
+fi
 
 previous_release=""
 if [[ -L "$current_link" ]]; then

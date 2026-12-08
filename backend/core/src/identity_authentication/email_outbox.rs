@@ -78,7 +78,9 @@ pub async fn run_smtp_worker(
     poll_interval: Duration,
     batch_size: i64,
 ) -> Result<(), EmailOutboxError> {
-    EmailOutboxWorker.run(pool, smtp, poll_interval, batch_size).await
+    EmailOutboxWorker
+        .run(pool, smtp, poll_interval, batch_size)
+        .await
 }
 
 #[derive(Debug, Clone, Copy, Default)]

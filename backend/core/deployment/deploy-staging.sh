@@ -768,7 +768,7 @@ except BaseException:
 PY
 
 # PostgreSQL identities, TLS endpoint metadata and pool budgets are resolved
-# from SSM Parameter Store. The shared .env contains only application settings.
+# from SSM Parameter Store. The shared .env contains app settings and SMTP configuration.
 for required_variable in \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
@@ -866,7 +866,7 @@ if ! systemd-run --quiet --wait --pipe --collect \
     --property="EnvironmentFile=$environment_file" \
     --property="Environment=ENSAMBRIA_ENV=staging" \
     "$release_directory/core-email-worker" --check-smtp-config; then
-    fail "SMTP preflight failed; verify CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME, CORE_SMTP_PASSWORD and CORE_SMTP_FROM in \${environment_file}. No migrations or services were started."
+    fail "SMTP preflight failed; verify CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME, CORE_SMTP_PASSWORD and CORE_SMTP_FROM in ${environment_file}. No migrations or services were started."
 fi
 
 previous_release=""

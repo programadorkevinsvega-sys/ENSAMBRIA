@@ -433,13 +433,17 @@ AWS_PROFILE=<perfil-administrativo> bash infra/core/provision-core-smtp-secret.s
 El script solicita la contraseña sin eco, crea/actualiza el secreto y crea una
 política inline separada que concede únicamente
 `secretsmanager:GetSecretValue` sobre el ARN exacto de ese secreto. Si se usa
-una clave KMS administrada por ENSAMBRIA, el script añade también `kms:Decrypt`
+una clave KMS administrada por el cliente, el script añade también `kms:Decrypt`
 sobre esa clave exacta, condicionado a `kms:ViaService` de Secrets Manager y al
 contexto ARN del mismo secreto. La política de la clave KMS debe permitir que
 el rol use permisos IAM para ese acceso; el script no reemplaza ni amplía la
-key policy existente. El perfil administrativo que ejecuta el script necesita
-permisos para crear/actualizar el secreto y adjuntar la política inline; si se
-usa una CMK, también debe poder consultar sus metadatos. El rol indicado debe
+key policy existente.
+
+El perfil administrativo que ejecuta el script necesita permisos de
+`sts:GetCallerIdentity`, `secretsmanager:DescribeSecret`,
+`secretsmanager:CreateSecret` (solo para la primera creación),
+`secretsmanager:PutSecretValue`, `iam:PutRolePolicy` sobre el rol indicado
+y `kms:DescribeKey` sobre la clave asignada al secreto. El rol indicado debe
 ser el mismo `role-arn` que aparece en `/root/.aws/config` bajo
 `[profile ensambria-staging]` en la VM de aplicación.
 

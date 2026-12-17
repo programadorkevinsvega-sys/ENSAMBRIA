@@ -421,13 +421,13 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         )
         provisioner_source = provisioner_path.read_text(encoding="utf-8")
         embedded_python_blocks = [
-            'python3 - "$secret_file" <<\\'PY\\'\\n',
-            'python3 - "$secret_arn" "$account" "$AWS_REGION" "$ENSAMBRIA_ENV" "$kms_key_arn" > "$policy_file" <<\\'PY\\'\\n',
+            "python3 - \"$secret_file\" <<'PY'\n",
+            "python3 - \"$secret_arn\" \"$account\" \"$AWS_REGION\" \"$ENSAMBRIA_ENV\" \"$kms_key_arn\" > \"$policy_file\" <<'PY'\n",
         ]
         for start_marker in embedded_python_blocks:
             with self.subTest(start_marker=start_marker):
                 compile_start = provisioner_source.index(start_marker) + len(start_marker)
-                compile_end = provisioner_source.index("\\nPY\\n", compile_start)
+                compile_end = provisioner_source.index("\nPY\n", compile_start)
                 try:
                     compile(
                         provisioner_source[compile_start:compile_end],

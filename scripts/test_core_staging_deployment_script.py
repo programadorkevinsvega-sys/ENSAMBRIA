@@ -324,8 +324,12 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn("getpass.getpass", provisioner)
         self.assertIn("secretsmanager:GetSecretValue", provisioner)
         self.assertIn("ReadCoreEmailWorkerSmtpSecret", provisioner)
-        self.assertIn("APP_VM_ROLE", provisioner)
+        self.assertIn('"Resource": secret_arn', provisioner)
+        self.assertIn('"kms:ViaService"', provisioner)
+        self.assertIn('"kms:EncryptionContext:SecretARN"', provisioner)
+        self.assertIn('APP_VM_ROLE', provisioner)
         self.assertIn("secretsmanager create-secret", provisioner)
+        self.assertNotIn('"Resource": "*"', provisioner)
         self.assertNotIn("CORE_SMTP_PASSWORD=", provisioner)
 
     def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):

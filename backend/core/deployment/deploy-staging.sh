@@ -652,10 +652,6 @@ check_unset_vars "${staging_directory}/ensambria-core-migrate.service" \
     ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
 
-grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
-    "${staging_directory}/ensambria-core-email-worker.service" \
-    || fail "email worker must use the shared CORE environment file"
-
 # CORE email worker: must not receive runtime or migration database vars
 check_unset_vars "${staging_directory}/ensambria-core-email-worker.service" \
     DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \

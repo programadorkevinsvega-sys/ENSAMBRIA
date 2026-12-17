@@ -88,38 +88,12 @@ impl fmt::Display for EmailDeliveryError {
 }
 impl Error for EmailDeliveryError {}
 
-fn smtp_value_is_configured(value: &str) -> bool {
-    !value.trim().is_empty() && !value.to_ascii_uppercase().contains("REPLACE_WITH")
-}
-
-fn required_smtp_value(name: &'static str) -> Result<String, EmailDeliveryError> {
-    let value = std::env::var(name).map_err(|_| EmailDeliveryError)?;
-    if !smtp_value_is_configured(&value) {
-        return Err(EmailDeliveryError);
-    }
-    Ok(value)
-}
-
 pub struct SmtpEmailDelivery {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
 }
 
 impl SmtpEmailDelivery {
-    /// Builds the production STARTTLS transport from deployment-provided secrets.
-    /// Required variables: CORE_SMTP_HOST, CORE_SMTP_PORT, CORE_SMTP_USERNAME,
-    /// CORE_SMTP_PASSWORD and CORE_SMTP_FROM.
-    pub fn from_env() -> Result<Self, EmailDeliveryError> {
-        let host = required_smtp_value("CORE_SMTP_HOST")?;
-        let port = required_smtp_value("CORE_SMTP_PORT")?
-            .parse::<u16>()
-            .map_err(|_| EmailDeliveryError)?;
-        let username = required_smtp_value("CORE_SMTP_USERNAME")?;
-        let password = required_smtp_value("CORE_SMTP_PASSWORD")?;
-        let from = required_smtp_value("CORE_SMTP_FROM")?;
-        Self::new(&host, port, username, password, &from)
-    }
-
     pub fn new(
         host: &str,
         port: u16,
@@ -1393,18 +1367,7 @@ pub fn unix_time_now() -> Result<u64, AuthenticationError> {
 
 #[cfg(test)]
 mod smtp_tests {
-    use super::{SmtpEmailDelivery, smtp_value_is_configured};
-
-    #[test]
-    fn smtp_environment_rejects_empty_and_unresolved_template_values() {
-        assert!(!smtp_value_is_configured(""));
-        assert!(!smtp_value_is_configured("   "));
-        assert!(!smtp_value_is_configured("REPLACE_WITH_RESEND_API_KEY"));
-        assert!(!smtp_value_is_configured("no-reply@replace_with_domain"));
-        assert!(smtp_value_is_configured("smtp.resend.com"));
-        assert!(smtp_value_is_configured("re_0123456789abcdef"));
-        assert!(smtp_value_is_configured("no-reply@example.test"));
-    }
+    use super::SmtpEmailDelivery;
 
     #[test]
     fn smtp_transport_requires_authenticated_starttls_configuration() {

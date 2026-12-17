@@ -322,6 +322,9 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             / "infra/core/provision-core-smtp-secret.sh"
         ).read_text(encoding="utf-8")
         self.assertIn("getpass.getpass", provisioner)
+        self.assertIn('os.open("/dev/tty"', provisioner)
+        self.assertIn("io.TextIOWrapper", provisioner)
+        self.assertNotIn("input(", provisioner)
         self.assertIn("secretsmanager:GetSecretValue", provisioner)
         self.assertIn("ReadCoreEmailWorkerSmtpSecret", provisioner)
         self.assertIn('"Resource": secret_arn', provisioner)

@@ -73,6 +73,7 @@ policy_file="$temporary_directory/smtp-policy.json"
 
 python3 - "$secret_file" <<'PY'
 import getpass
+import io
 import json
 import os
 import re
@@ -80,10 +81,21 @@ import sys
 from email.utils import parseaddr
 
 target = sys.argv[1]
-host = input("SMTP host [smtp.resend.com]: ").strip() or "smtp.resend.com"
-port_text = input("SMTP port [587]: ").strip() or "587"
-username = input("SMTP username [resend]: ").strip() or "resend"
-sender = input("Verified sender address: ").strip()
+tty_fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+tty = io.TextIOWrapper(io.FileIO(tty_fd, "w+"), encoding="utf-8")
+
+def prompt(label):
+    tty.write(label)
+    tty.flush()
+    value = tty.readline()
+    if value == "":
+        raise EOFError("TTY input ended")
+    return value.rstrip("\r\n")
+
+host = prompt("SMTP host [smtp.resend.com]: ").strip() or "smtp.resend.com"
+port_text = prompt("SMTP port [587]: ").strip() or "587"
+username = prompt("SMTP username [resend]: ").strip() or "resend"
+sender = prompt("Verified sender address: ").strip()
 password = getpass.getpass("Resend SMTP/API key (hidden): ")
 
 if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host):

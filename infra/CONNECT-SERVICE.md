@@ -431,7 +431,14 @@ como secreto de producción):
 ```
 
 Crear o rotar el secreto y conceder lectura al rol IAM existente de
-`app-principal` mediante:
+`app-principal` antes del primer despliegue que use el worker, mediante:
+
+**Orden obligatorio para staging:** el workflow de despliegue se dispara automáticamente
+cuando la validación de un push a `main` termina correctamente. Por eso, en la primera
+implantación ejecuta este provisionador desde un checkout de la rama que contiene el
+cambio, **antes de fusionar el PR**. Así el primer despliegue ya encontrará el secreto y
+su permiso IAM; el preflight seguirá fallando de forma cerrada antes de migrar si alguno
+falta o no puede leerse.
 
 ```bash
 AWS_PROFILE=<perfil-administrativo> bash infra/core/provision-core-smtp-secret.sh \

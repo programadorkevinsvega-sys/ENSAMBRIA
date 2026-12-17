@@ -81,7 +81,7 @@ impl TtlCache {
             return Err(CacheError::InvalidConfiguration);
         }
 
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = Client::open(redis_url).map_err(|_| CacheError::InvalidConfiguration)?;
         let configuration = ConnectionManagerConfig::new()
             .set_exponent_base(2.0)
@@ -122,7 +122,7 @@ impl TtlCache {
         {
             return Err(CacheError::InvalidConfiguration);
         }
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = redis::cluster::ClusterClient::new(nodes)
             .map_err(|_| CacheError::InvalidConfiguration)?;
         let mut connections = Vec::with_capacity(pool_size);

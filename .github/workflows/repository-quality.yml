@@ -106,7 +106,7 @@ jobs:
           persist-credentials: false
       - name: Lint changed Markdown files
         if: needs.changes.outputs.markdown_files != ''
-        uses: DavidAnson/markdownlint-cli2-action@6b386c54f7609eead9f69955d17f1da9dacd3d5d
+        uses: DavidAnson/markdownlint-cli2-action@899776199ce462dca5349b1d4892059c56d45d3a
         with:
           globs: ${{ needs.changes.outputs.markdown_files }}
       - name: Validate changed documentation files
@@ -1098,7 +1098,7 @@ jobs:
 
       - name: Install cargo-audit and cargo-deny
         if: needs.changes.outputs.docs_only != 'true' && steps.cargo_manifests.outputs.present == 'true'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
         with:
           tool: cargo-audit,cargo-deny
 

@@ -9,11 +9,12 @@ APP_VM_ROLE="${APP_VM_ROLE:-}"
 usage() {
     cat <<'USAGE'
 Create/update the CORE email SMTP secret and grant the existing app-principal
-IAM role read access to that one secret.
+IAM role read access to that one secret. --app-vm-role accepts the exact role ARN
+from /root/.aws/config or the corresponding IAM role name.
 
 Usage:
   AWS_PROFILE=<admin-profile> bash infra/core/provision-core-smtp-secret.sh \
-    --app-vm-role <role-used-by-app-principal> [--region us-east-1] [--env staging]
+    --app-vm-role <app-principal-role-arn> [--region us-east-1] [--env staging]
 
 The script prompts for SMTP fields; the password is entered without echo.
 The administrative caller needs Secrets Manager create/describe/put permissions,
@@ -44,6 +45,22 @@ command -v python3 >/dev/null || die "python3 is required"
 account="$(aws sts get-caller-identity --region "$AWS_REGION" --query Account --output text)" \
     || die "AWS caller identity could not be verified"
 [[ "$account" == "939529920494" ]] || die "AWS account is not the ENSAMBRIA account"
+
+if [[ "$APP_VM_ROLE" == arn:aws:iam::939529920494:role/* ]]; then
+    APP_VM_ROLE_NAME="${APP_VM_ROLE##*/}"
+else
+    APP_VM_ROLE_NAME="$APP_VM_ROLE"
+fi
+[[ "$APP_VM_ROLE_NAME" =~ ^[A-Za-z0-9+=,.@_-]{1,64}$ ]] \
+    || die "--app-vm-role must be an IAM role name or its exact ENSAMBRIA account role ARN"
+APP_VM_ROLE_ARN="$(aws iam get-role --role-name "$APP_VM_ROLE_NAME" \
+    --region "$AWS_REGION" --query Role.Arn --output text)" \
+    || die "the app-principal IAM role could not be resolved"
+[[ "$APP_VM_ROLE_ARN" == arn:aws:iam::939529920494:role/* ]] \
+    || die "the target role is not in the ENSAMBRIA AWS account"
+if [[ "$APP_VM_ROLE" == arn:aws:iam::*:role/* && "$APP_VM_ROLE_ARN" != "$APP_VM_ROLE" ]]; then
+    die "the supplied role ARN does not match the IAM role returned by AWS"
+fi
 
 secret_name="ensambria/${ENSAMBRIA_ENV}/core/email/smtp"
 policy_name="ensambria-${ENSAMBRIA_ENV}-core-email-worker-smtp-read"
@@ -164,12 +181,12 @@ print(json.dumps({"Version": "2012-10-17", "Statement": statements}))
 PY
 
 aws iam put-role-policy \
-    --role-name "$APP_VM_ROLE" \
+    --role-name "$APP_VM_ROLE_NAME" \
     --policy-name "$policy_name" \
     --policy-document "file://$policy_file" \
     --region "$AWS_REGION" >/dev/null \
     || die "the least-privilege SMTP secret read policy could not be attached to $APP_VM_ROLE"
 
 printf 'SMTP secret provisioned: %s\n' "$secret_name"
-printf 'IAM policy attached to app-principal role: %s / %s\n' "$APP_VM_ROLE" "$policy_name"
+printf 'IAM policy attached to app-principal role: %s / %s\n' "$APP_VM_ROLE_ARN" "$policy_name"
 printf 'Runtime access is restricted by the broker to UID ensambria-core-email-worker.\n'

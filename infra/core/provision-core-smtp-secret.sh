@@ -18,7 +18,8 @@ Usage:
 
 The script prompts for SMTP fields; the password is entered without echo.
 The administrative caller needs Secrets Manager create/describe/put permissions,
-iam:PutRolePolicy for the target role, sts:GetCallerIdentity, and kms:DescribeKey
+iam:GetRole and iam:PutRolePolicy for the target role, sts:GetCallerIdentity,
+and kms:DescribeKey
 for the key returned by the secret metadata.
 It never accepts secret values as command-line arguments or writes them to .env.
 USAGE

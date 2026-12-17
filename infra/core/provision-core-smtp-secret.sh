@@ -111,26 +111,53 @@ else
         || die "SMTP secret could not be created"
 fi
 
-python3 - "$secret_arn" "$account" "$AWS_REGION" "$ENSAMBRIA_ENV" > "$policy_file" <<'PY'
+secret_description="$(aws secretsmanager describe-secret \
+    --secret-id "$secret_name" --region "$AWS_REGION" --output json)" \
+    || die "SMTP secret metadata could not be read"
+secret_arn="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["ARN"])' <<< "$secret_description")"
+kms_key_id="$(python3 -c 'import json,sys; print(json.load(sys.stdin).get("KmsKeyId") or "")' <<< "$secret_description")"
+kms_key_arn=""
+if [[ -n "$kms_key_id" ]]; then
+    key_metadata="$(aws kms describe-key --key-id "$kms_key_id" --region "$AWS_REGION" \
+        --query KeyMetadata --output json)" \
+        || die "the SMTP secret KMS key metadata could not be inspected"
+    key_manager="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["KeyManager"])' <<< "$key_metadata")"
+    if [[ "$key_manager" == "CUSTOMER" ]]; then
+        kms_key_arn="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["Arn"])' <<< "$key_metadata")"
+    fi
+fi
+
+python3 - "$secret_arn" "$account" "$AWS_REGION" "$ENSAMBRIA_ENV" "$kms_key_arn" > "$policy_file" <<'PY'
 import json
 import sys
 
-secret_arn, account, region, environment = sys.argv[1:]
+secret_arn, account, region, environment, kms_key_arn = sys.argv[1:]
 expected_prefix = (
     f"arn:aws:secretsmanager:{region}:{account}:secret:"
     f"ensambria/{environment}/core/email/smtp-"
 )
 if not secret_arn.startswith(expected_prefix) or len(secret_arn) <= len(expected_prefix):
     raise SystemExit("AWS returned an unexpected SMTP secret ARN")
-print(json.dumps({
-    "Version": "2012-10-17",
-    "Statement": [{
-        "Sid": "ReadCoreEmailWorkerSmtpSecret",
+statements = [{
+    "Sid": "ReadCoreEmailWorkerSmtpSecret",
+    "Effect": "Allow",
+    "Action": ["secretsmanager:GetSecretValue"],
+    "Resource": secret_arn,
+}]
+if kms_key_arn:
+    statements.append({
+        "Sid": "DecryptCoreEmailWorkerSmtpSecret",
         "Effect": "Allow",
-        "Action": ["secretsmanager:GetSecretValue"],
-        "Resource": secret_arn,
-    }],
-}))
+        "Action": ["kms:Decrypt"],
+        "Resource": kms_key_arn,
+        "Condition": {
+            "StringEquals": {
+                "kms:ViaService": f"secretsmanager.{region}.amazonaws.com",
+                "kms:EncryptionContext:SecretARN": secret_arn,
+            }
+        },
+    })
+print(json.dumps({"Version": "2012-10-17", "Statement": statements}))
 PY
 
 aws iam put-role-policy \

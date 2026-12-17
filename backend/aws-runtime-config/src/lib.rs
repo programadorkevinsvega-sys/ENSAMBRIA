@@ -8,8 +8,10 @@
 //! workloads retrieve PostgreSQL values through the root-owned local Unix
 //! socket broker; they do not invoke sudo or AWS APIs for PostgreSQL access.
 //!
-//! NATS and Redis ACL credentials continue to use AWS Secrets Manager.
-//! All AWS access uses the workload's existing IAM Roles Anywhere identity
+//! NATS and Redis ACL credentials, plus the CORE SMTP secret, use AWS Secrets
+//! Manager. Runtime processes access the SMTP secret through the root-owned
+//! UID-authorized local broker; they do not receive AWS credentials.
+//! All AWS access uses the existing IAM Roles Anywhere identity
 //! (`aws_signing_helper` credential_process), not long-lived access keys.
 //!
 //! # Runtime configuration
@@ -47,6 +49,8 @@ pub enum SecretError {
     AwsCall(String),
     #[error("AWS Systems Manager Parameter Store request failed for {parameter_name}")]
     ParameterStoreCall { parameter_name: String },
+    #[error("AWS Secrets Manager broker request failed for {secret_name}")]
+    SecretManagerBrokerCall { secret_name: String },
     #[error(
         "Parameter Store value {parameter_name} has type {actual_type}, expected {expected_type}"
     )]
@@ -242,6 +246,46 @@ pub async fn resolve_postgres_pool_limit(
         .ok()
         .filter(|value| *value > 0)
         .ok_or(SecretError::InvalidPostgresPoolParameter { parameter_name })
+}
+
+/// Resolve the single SMTP secret exposed to the dedicated CORE email-worker UID.
+///
+/// The process never receives AWS credentials. The root-owned local broker
+/// verifies the caller UID and fetches only the environment's fixed SMTP secret.
+pub async fn resolve_core_smtp_secret() -> Result<String, SecretError> {
+    let environment = postgres_environment()?;
+    let secret_name = format!("ensambria/{environment}/core/email/smtp");
+    let broker_result = timeout(POSTGRES_SSM_BROKER_TIMEOUT, async {
+        let mut stream = UnixStream::connect(POSTGRES_SSM_BROKER_SOCKET).await?;
+        request_ssm_broker(&mut stream, "secret", &environment, "smtp").await
+    })
+    .await;
+
+    match broker_result {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(_)) => {
+            tracing::error!(
+                event = "aws.secrets_manager.broker.failed",
+                component = "aws-secrets",
+                operation = "secret",
+                secret_name = %secret_name,
+                failure_class = "broker_transport_or_response",
+                result = "failure"
+            );
+            Err(SecretError::SecretManagerBrokerCall { secret_name })
+        }
+        Err(_) => {
+            tracing::error!(
+                event = "aws.secrets_manager.broker.failed",
+                component = "aws-secrets",
+                operation = "secret",
+                secret_name = %secret_name,
+                failure_class = "broker_timeout",
+                result = "failure"
+            );
+            Err(SecretError::SecretManagerBrokerCall { secret_name })
+        }
+    }
 }
 
 async fn fetch_ssm_parameter(

@@ -15,7 +15,7 @@ a ellos.
 ## Topología real de VMs en staging
 
 | Servicio | VM Tailscale | Usuario SSH | IP Tailscale |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | step-ca (CA) | `secretos.tail4eafc5.ts.net` | `root` | `100.108.65.52` |
 | PostgreSQL primario + réplica | `postgres.tail4eafc5.ts.net` | `ubuntu` | `100.124.217.53` |
 | Redis | `redis-rag` (nodo Tailscale `redis`) | `ubuntu` | `100.83.115.18` |
@@ -30,17 +30,20 @@ de step-ca (`secretos`) salvo step-ca y node_exporter. No mezcles servicios entr
 
 ### La aplicación necesita identidad mTLS propia
 
-Cada proceso que se conecta a PostgreSQL, Redis o NATS debe tener:
-- Su propio certificado mTLS emitido por step-ca
-- Su propio perfil AWS (`ensambria-staging`) en `/root/.aws/config` usando `aws_signing_helper`
-- Su propio rol IAM con permisos mínimos en `aws-stack-2` (cuenta `939529920494`)
+Cada proceso que se conecta a PostgreSQL, Redis o NATS debe tener su propio
+certificado mTLS emitido por step-ca. La identidad AWS de la VM se mantiene
+separada: el perfil `ensambria-staging` y la clave privada `app-principal`
+son root-only; los procesos de aplicación no reciben ese perfil ni esa clave.
+Los procesos solicitan secretos únicamente mediante el broker local y sus
+allowlists por UID. El rol IAM de `app-principal` debe tener permisos mínimos
+para los secretos y parámetros concretos que sirve el broker.
 
-Si la aplicación aún no tiene certificado ni identidad AWS, seguir primero
+Si la aplicación aún no tiene certificado mTLS, seguir primero
 `infra/step-ca/ENROLL-SERVICE.md` completo antes de continuar aquí.
 
 ### Perfil AWS correcto — siempre `ensambria-staging`
 
-```
+```text
 Cuenta:    939529920494  (aws-stack-2)
 Región:    us-east-1
 Perfil:    ensambria-staging
@@ -86,7 +89,7 @@ credential_process = /usr/local/bin/aws_signing_helper credential-process \
 PostgreSQL tiene **dos instancias en VMs separadas**:
 
 | Instancia | VM | Puerto | Uso |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Primario (escritura) | `postgres.tail4eafc5.ts.net` | `5432` | INSERT, UPDATE, DELETE, DDL |
 | Réplica (lectura) | `app-replica.tail4eafc5.ts.net` | `5432` | SELECT, queries de solo lectura |
 | PgBouncer (pool) | `postgres.tail4eafc5.ts.net` | `6432` | Pool hacia el primario |
@@ -107,7 +110,7 @@ deriva de él la ruta del rol; no obtiene ni guarda ese valor en `.env`.
 Roles consumidos por los procesos ENSAMBRIA:
 
 | Proceso | Login PostgreSQL / parámetro |
-|---|---|
+| --- | --- |
 | CORE API | `core_identity_auth_runtime` |
 | CORE tenancy | `core_tenancy_runtime` |
 | BUSINESS API | `business_establishment_catalog_runtime` |
@@ -140,11 +143,14 @@ Los límites de pool se leen como `String` en:
 Hay dos identidades mTLS distintas y no se comparten sus claves privadas:
 
 - **AWS IAM Roles Anywhere:** `app-principal`, con clave privada
+
   `/etc/ensambria/credentials/app-principal/service.key`, root:root 0600.
   Solo el broker root `/usr/local/sbin/ensambria-postgres-ssm` utiliza
   `/root/.aws/config` y `aws_signing_helper`. Los procesos systemd no reciben
   `AWS_PROFILE`, no leen el perfil root ni pueden leer esta clave.
+
 - **Cliente PostgreSQL:** certificados locales separados por backend:
+
   `/etc/ensambria/credentials/backend-core/` y
   `/etc/ensambria/credentials/backend-business/`. El despliegue los deja
   root-owned con grupo específico, directorios 0750 y archivos 0640.
@@ -209,12 +215,14 @@ openssl verify -CAfile /etc/ensambria/credentials/<app>/ca-bundle.crt \
 **Paso 3 — Cadenas de conexión con mTLS:**
 
 Escritura (primario, `postgres.tail4eafc5.ts.net:5432`):
-```
+
+```text
 postgresql://<usuario>:<contraseña>@postgres.tail4eafc5.ts.net:5432/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key
 ```
 
 Lectura (réplica, `app-replica.tail4eafc5.ts.net:5432`):
-```
+
+```text
 postgresql://<usuario>:<contraseña>@app-replica.tail4eafc5.ts.net:5432/ensambria?sslmode=verify-full&sslrootcert=/etc/ensambria/credentials/<app>/ca-bundle.crt&sslcert=/etc/ensambria/credentials/<app>/service.crt&sslkey=/etc/ensambria/credentials/<app>/service.key
 ```
 
@@ -267,7 +275,7 @@ compatibilidad hacia atrás hasta que se unifique.
 
 ## Redis
 
-### Estado actual
+### Estado actual — Redis
 
 Redis corre en `100.83.115.18` (nodo Tailscale `redis`).
 TLS mTLS habilitado con ACL — usuario `default` desactivado.
@@ -275,13 +283,13 @@ Configuración activa en `/etc/redis/ensambria.conf` con `port 0` (plaintext
 desactivado) y `tls-port 6379`.
 
 | Puerto | Uso |
-|---|---|
+| --- | --- |
 | `6379` en Tailscale | Redis TLS (mTLS requerido, `tls-auth-clients yes`) |
 | `9100` | node_exporter HTTPS + basic auth |
 | `9101` | process_exporter HTTPS + basic auth |
 | `9121` | redis_exporter HTTP |
 
-### Cómo conectarse
+### Cómo conectarse a Redis
 
 **Obtener credenciales ACL:**
 
@@ -292,6 +300,7 @@ AWS_PROFILE=ensambria-staging aws secretsmanager get-secret-value \
 ```
 
 Formato:
+
 ```json
 {
   "username": "ensambria-cache",
@@ -301,18 +310,20 @@ Formato:
 
 **Cadena de conexión con mTLS:**
 
-```
+```text
 rediss://<username>:<password>@100.83.115.18:6379
 ```
 
 Configuración TLS que el cliente debe pasar:
-```
+
+```text
 CA bundle:    /etc/ensambria/credentials/<app>/ca-bundle.crt
 Certificado:  /etc/ensambria/credentials/<app>/service.crt
 Clave:        /etc/ensambria/credentials/<app>/service.key
 ```
 
 Verificar la conexión antes de arrancar:
+
 ```bash
 redis-cli --tls \
   --cacert /etc/ensambria/credentials/<app>/ca-bundle.crt \
@@ -324,13 +335,13 @@ redis-cli --tls \
 # Debe responder: PONG
 ```
 
-### Reglas de uso obligatorias
+### Reglas de uso obligatorias de Redis
 
 - **Solo caché con TTL** — siempre `SET ... EX <segundos>` o `SETEX`
 - **No es fuente de verdad** — si Redis cae, la app reconstruye desde PostgreSQL
 - **No es canal de mensajería** — para eventos durables usar NATS JetStream
 
-### Rol IAM que necesita la aplicación
+### Rol IAM de Redis
 
 ```json
 {
@@ -344,20 +355,20 @@ redis-cli --tls \
 
 ## NATS JetStream
 
-### Estado actual
+### Estado actual — NATS
 
 NATS corre en `nats.tail4eafc5.ts.net` (`100.124.106.99`), puerto `4222`.
 JetStream está activo con stream `ENSAMBRIA` configurado.
 
 | Puerto | Uso |
-|---|---|
+| --- | --- |
 | `4222` | Clientes mTLS (TLS requerido) |
 | `8222` | HTTP monitoring — solo localhost |
 | `7777` | Prometheus exporter HTTPS |
 | `9100` | node_exporter HTTPS + basic auth |
 | `9256` | process_exporter HTTPS + basic auth |
 
-### Cómo conectarse
+### Cómo conectarse a NATS
 
 **Obtener credenciales del usuario ACL:**
 
@@ -377,7 +388,7 @@ async_nats::ConnectOptions::new()
     .await?
 ```
 
-### Reglas de uso obligatorias
+### Reglas de uso obligatorias de NATS
 
 - **JetStream** para eventos durables (Outbox/Inbox) — ver `docs/rules/ENSAMBRIA_Transactional_Outbox_Inbox.md`
 - **NATS Core** solo para fan-out efímero entre réplicas de un mismo servicio
@@ -385,7 +396,7 @@ async_nats::ConnectOptions::new()
 - Consumir idempotentemente — asumir at-least-once delivery
 - Cada aplicación tiene su propio namespace de subjects — no publicar en subjects ajenos
 
-### Rol IAM que necesita la aplicación
+### Rol IAM de NATS
 
 ```json
 {
@@ -397,9 +408,88 @@ async_nats::ConnectOptions::new()
 
 ---
 
+## SMTP transaccional de CORE
+
+La configuración SMTP y la API key de Resend se guardan en AWS Secrets Manager,
+no en `.env`, SSM PostgreSQL ni variables del proceso.
+
+- Secret ID: `ensambria/staging/core/email/smtp`
+- Tipo: `SecretString` JSON
+- Campos exactos: `host`, `port` (número), `username`, `password` y `from`.
+
+Ejemplo de estructura (usar valores reales de Resend; no guardar el ejemplo
+como secreto de producción):
+
+```json
+{
+  "host": "smtp.resend.com",
+  "port": 587,
+  "username": "resend",
+  "password": "<Resend API key>",
+  "from": "notificaciones@dominio-verificado.example"
+}
+```
+
+Crear o rotar el secreto y conceder lectura al rol IAM existente de
+`app-principal` antes del primer despliegue que use el worker, mediante:
+
+**Orden obligatorio para staging:** el workflow de despliegue se dispara automáticamente
+cuando la validación de un push a `main` termina correctamente. Por eso, en la primera
+implantación ejecuta este provisionador desde un checkout de la rama que contiene el
+cambio, **antes de fusionar el PR**. Así el primer despliegue ya encontrará el secreto y
+su permiso IAM; el preflight seguirá fallando de forma cerrada antes de migrar si alguno
+falta o no puede leerse.
+
+```bash
+AWS_PROFILE=<perfil-administrativo> bash infra/core/provision-core-smtp-secret.sh \
+  --app-vm-role <role-arn-exacto-de-app-principal>
+```
+
+El script solicita la contraseña sin eco, crea/actualiza el secreto y crea una
+política inline separada que concede únicamente
+`secretsmanager:GetSecretValue` sobre el ARN exacto de ese secreto. Si se usa
+una clave KMS administrada por el cliente, el script añade también `kms:Decrypt`
+sobre esa clave exacta, condicionado a `kms:ViaService` de Secrets Manager y al
+contexto ARN del mismo secreto. La política de la clave KMS debe permitir que
+el rol use permisos IAM para ese acceso; el script no reemplaza ni amplía la
+key policy existente.
+
+El perfil administrativo que ejecuta el script necesita permisos de
+`sts:GetCallerIdentity`, `secretsmanager:DescribeSecret`,
+`secretsmanager:CreateSecret` (solo para la primera creación),
+`secretsmanager:PutSecretValue`, `iam:GetRole` y `iam:PutRolePolicy` sobre
+el rol indicado. Para un secreto existente cifrado con una CMK administrada por
+el cliente, necesita además `kms:DescribeKey`, `kms:GenerateDataKey` y
+`kms:Decrypt` en esa clave; su key policy debe permitir esas operaciones a
+través de Secrets Manager. El provisionador no altera la key policy ni cambia
+la clave del secreto. Pasa exactamente el `role-arn` que aparece en
+`/root/.aws/config` bajo `[profile ensambria-staging]` en la VM de aplicación.
+El script valida el ARN con `iam:GetRole` y extrae el nombre que exige
+`iam:PutRolePolicy`; no tienes que convertir el ARN a mano.
+
+El worker se ejecuta como el usuario no-login `ensambria-core-email-worker`,
+distinto de `ensambria-core`. El broker root-owned utiliza el perfil
+`ensambria-staging` y la clave `app-principal` ya instalada; valida la UID
+del socket Unix y permite exclusivamente a ese usuario solicitar
+`secret staging smtp`. CORE API, BUSINESS y los migradores no reciben esa
+autorización. El worker no obtiene perfil AWS, access keys, clave privada
+`app-principal` ni variables `CORE_SMTP_*`. El despliegue consulta el secreto
+a través del broker como el usuario del worker y falla antes de las migraciones
+si falta, está mal formado, la política IAM no permite leerlo o la allowlist
+no coincide. Después de rotar el valor, reinicia
+`ensambria-core-email-worker.service` en la VM de aplicación o ejecuta el
+despliegue de staging para que el proceso cargue la nueva versión.
+
+Para Resend se usa STARTTLS en `smtp.resend.com:587`. El campo `from` debe
+pertenecer al dominio de envío verificado en Resend. Añade a Cloudflare los
+registros DNS exactos solicitados por Resend; no alteres los nameservers de
+IONOS/Cloudflare ni los MX raíz existentes.
+
+---
+
 ## step-ca
 
-```
+```text
 VM:          secretos.tail4eafc5.ts.net  (root@100.108.65.52)
 Puerto:      9000
 URL:         https://secretos.tail4eafc5.ts.net:9000
@@ -431,7 +521,7 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 ## Referencia rápida
 
 | Servicio | Host Tailscale | Puerto escritura | Puerto lectura | Configuración AWS |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | SSM `SecureString` por rol |
 | PostgreSQL réplica | `app-replica.tail4eafc5.ts.net` | — | `5432` | mismo contrato SSM por rol |
 | PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo contrato SSM por rol |
@@ -440,7 +530,7 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 | step-ca | `secretos.tail4eafc5.ts.net` | `9000` | — | — |
 
 | Recurso IAM | ARN |
-|---|---|
+| --- | --- |
 | Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
 | Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
 | Profile redis VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d` |
@@ -470,7 +560,7 @@ como `<valor-de-/ensambria/staging/postgres/secret-prefix>/<role>`; el valor act
 validado por el instalador, es `/ensambria/staging/postgres/credentials`:
 
 | Pool / proceso | Login PostgreSQL |
-|---|---|
+| --- | --- |
 | CORE API | `core_identity_auth_runtime` |
 | CORE Tenancy | `core_tenancy_runtime` |
 | BUSINESS | `business_establishment_catalog_runtime` |
@@ -489,6 +579,7 @@ Los límites de pool se leen de SSM `String`: `client-pool-max` y `worker-pool-m
 hosts/puertos ni límites de pool PostgreSQL en `.env`.
 
 El cliente mTLS de PostgreSQL usa certificados independientes:
+
 - CORE: `/etc/ensambria/credentials/backend-core/`.
 - BUSINESS: `/etc/ensambria/credentials/backend-business/`.
 
@@ -518,16 +609,17 @@ No añadas `AWS_PROFILE`, `POSTGRES_SECRET_ID`, `DATABASE_URL`, `MIGRATIONS_DATA
 
 ### Flujo de arranque
 
-```
+```text
 1. systemd inicia el proceso sin credenciales AWS ni URLs PostgreSQL heredadas.
 2. El runtime selecciona el login PostgreSQL que corresponde a su pool.
-3. El runtime llama al broker root acotado mediante sudo.
+3. El runtime consulta los secretos autorizados mediante el socket Unix local del broker root-owned; no ejecuta sudo ni AWS CLI.
 4. El broker obtiene el SecureString del rol con IAM Roles Anywhere y lo devuelve en memoria.
 5. El runtime construye la conexión mTLS con el certificado backend-core o backend-business.
 6. El pool aplica el límite obtenido desde el SSM String correspondiente.
 ```
 
 Las contraseñas no se escriben en disco ni se imprimen en logs.
+
 ### Ejemplo Rust — leer secreto y conectar Redis con TLS
 
 ```rust

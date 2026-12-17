@@ -49,9 +49,9 @@ SD_LISTEN_FDS_START = 3
 ROLE_ACCESS: dict[str, set[str]] = {
     "ensambria-core": {
         "core_identity_auth_runtime",
-        "core_email_worker",
         "core_outbox_relay",
     },
+    "ensambria-core-email-worker": {"core_email_worker"},
     "ensambria-core-migrator": {"core_migrator"},
     "ensambria-business": {
         "core_identity_auth_runtime",
@@ -60,9 +60,13 @@ ROLE_ACCESS: dict[str, set[str]] = {
     },
 }
 CAPACITY_ACCESS: dict[str, set[str]] = {
-    "ensambria-core": {"client-pool-max", "worker-pool-max"},
+    "ensambria-core": {"client-pool-max"},
+    "ensambria-core-email-worker": {"worker-pool-max"},
     "ensambria-business": {"client-pool-max"},
     "ensambria-core-migrator": set(),
+}
+SECRET_ACCESS: dict[str, set[str]] = {
+    "ensambria-core-email-worker": {"smtp"},
 }
 
 ENVIRONMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
@@ -117,13 +121,13 @@ def aws_cli(*arguments: str) -> dict[str, Any]:
         timeout=20,
     )
     if result.returncode != 0:
-        raise BrokerError("AWS Systems Manager request failed")
+        raise BrokerError("AWS request failed")
     try:
         document = json.loads(result.stdout)
     except json.JSONDecodeError as error:
-        raise BrokerError("AWS Systems Manager returned invalid JSON") from error
+        raise BrokerError("AWS returned invalid JSON") from error
     if not isinstance(document, dict):
-        raise BrokerError("AWS Systems Manager returned an invalid response")
+        raise BrokerError("AWS returned an invalid response")
     return document
 
 
@@ -189,6 +193,55 @@ def get_parameter(environment: str, parameter_type: str, name: str) -> str:
     return value
 
 
+def get_smtp_secret(environment: str) -> str:
+    """Return only the fixed CORE SMTP secret for the authorized email worker."""
+    if not ENVIRONMENT_PATTERN.fullmatch(environment):
+        raise BrokerError("environment name is invalid")
+
+    secret_name = f"ensambria/{environment}/core/email/smtp"
+    document = aws_cli(
+        "secretsmanager", "get-secret-value", "--secret-id", secret_name,
+    )
+    if document.get("Name") != secret_name:
+        raise BrokerError("SMTP secret response name does not match the requested secret")
+
+    value = document.get("SecretString")
+    if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 8192:
+        raise BrokerError("SMTP secret value is empty or exceeds the allowed size")
+    try:
+        secret = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise BrokerError("SMTP secret is invalid JSON") from error
+
+    required_fields = {"host", "port", "username", "password", "from"}
+    if type(secret) is not dict or set(secret) != required_fields:
+        raise BrokerError("SMTP secret does not match the required schema")
+    if (
+        not isinstance(secret["host"], str)
+        or not HOST_PATTERN.fullmatch(secret["host"])
+        or "replace_with" in secret["host"].casefold()
+        or "://" in secret["host"]
+        or type(secret["port"]) is not int
+        or not 1 <= secret["port"] <= 65535
+    ):
+        raise BrokerError("SMTP secret host or port is invalid")
+    for field in ("username", "password", "from"):
+        field_value = secret[field]
+        if (
+            not isinstance(field_value, str)
+            or not field_value.strip()
+            or "replace_with" in field_value.casefold()
+        ):
+            raise BrokerError(f"SMTP secret field {field} is missing or unresolved")
+
+    # Normalize formatted/multiline Secrets Manager JSON to the broker's
+    # newline-delimited IPC framing. Secret values remain opaque to the broker.
+    normalized = json.dumps(secret, separators=(",", ":"), ensure_ascii=True)
+    if len(normalized.encode("utf-8")) > 16 * 1024:
+        raise BrokerError("SMTP secret exceeds the broker response size limit")
+    return normalized
+
+
 # ---------------------------------------------------------------------------
 # Authorization: kernel-verified UID via SO_PEERCRED
 # ---------------------------------------------------------------------------
@@ -227,6 +280,10 @@ def handle_request(caller: str, operation: str, environment: str, name: str) -> 
         if name not in CAPACITY_ACCESS[caller]:
             raise BrokerError("service account is not authorized for this pool setting")
         return get_parameter(environment, "String", name)
+    elif operation == "secret" and name == "smtp":
+        if name not in SECRET_ACCESS.get(caller, set()):
+            raise BrokerError("service account is not authorized for this secret")
+        return get_smtp_secret(environment)
     elif operation == "identity" and name == "check":
         identity = aws_cli("sts", "get-caller-identity")
         if identity.get("Account") != ACCOUNT_ID:
@@ -357,5 +414,5 @@ if __name__ == "__main__":
         else:
             raise SystemExit(main_cli(sys.argv[1:]))
     except (BrokerError, OSError, subprocess.TimeoutExpired) as exc:
-        print(f"ENSAMBRIA PostgreSQL SSM broker failed: {exc}", file=sys.stderr)
+        print(f"ENSAMBRIA AWS secret broker failed: {exc}", file=sys.stderr)
         raise SystemExit(1)

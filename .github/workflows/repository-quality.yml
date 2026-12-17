@@ -95,7 +95,7 @@ jobs:
   documentation-validation:
     name: documentation-validation
     needs: changes
-    if: needs.changes.outputs.docs_only == 'true'
+    if: needs.changes.outputs.markdown_files != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -239,6 +239,9 @@ jobs:
         run: |
           set -euo pipefail
           bash -n backend/core/deployment/deploy-staging.sh
+          bash -n infra/core/provision-core-smtp-secret.sh
+          grep -Fq 'secretsmanager:GetSecretValue' infra/core/provision-core-smtp-secret.sh
+          grep -Fq 'ReadCoreEmailWorkerSmtpSecret' infra/core/provision-core-smtp-secret.sh
           grep -Fq 'flock -n 9' backend/core/deployment/deploy-staging.sh
           grep -Fq 'validate_staging_package.py' backend/core/deployment/deploy-staging.sh
           grep -Fq 'SHA256SUMS' backend/core/deployment/deploy-staging.sh
@@ -257,6 +260,15 @@ jobs:
           grep -Fq 'SHA256SUMS' .github/workflows/core-staging-deploy.yml
           grep -Fq 'scripts/validate_staging_package.py' .github/workflows/core-staging-deploy.yml
           grep -Fq 'StartLimitBurst=5' backend/business/deployment/ensambria-business.service
+          grep -Fq 'ExecStartPre=/bin/systemctl reset-failed' backend/core/deployment/ensambria-env-reload.service
+          grep -Fq -- '--check-smtp-config' backend/core/deployment/deploy-staging.sh
+          grep -Fq 'runuser -u "$email_worker_user"' backend/core/deployment/deploy-staging.sh
+          grep -Fq 'SECRET_ACCESS' backend/core/deployment/ensambria-postgres-ssm.py
+          grep -Fq 'secretsmanager' backend/core/deployment/ensambria-postgres-ssm.py
+          grep -Fq 'resolve_core_smtp_secret' backend/aws-runtime-config/src/lib.rs
+          grep -Fq 'User=ensambria-core-email-worker' backend/core/deployment/ensambria-core-email-worker.service
+          ! grep -Eq '^CORE_SMTP_' .env.example
+          grep -Fq -- '--check-smtp-config' backend/core/src/bin/core-email-worker.rs
           grep -Fq 'chmod 0550' backend/core/deployment/deploy-staging.sh
           git fetch --no-tags origin main:refs/remotes/origin/main
           changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"
@@ -272,6 +284,7 @@ jobs:
           else
             echo "No migration SQL changed; compatibility guard not required."
           fi
+          python3 -m unittest discover -s scripts -p 'test_core_staging_deployment_script.py'
           python3 -m unittest discover -s scripts -p 'test_staging_package_validation.py'
           python3 -m unittest discover -s scripts -p 'test_expand_contract_migration_policy.py'
           test -s backend/business/deployment/ensambria-business.service

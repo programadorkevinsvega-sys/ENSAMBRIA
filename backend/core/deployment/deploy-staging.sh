@@ -14,6 +14,8 @@ readonly business_service_user=ensambria-business
 readonly business_service_group=ensambria-business
 readonly service_user=ensambria-core
 readonly service_group=ensambria-core
+readonly email_worker_user=ensambria-core-email-worker
+readonly email_worker_group=ensambria-core-email-worker
 readonly migrator_user=ensambria-core-migrator
 readonly migrator_group=ensambria-core-migrator
 readonly artifact_group=ensambria-core-artifacts
@@ -125,11 +127,12 @@ prepare_postgres_tls_clients() {
     prepare_backend_postgres_tls_client "$business_directory" "$business_db_client_group"
 
     usermod -aG "$core_db_client_group" "$service_user"
+    usermod -aG "$core_db_client_group" "$email_worker_user"
     usermod -aG "$core_db_client_group" "$migrator_user"
     usermod -aG "$business_db_client_group" "$business_service_user"
     usermod -aG "$business_db_client_group" "$migrator_user"
 
-    for user in "$service_user" "$migrator_user"; do
+    for user in "$service_user" "$email_worker_user" "$migrator_user"; do
         runuser -u "$user" -- test -x "$core_directory" \
             || fail "${user} cannot traverse CORE PostgreSQL TLS directory"
         for file in ca-bundle.crt service.crt service.key; do
@@ -270,7 +273,7 @@ print(line)
             || fail "${user} cannot read the PostgreSQL SecureString for role ${role} via the SSM socket"
     done <<'ROLE_ACCESS'
 ensambria-core core_identity_auth_runtime
-ensambria-core core_email_worker
+ensambria-core-email-worker core_email_worker
 ensambria-core-migrator core_migrator
 ensambria-business core_identity_auth_runtime
 ensambria-business core_tenancy_runtime
@@ -283,7 +286,7 @@ ROLE_ACCESS
             || fail "${user} cannot read PostgreSQL pool capacity ${capacity} via the SSM socket"
     done <<'CAPACITY_ACCESS'
 ensambria-core client-pool-max
-ensambria-core worker-pool-max
+ensambria-core-email-worker worker-pool-max
 ensambria-business client-pool-max
 CAPACITY_ACCESS
 }
@@ -649,14 +652,11 @@ check_unset_vars "${staging_directory}/ensambria-core-migrate.service" \
     ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
 
-grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
-    "${staging_directory}/ensambria-core-email-worker.service" \
-    || fail "email worker must use the shared CORE environment file"
-
 # CORE email worker: must not receive runtime or migration database vars
 check_unset_vars "${staging_directory}/ensambria-core-email-worker.service" \
     DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \
-    BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED
+    BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED \
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
 
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-business.service" \
@@ -682,10 +682,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 ensure_group "$service_group"
+ensure_group "$email_worker_group"
 ensure_group "$migrator_group"
 ensure_group "$artifact_group"
 ensure_group "$business_service_group"
 ensure_user "$service_user" "$service_group"
+ensure_user "$email_worker_user" "$email_worker_group"
 ensure_user "$business_service_user" "$business_service_group"
 ensure_user "$migrator_user" "$migrator_group"
 prepare_postgres_tls_clients
@@ -721,7 +723,7 @@ required = {
     "CORE_METRICS_LISTEN_ADDRESS": "127.0.0.1:22090",
     "BUSINESS_HTTP_LISTEN_ADDRESS": "127.0.0.1:22100",
 }
-postgres_managed = {
+deployment_managed = {
     "AWS_PROFILE", "POSTGRES_SECRET_ID", "DATABASE_URL", "MIGRATIONS_DATABASE_URL",
     "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL", "CORE_EMAIL_WORKER_DATABASE_URL",
     "CORE_OUTBOX_DATABASE_URL", "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
@@ -731,13 +733,14 @@ postgres_managed = {
     "CORE_EMAIL_WORKER_DATABASE_ACQUIRE_TIMEOUT_MS", "CORE_EMAIL_WORKER_DATABASE_IDLE_TIMEOUT_MS",
     "CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS", "BUSINESS_DATABASE_MAX_CONNECTIONS",
     "CORE_TENANCY_DATABASE_MAX_CONNECTIONS", "CORE_OUTBOX_DATABASE_MAX_CONNECTIONS",
+    "CORE_SMTP_HOST", "CORE_SMTP_PORT", "CORE_SMTP_USERNAME", "CORE_SMTP_PASSWORD", "CORE_SMTP_FROM",
 }
 original = path.read_text(encoding="utf-8")
 lines = []
 written = set()
 for line in original.splitlines():
     key, separator, _ = line.partition("=")
-    if separator and key in postgres_managed:
+    if separator and key in deployment_managed:
         continue
     if separator and key in required:
         if key not in written:
@@ -767,8 +770,9 @@ except BaseException:
     raise
 PY
 
-# PostgreSQL identities, TLS endpoint metadata and pool budgets are resolved
-# from SSM Parameter Store. The shared .env contains only application settings.
+# PostgreSQL credentials are resolved from SSM Parameter Store. SMTP credentials
+# are obtained from Secrets Manager through the UID-authorized root broker.
+# The shared .env contains application settings only.
 for required_variable in \
     CORE_HEALTH_LISTEN_ADDRESS \
     CORE_METRICS_LISTEN_ADDRESS \
@@ -793,6 +797,11 @@ for forbidden_variable in \
     CORE_TENANCY_DATABASE_URL \
     CORE_EMAIL_WORKER_DATABASE_URL \
     CORE_OUTBOX_DATABASE_URL \
+    CORE_SMTP_HOST \
+    CORE_SMTP_PORT \
+    CORE_SMTP_USERNAME \
+    CORE_SMTP_PASSWORD \
+    CORE_SMTP_FROM \
     TLS_CA_BUNDLE \
     TLS_CERT \
     TLS_KEY \
@@ -809,7 +818,7 @@ for forbidden_variable in \
     CORE_OUTBOX_DATABASE_MAX_CONNECTIONS
 do
     if grep -q "^${forbidden_variable}=" "$environment_file"; then
-        fail "PostgreSQL/AWS setting must not remain in CORE .env: ${forbidden_variable}"
+        fail "secret or PostgreSQL setting must not remain in CORE .env: ${forbidden_variable}"
     fi
 done
 health_address="$(sed -n 's/^CORE_HEALTH_LISTEN_ADDRESS=//p' "$environment_file")"
@@ -851,6 +860,14 @@ chown -R "root:${artifact_group}" "$release_directory"
 chmod 0550 "$release_directory" "$release_directory/core" "$release_directory/core-migrate" "$release_directory/core-email-worker" "$release_directory/business" "$release_directory/business-migrate"
 find "$release_directory/migrations" "$release_directory/business-migrations" -type d -exec chmod 0550 {} +
 find "$release_directory/migrations" "$release_directory/business-migrations" -type f -name '*.sql' -exec chmod 0440 {} +
+
+# Validate the real Secrets Manager secret through the broker as the dedicated
+# email-worker Unix identity. The worker must not inherit AWS credentials or
+# read a secret from .env. This runs before systemd activation and migrations.
+if ! runuser -u "$email_worker_user" -- env ENSAMBRIA_ENV=staging \
+    "$release_directory/core-email-worker" --check-smtp-config; then
+    fail "SMTP Secrets Manager preflight failed; verify ensambria/staging/core/email/smtp, the app-principal GetSecretValue policy and the email-worker broker allowlist. No CORE/BUSINESS migrations or application runtime services were started."
+fi
 
 previous_release=""
 if [[ -L "$current_link" ]]; then

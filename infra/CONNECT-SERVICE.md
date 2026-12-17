@@ -442,12 +442,15 @@ key policy existente.
 El perfil administrativo que ejecuta el script necesita permisos de
 `sts:GetCallerIdentity`, `secretsmanager:DescribeSecret`,
 `secretsmanager:CreateSecret` (solo para la primera creación),
-`secretsmanager:PutSecretValue`, `iam:GetRole`, `iam:PutRolePolicy` sobre
-el rol indicado y `kms:DescribeKey` sobre la clave asignada al secreto. Pasa
-exactamente el `role-arn` que aparece en `/root/.aws/config` bajo
-`[profile ensambria-staging]` en la VM de aplicación. El script valida el ARN
-con `iam:GetRole` y extrae el nombre que exige `iam:PutRolePolicy`; no tienes
-que convertir el ARN a mano.
+`secretsmanager:PutSecretValue`, `iam:GetRole` y `iam:PutRolePolicy` sobre
+el rol indicado. Para un secreto existente cifrado con una CMK administrada por
+el cliente, necesita además `kms:DescribeKey`, `kms:GenerateDataKey` y
+`kms:Decrypt` en esa clave; su key policy debe permitir esas operaciones a
+través de Secrets Manager. El provisionador no altera la key policy ni cambia
+la clave del secreto. Pasa exactamente el `role-arn` que aparece en
+`/root/.aws/config` bajo `[profile ensambria-staging]` en la VM de aplicación.
+El script valida el ARN con `iam:GetRole` y extrae el nombre que exige
+`iam:PutRolePolicy`; no tienes que convertir el ARN a mano.
 
 El worker se ejecuta como el usuario no-login `ensambria-core-email-worker`,
 distinto de `ensambria-core`. El broker root-owned utiliza el perfil

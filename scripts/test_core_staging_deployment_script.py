@@ -50,7 +50,11 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "business_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
         }
         for name, service in units.items():
-            self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
+            if name == "email_worker":
+                self.assertNotIn("EnvironmentFile=", service)
+                self.assertIn("Environment=RUST_LOG=info", service)
+            else:
+                self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
             self.assertIn("Environment=ENSAMBRIA_ENV=staging", service)
             self.assertIn(expected_groups[name], service)
             self.assertNotIn("AWS_PROFILE=", service)

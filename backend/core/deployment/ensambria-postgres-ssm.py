@@ -236,7 +236,10 @@ def get_smtp_secret(environment: str) -> str:
 
     # Normalize formatted/multiline Secrets Manager JSON to the broker's
     # newline-delimited IPC framing. Secret values remain opaque to the broker.
-    return json.dumps(secret, separators=(",", ":"), ensure_ascii=True)
+    normalized = json.dumps(secret, separators=(",", ":"), ensure_ascii=True)
+    if len(normalized.encode("utf-8")) > 16 * 1024:
+        raise BrokerError("SMTP secret exceeds the broker response size limit")
+    return normalized
 
 
 # ---------------------------------------------------------------------------

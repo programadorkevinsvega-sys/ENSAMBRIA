@@ -427,7 +427,7 @@ Crear o rotar el secreto y conceder lectura al rol IAM existente de
 
 ```bash
 AWS_PROFILE=<perfil-administrativo> bash infra/core/provision-core-smtp-secret.sh \
-  --app-vm-role <rol-IAM-que-usa-app-principal>
+  --app-vm-role <role-arn-exacto-de-app-principal>
 ```
 
 El script solicita la contraseña sin eco, crea/actualiza el secreto y crea una
@@ -442,10 +442,12 @@ key policy existente.
 El perfil administrativo que ejecuta el script necesita permisos de
 `sts:GetCallerIdentity`, `secretsmanager:DescribeSecret`,
 `secretsmanager:CreateSecret` (solo para la primera creación),
-`secretsmanager:PutSecretValue`, `iam:PutRolePolicy` sobre el rol indicado
-y `kms:DescribeKey` sobre la clave asignada al secreto. El rol indicado debe
-ser el mismo `role-arn` que aparece en `/root/.aws/config` bajo
-`[profile ensambria-staging]` en la VM de aplicación.
+`secretsmanager:PutSecretValue`, `iam:GetRole`, `iam:PutRolePolicy` sobre
+el rol indicado y `kms:DescribeKey` sobre la clave asignada al secreto. Pasa
+exactamente el `role-arn` que aparece en `/root/.aws/config` bajo
+`[profile ensambria-staging]` en la VM de aplicación. El script valida el ARN
+con `iam:GetRole` y extrae el nombre que exige `iam:PutRolePolicy`; no tienes
+que convertir el ARN a mano.
 
 El worker se ejecuta como el usuario no-login `ensambria-core-email-worker`,
 distinto de `ensambria-core`. El broker root-owned utiliza el perfil

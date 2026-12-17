@@ -40,7 +40,6 @@ async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
             std::io::ErrorKind::InvalidInput,
             "CORE SMTP secret contains invalid STARTTLS configuration",
         )
-        .into()
     })
 }
 

@@ -28,7 +28,7 @@ async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
             "CORE SMTP secret is missing, invalid, or does not match its schema",
         )
     })?;
-    SmtpEmailDelivery::new(
+    Ok(SmtpEmailDelivery::new(
         &secret.host,
         secret.port,
         secret.username,
@@ -40,7 +40,7 @@ async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
             std::io::ErrorKind::InvalidInput,
             "CORE SMTP secret contains invalid STARTTLS configuration",
         )
-    })
+    })?)
 }
 
 #[tokio::main]

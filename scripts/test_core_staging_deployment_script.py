@@ -292,6 +292,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
     def test_smtp_secret_rejects_wrong_schema_and_unresolved_placeholders(self):
         invalid_values = [
+            '{"host":"REPLACE_WITH_HOST","port":587,"username":"resend",'
+            '"password":"test-key","from":"no-reply@example.test"}',
             '{"host":"smtp.resend.com","port":587,"username":"resend",'
             '"password":"REPLACE_WITH_KEY","from":"no-reply@example.test"}',
             '{"host":"smtp.resend.com","port":0,"username":"resend",'

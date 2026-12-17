@@ -60,18 +60,7 @@ impl EmailDelivery for OutboxEmailDelivery {
     }
 }
 
-/// Starts the production SMTP worker using CORE_SMTP_* deployment secrets.
-pub async fn run_smtp_worker_from_env(
-    pool: PgPool,
-    poll_interval: Duration,
-    batch_size: i64,
-) -> Result<(), EmailOutboxError> {
-    let smtp =
-        SmtpEmailDelivery::from_env().map_err(|_| EmailOutboxError::InvalidSmtpConfiguration)?;
-    run_smtp_worker(pool, smtp, poll_interval, batch_size).await
-}
-
-/// Runs the worker with an SMTP transport that was validated before database startup.
+/// Runs the worker with an SMTP transport loaded from the UID-authorized AWS secret broker.
 pub async fn run_smtp_worker(
     pool: PgPool,
     smtp: SmtpEmailDelivery,
@@ -173,7 +162,6 @@ impl EmailOutboxWorker {
 pub enum EmailOutboxError {
     InvalidBatchSize,
     InvalidPollInterval,
-    InvalidSmtpConfiguration,
     Storage,
 }
 
@@ -182,7 +170,6 @@ impl std::fmt::Display for EmailOutboxError {
         f.write_str(match self {
             Self::InvalidBatchSize => "email outbox batch size must be between 1 and 500",
             Self::InvalidPollInterval => "email outbox poll interval must be positive",
-            Self::InvalidSmtpConfiguration => "CORE_SMTP_* configuration is invalid or incomplete",
             Self::Storage => "email outbox persistence operation failed",
         })
     }

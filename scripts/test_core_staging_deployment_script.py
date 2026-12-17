@@ -2,6 +2,7 @@ import importlib.util
 import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class CoreStagingDeploymentScriptTests(unittest.TestCase):
@@ -207,12 +208,14 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('ensambria-postgres-ssm.socket', self.script_source)
         self.assertIn('POSTGRES_SECRET_ID', self.script_source)
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
-        self.assertIn('PostgreSQL/AWS setting must not remain in CORE .env', self.script_source)
+        self.assertIn('secret or PostgreSQL setting must not remain in CORE .env', self.script_source)
 
-    def test_smtp_configuration_is_checked_with_runtime_parser_before_migrations(self):
+    def test_smtp_secret_is_checked_through_uid_scoped_broker_before_migrations(self):
         required_start = self.script_source.index("for required_variable in ")
         forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
         required_block = self.script_source[required_start:forbidden_start]
+        forbidden_end = self.script_source.index("health_address=", forbidden_start)
+        forbidden_block = self.script_source[forbidden_start:forbidden_end]
         for variable in (
             "CORE_SMTP_HOST",
             "CORE_SMTP_PORT",
@@ -221,30 +224,103 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "CORE_SMTP_FROM",
         ):
             with self.subTest(variable=variable):
-                self.assertIn(variable, required_block)
+                self.assertNotIn(variable, required_block)
+                self.assertIn(variable, forbidden_block)
 
-        preflight = self.script_source.index("if ! systemd-run --quiet --wait --pipe --collect")
+        preflight = self.script_source.index('if ! runuser -u "$email_worker_user"')
         first_migration = self.script_source.index('systemctl start "$migration_service_name"')
         self.assertLess(preflight, first_migration)
-        self.assertIn('systemd-run --quiet --wait --pipe --collect', self.script_source)
-        self.assertIn('--property="EnvironmentFile=$environment_file"', self.script_source)
+        self.assertIn('env ENSAMBRIA_ENV=staging', self.script_source)
         self.assertIn('--check-smtp-config', self.script_source)
+        self.assertIn('ensambria/staging/core/email/smtp', self.script_source)
         self.assertIn("No CORE/BUSINESS migrations or application runtime services were started", self.script_source)
+        self.assertNotIn('EnvironmentFile=$environment_file', self.script_source)
 
         worker_source = (
             Path(__file__).resolve().parents[1]
             / "backend/core/src/bin/core-email-worker.rs"
         ).read_text(encoding="utf-8")
         self.assertIn('--check-smtp-config', worker_source)
-        self.assertIn("SmtpEmailDelivery::from_env()", worker_source)
-        self.assertIn("Validate SMTP before contacting SSM/PostgreSQL", worker_source)
+        self.assertIn("resolve_core_smtp_secret", worker_source)
+        self.assertIn("serde_json::from_str", worker_source)
+        self.assertNotIn("SmtpEmailDelivery::from_env()", worker_source)
 
         service_source = (
             Path(__file__).resolve().parents[1]
             / "backend/core/src/identity_authentication/service.rs"
         ).read_text(encoding="utf-8")
-        self.assertIn("required_smtp_value", service_source)
-        self.assertIn('contains("REPLACE_WITH")', service_source)
+        self.assertNotIn("required_smtp_value", service_source)
+        self.assertNotIn("CORE_SMTP_PASSWORD", service_source)
+
+    def test_broker_limits_smtp_secret_to_dedicated_email_worker_identity(self):
+        self.assertEqual(
+            self.helper_module.SECRET_ACCESS,
+            {"ensambria-core-email-worker": {"smtp"}},
+        )
+        self.assertNotIn("core_email_worker", self.helper_module.ROLE_ACCESS["ensambria-core"])
+        self.assertEqual(
+            self.helper_module.ROLE_ACCESS["ensambria-core-email-worker"],
+            {"core_email_worker"},
+        )
+        secret_json = (
+            '{"host":"smtp.resend.com","port":587,"username":"resend",'
+            '"password":"test-key","from":"no-reply@example.test"}'
+        )
+        with patch.object(self.helper_module, "aws_cli", return_value={
+            "Name": "ensambria/staging/core/email/smtp",
+            "SecretString": secret_json,
+        }) as aws_call:
+            self.assertEqual(self.helper_module.get_smtp_secret("staging"), secret_json)
+            aws_call.assert_called_once_with(
+                "secretsmanager", "get-secret-value", "--secret-id",
+                "ensambria/staging/core/email/smtp",
+            )
+
+        with patch.object(self.helper_module, "get_smtp_secret", return_value=secret_json) as fetch:
+            with self.assertRaises(self.helper_module.BrokerError):
+                self.helper_module.handle_request(
+                    "ensambria-core", "secret", "staging", "smtp"
+                )
+            fetch.assert_not_called()
+            self.assertEqual(
+                self.helper_module.handle_request(
+                    "ensambria-core-email-worker", "secret", "staging", "smtp"
+                ),
+                secret_json,
+            )
+            fetch.assert_called_once_with("staging")
+
+    def test_smtp_secret_rejects_wrong_schema_and_unresolved_placeholders(self):
+        invalid_values = [
+            '{"host":"smtp.resend.com","port":587,"username":"resend",'
+            '"password":"REPLACE_WITH_KEY","from":"no-reply@example.test"}',
+            '{"host":"smtp.resend.com","port":0,"username":"resend",'
+            '"password":"test-key","from":"no-reply@example.test"}',
+            '{"host":"https://smtp.resend.com","port":587,"username":"resend",'
+            '"password":"test-key","from":"no-reply@example.test"}',
+            '{"host":"smtp.resend.com","port":587,"username":"resend",'
+            '"password":"test-key","from":"no-reply@example.test","extra":"x"}',
+        ]
+        for invalid in invalid_values:
+            with self.subTest(secret=invalid):
+                with patch.object(self.helper_module, "aws_cli", return_value={
+                    "Name": "ensambria/staging/core/email/smtp",
+                    "SecretString": invalid,
+                }):
+                    with self.assertRaises(self.helper_module.BrokerError):
+                        self.helper_module.get_smtp_secret("staging")
+
+    def test_smtp_secret_provisioner_uses_hidden_password_prompt_and_exact_iam_resource(self):
+        provisioner = (
+            Path(__file__).resolve().parents[1]
+            / "infra/core/provision-core-smtp-secret.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("getpass.getpass", provisioner)
+        self.assertIn("secretsmanager:GetSecretValue", provisioner)
+        self.assertIn("ReadCoreEmailWorkerSmtpSecret", provisioner)
+        self.assertIn("APP_VM_ROLE", provisioner)
+        self.assertIn("secretsmanager create-secret", provisioner)
+        self.assertNotIn("CORE_SMTP_PASSWORD=", provisioner)
 
     def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)
@@ -275,6 +351,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('"root:root:600"', self.script_source)
         # Broker is socket-activated; sudo is incompatible with NoNewPrivileges=true.
         self.assertIn("prepare_postgres_ssm_socket", self.script_source)
+        self.assertIn("ensambria-core-email-worker", self.script_source)
+        self.assertIn("SECRET_ACCESS", self.helper_source)
         self.assertIn("ensambria-postgres-ssm.socket", self.script_source)
         self.assertIn('ensambria-postgres-ssm@.service', self.script_source)
         self.assertIn("AF_UNIX", self.script_source)
@@ -321,6 +399,30 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             compile(self.helper_source, str(self.helper_path), "exec")
         except SyntaxError as error:
             self.fail(f"PostgreSQL SSM broker Python is invalid: {error}")
+
+        provisioner_path = (
+            Path(__file__).resolve().parents[1]
+            / "infra/core/provision-core-smtp-secret.sh"
+        )
+        provisioner_source = provisioner_path.read_text(encoding="utf-8")
+        start_marker = 'python3 - "$secret_file" <<\'PY\'\n'
+        compile_start = provisioner_source.index(start_marker) + len(start_marker)
+        compile_end = provisioner_source.index("\nPY\n", compile_start)
+        try:
+            compile(
+                provisioner_source[compile_start:compile_end],
+                str(provisioner_path),
+                "exec",
+            )
+        except SyntaxError as error:
+            self.fail(f"SMTP provisioning Python is invalid: {error}")
+        shell = subprocess.run(
+            ["bash", "-n", str(provisioner_path)],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        self.assertEqual(shell.returncode, 0, shell.stderr)
 
 
     def test_staging_bundle_contains_every_file_required_by_deployer(self):

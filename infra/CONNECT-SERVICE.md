@@ -14,12 +14,12 @@ a ellos.
 
 ## Topología real de VMs en staging
 
-|Servicio|VM Tailscale|Usuario SSH|IP Tailscale|
-|---|---|---|---|
-|step-ca (CA)|`secretos.tail4eafc5.ts.net`|`root`|`100.108.65.52`|
-|PostgreSQL primario + réplica|`postgres.tail4eafc5.ts.net`|`ubuntu`|`100.124.217.53`|
-|Redis|`redis-rag` (nodo Tailscale `redis`)|`ubuntu`|`100.83.115.18`|
-|NATS|`nats.tail4eafc5.ts.net`|`ubuntu`|`100.124.106.99`|
+| Servicio | VM Tailscale | Usuario SSH | IP Tailscale |
+| --- | --- | --- | --- |
+| step-ca (CA) | `secretos.tail4eafc5.ts.net` | `root` | `100.108.65.52` |
+| PostgreSQL primario + réplica | `postgres.tail4eafc5.ts.net` | `ubuntu` | `100.124.217.53` |
+| Redis | `redis-rag` (nodo Tailscale `redis`) | `ubuntu` | `100.83.115.18` |
+| NATS | `nats.tail4eafc5.ts.net` | `ubuntu` | `100.124.106.99` |
 
 **Cada servicio vive en su propia VM.** No hay servicios de infraestructura en la VM
 de step-ca (`secretos`) salvo step-ca y node_exporter. No mezcles servicios entre VMs.
@@ -88,11 +88,11 @@ credential_process = /usr/local/bin/aws_signing_helper credential-process \
 
 PostgreSQL tiene **dos instancias en VMs separadas**:
 
-|Instancia|VM|Puerto|Uso|
-|---|---|---|---|
-|Primario (escritura)|`postgres.tail4eafc5.ts.net`|`5432`|INSERT, UPDATE, DELETE, DDL|
-|Réplica (lectura)|`app-replica.tail4eafc5.ts.net`|`5432`|SELECT, queries de solo lectura|
-|PgBouncer (pool)|`postgres.tail4eafc5.ts.net`|`6432`|Pool hacia el primario|
+| Instancia | VM | Puerto | Uso |
+| --- | --- | --- | --- |
+| Primario (escritura) | `postgres.tail4eafc5.ts.net` | `5432` | INSERT, UPDATE, DELETE, DDL |
+| Réplica (lectura) | `app-replica.tail4eafc5.ts.net` | `5432` | SELECT, queries de solo lectura |
+| PgBouncer (pool) | `postgres.tail4eafc5.ts.net` | `6432` | Pool hacia el primario |
 
 La réplica está en streaming replication async del primario en VM separada.
 Los backends deben usar **el primario para escritura y la réplica para lectura**.
@@ -109,14 +109,14 @@ deriva de él la ruta del rol; no obtiene ni guarda ese valor en `.env`.
 
 Roles consumidos por los procesos ENSAMBRIA:
 
-|Proceso|Login PostgreSQL / parámetro|
-|---|---|
-|CORE API|`core_identity_auth_runtime`|
-|CORE tenancy|`core_tenancy_runtime`|
-|BUSINESS API|`business_establishment_catalog_runtime`|
-|CORE y BUSINESS migrations|`core_migrator`|
-|CORE email worker|`core_email_worker`|
-|CORE outbox relay|`core_outbox_relay`|
+| Proceso | Login PostgreSQL / parámetro |
+| --- | --- |
+| CORE API | `core_identity_auth_runtime` |
+| CORE tenancy | `core_tenancy_runtime` |
+| BUSINESS API | `business_establishment_catalog_runtime` |
+| CORE y BUSINESS migrations | `core_migrator` |
+| CORE email worker | `core_email_worker` |
+| CORE outbox relay | `core_outbox_relay` |
 
 Cada `SecureString` contiene un objeto JSON con `username`, `password`, `database`, `host`, `port`, `sslmode`.
 El `username` debe coincidir con el nombre del rol. El backend lo lee con `--with-decryption`, valida
@@ -282,12 +282,12 @@ TLS mTLS habilitado con ACL — usuario `default` desactivado.
 Configuración activa en `/etc/redis/ensambria.conf` con `port 0` (plaintext
 desactivado) y `tls-port 6379`.
 
-|Puerto|Uso|
-|---|---|
-|`6379` en Tailscale|Redis TLS (mTLS requerido, `tls-auth-clients yes`)|
-|`9100`|node_exporter HTTPS + basic auth|
-|`9101`|process_exporter HTTPS + basic auth|
-|`9121`|redis_exporter HTTP|
+| Puerto | Uso |
+| --- | --- |
+| `6379` en Tailscale | Redis TLS (mTLS requerido, `tls-auth-clients yes`) |
+| `9100` | node_exporter HTTPS + basic auth |
+| `9101` | process_exporter HTTPS + basic auth |
+| `9121` | redis_exporter HTTP |
 
 ### Cómo conectarse a Redis
 
@@ -360,13 +360,13 @@ redis-cli --tls \
 NATS corre en `nats.tail4eafc5.ts.net` (`100.124.106.99`), puerto `4222`.
 JetStream está activo con stream `ENSAMBRIA` configurado.
 
-|Puerto|Uso|
-|---|---|
-|`4222`|Clientes mTLS (TLS requerido)|
-|`8222`|HTTP monitoring — solo localhost|
-|`7777`|Prometheus exporter HTTPS|
-|`9100`|node_exporter HTTPS + basic auth|
-|`9256`|process_exporter HTTPS + basic auth|
+| Puerto | Uso |
+| --- | --- |
+| `4222` | Clientes mTLS (TLS requerido) |
+| `8222` | HTTP monitoring — solo localhost |
+| `7777` | Prometheus exporter HTTPS |
+| `9100` | node_exporter HTTPS + basic auth |
+| `9256` | process_exporter HTTPS + basic auth |
 
 ### Cómo conectarse a NATS
 
@@ -513,26 +513,26 @@ Su función es emitir certificados durante el enrolamiento. Ver `infra/step-ca/E
 
 ## Referencia rápida
 
-|Servicio|Host Tailscale|Puerto escritura|Puerto lectura|Configuración AWS|
-|---|---|---|---|---|
-|PostgreSQL primario|`postgres.tail4eafc5.ts.net`|`5432`|—|SSM `SecureString` por rol|
-|PostgreSQL réplica|`app-replica.tail4eafc5.ts.net`|—|`5432`|mismo contrato SSM por rol|
-|PgBouncer|`postgres.tail4eafc5.ts.net`|`6432`|—|mismo contrato SSM por rol|
-|Redis (TLS mTLS)|`100.83.115.18`|`6379`|—|`ensambria/staging/redis/acl`|
-|NATS JetStream|`nats.tail4eafc5.ts.net`|`4222`|—|`ensambria/staging/nats/<app>`|
-|step-ca|`secretos.tail4eafc5.ts.net`|`9000`|—|—|
+| Servicio | Host Tailscale | Puerto escritura | Puerto lectura | Configuración AWS |
+| --- | --- | --- | --- | --- |
+| PostgreSQL primario | `postgres.tail4eafc5.ts.net` | `5432` | — | SSM `SecureString` por rol |
+| PostgreSQL réplica | `app-replica.tail4eafc5.ts.net` | — | `5432` | mismo contrato SSM por rol |
+| PgBouncer | `postgres.tail4eafc5.ts.net` | `6432` | — | mismo contrato SSM por rol |
+| Redis (TLS mTLS) | `100.83.115.18` | `6379` | — | `ensambria/staging/redis/acl` |
+| NATS JetStream | `nats.tail4eafc5.ts.net` | `4222` | — | `ensambria/staging/nats/<app>` |
+| step-ca | `secretos.tail4eafc5.ts.net` | `9000` | — | — |
 
-|Recurso IAM|ARN|
-|---|---|
-|Trust Anchor|`arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34`|
-|Profile postgres VM|`arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d`|
-|Profile redis VM|`arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d`|
-|Profile NATS VM|`arn:aws:rolesanywhere:us-east-1:939529920494:profile/0e33b3b3-d74b-4b11-b0f3-51e860f3ccf7`|
-|Profile step-ca VM|`arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501`|
-|Rol postgres VM|`arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm`|
-|Rol redis VM|`arn:aws:iam::939529920494:role/ensambria-staging-redis-vm`|
-|Rol NATS VM|`arn:aws:iam::939529920494:role/ensambria-staging-nats-vm`|
-|Rol step-ca VM|`arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm`|
+| Recurso IAM | ARN |
+| --- | --- |
+| Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
+| Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
+| Profile redis VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/b564d4fc-beb6-4367-8bce-31b913835d3d` |
+| Profile NATS VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/0e33b3b3-d74b-4b11-b0f3-51e860f3ccf7` |
+| Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
+| Rol postgres VM | `arn:aws:iam::939529920494:role/ensambria-staging-postgres-vm` |
+| Rol redis VM | `arn:aws:iam::939529920494:role/ensambria-staging-redis-vm` |
+| Rol NATS VM | `arn:aws:iam::939529920494:role/ensambria-staging-nats-vm` |
+| Rol step-ca VM | `arn:aws:iam::939529920494:role/ensambria-staging-step-ca-vm` |
 
 ---
 
@@ -552,14 +552,14 @@ Cada login se lee desde su propio SSM `SecureString`. La ruta completa se constr
 como `<valor-de-/ensambria/staging/postgres/secret-prefix>/<role>`; el valor actual,
 validado por el instalador, es `/ensambria/staging/postgres/credentials`:
 
-|Pool / proceso|Login PostgreSQL|
-|---|---|
-|CORE API|`core_identity_auth_runtime`|
-|CORE Tenancy|`core_tenancy_runtime`|
-|BUSINESS|`business_establishment_catalog_runtime`|
-|Migraciones CORE/BUSINESS|`core_migrator`|
-|Email worker|`core_email_worker`|
-|Outbox relay|`core_outbox_relay`|
+| Pool / proceso | Login PostgreSQL |
+| --- | --- |
+| CORE API | `core_identity_auth_runtime` |
+| CORE Tenancy | `core_tenancy_runtime` |
+| BUSINESS | `business_establishment_catalog_runtime` |
+| Migraciones CORE/BUSINESS | `core_migrator` |
+| Email worker | `core_email_worker` |
+| Outbox relay | `core_outbox_relay` |
 
 Cada valor JSON contiene `username`, `password`, `database`, `host`, `port` y `sslmode`.
 El backend valida que `username` coincida con el rol solicitado y construye la URL mTLS

@@ -396,6 +396,23 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotRegex(normalizer, r"\bchown\b[^\n]*\s-R\b")
         self.assertIn("found ${actual}; expected root:${group}:${mode}", self.script_source)
 
+    def test_documentation_validation_runs_for_mixed_pull_requests(self):
+        workflow_path = (
+            Path(__file__).resolve().parents[1]
+            / ".github/workflows/repository-quality.yml"
+        )
+        workflow_source = workflow_path.read_text(encoding="utf-8")
+        self.assertIn(
+            "if: needs.changes.outputs.markdown_files != ''",
+            workflow_source,
+        )
+        docs_job_start = workflow_source.index("  documentation-validation:")
+        docs_job_end = workflow_source.index("\n  ", docs_job_start + 4)
+        self.assertNotIn(
+            "if: needs.changes.outputs.docs_only == 'true'",
+            workflow_source[docs_job_start:docs_job_end],
+        )
+
     def test_embedded_python_syntax(self):
         markers = [
             ("python3 - \"$environment_file\" <<'PY'\n", "\nPY\n"),

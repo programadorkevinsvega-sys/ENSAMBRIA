@@ -219,6 +219,7 @@ def get_smtp_secret(environment: str) -> str:
     if (
         not isinstance(secret["host"], str)
         or not HOST_PATTERN.fullmatch(secret["host"])
+        or "replace_with" in secret["host"].casefold()
         or "://" in secret["host"]
         or type(secret["port"]) is not int
         or not 1 <= secret["port"] <= 65535

@@ -30,12 +30,15 @@ de step-ca (`secretos`) salvo step-ca y node_exporter. No mezcles servicios entr
 
 ### La aplicación necesita identidad mTLS propia
 
-Cada proceso que se conecta a PostgreSQL, Redis o NATS debe tener:
-- Su propio certificado mTLS emitido por step-ca
-- Su propio perfil AWS (`ensambria-staging`) en `/root/.aws/config` usando `aws_signing_helper`
-- Su propio rol IAM con permisos mínimos en `aws-stack-2` (cuenta `939529920494`)
+Cada proceso que se conecta a PostgreSQL, Redis o NATS debe tener su propio
+certificado mTLS emitido por step-ca. La identidad AWS de la VM se mantiene
+separada: el perfil `ensambria-staging` y la clave privada `app-principal`
+son root-only; los procesos de aplicación no reciben ese perfil ni esa clave.
+Los procesos solicitan secretos únicamente mediante el broker local y sus
+allowlists por UID. El rol IAM de `app-principal` debe tener permisos mínimos
+para los secretos y parámetros concretos que sirve el broker.
 
-Si la aplicación aún no tiene certificado ni identidad AWS, seguir primero
+Si la aplicación aún no tiene certificado mTLS, seguir primero
 `infra/step-ca/ENROLL-SERVICE.md` completo antes de continuar aquí.
 
 ### Perfil AWS correcto — siempre `ensambria-staging`
@@ -394,6 +397,60 @@ async_nats::ConnectOptions::new()
   "Resource": "arn:aws:secretsmanager:us-east-1:939529920494:secret:ensambria/staging/nats/<nombre-app>*"
 }
 ```
+
+---
+
+## SMTP transaccional de CORE
+
+La configuración SMTP y la API key de Resend se guardan en AWS Secrets Manager,
+no en `.env`, SSM PostgreSQL ni variables del proceso.
+
+- Secret ID: `ensambria/staging/core/email/smtp`
+- Tipo: `SecretString` JSON
+- Campos exactos: `host`, `port` (número), `username`, `password` y `from`.
+
+Ejemplo de estructura (usar valores reales de Resend; no guardar el ejemplo
+como secreto de producción):
+
+```json
+{
+  "host": "smtp.resend.com",
+  "port": 587,
+  "username": "resend",
+  "password": "<Resend API key>",
+  "from": "notificaciones@dominio-verificado.example"
+}
+```
+
+Crear o rotar el secreto y conceder lectura al rol IAM existente de
+`app-principal` mediante:
+
+```bash
+AWS_PROFILE=<perfil-administrativo> bash infra/core/provision-core-smtp-secret.sh \
+  --app-vm-role <rol-IAM-que-usa-app-principal>
+```
+
+El script solicita la contraseña sin eco, crea/actualiza el secreto y crea una
+política inline separada que concede únicamente
+`secretsmanager:GetSecretValue` sobre el ARN exacto de ese secreto. El rol
+indicado debe ser el mismo `role-arn` que aparece en
+`/root/.aws/config` bajo `[profile ensambria-staging]` en la VM de aplicación.
+
+El worker se ejecuta como el usuario no-login `ensambria-core-email-worker`,
+distinto de `ensambria-core`. El broker root-owned utiliza el perfil
+`ensambria-staging` y la clave `app-principal` ya instalada; valida la UID
+del socket Unix y permite exclusivamente a ese usuario solicitar
+`secret staging smtp`. CORE API, BUSINESS y los migradores no reciben esa
+autorización. El worker no obtiene perfil AWS, access keys, clave privada
+`app-principal` ni variables `CORE_SMTP_*`. El despliegue consulta el secreto
+a través del broker como el usuario del worker y falla antes de las migraciones
+si falta, está mal formado, la política IAM no permite leerlo o la allowlist
+no coincide.
+
+Para Resend se usa STARTTLS en `smtp.resend.com:587`. El campo `from` debe
+pertenecer al dominio de envío verificado en Resend. Añade a Cloudflare los
+registros DNS exactos solicitados por Resend; no alteres los nameservers de
+IONOS/Cloudflare ni los MX raíz existentes.
 
 ---
 

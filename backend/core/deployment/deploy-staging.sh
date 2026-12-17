@@ -132,7 +132,7 @@ prepare_postgres_tls_clients() {
     usermod -aG "$business_db_client_group" "$business_service_user"
     usermod -aG "$business_db_client_group" "$migrator_user"
 
-    for user in "$service_user" "$migrator_user"; do
+    for user in "$service_user" "$email_worker_user" "$migrator_user"; do
         runuser -u "$user" -- test -x "$core_directory" \
             || fail "${user} cannot traverse CORE PostgreSQL TLS directory"
         for file in ca-bundle.crt service.crt service.key; do

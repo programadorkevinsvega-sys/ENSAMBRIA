@@ -34,6 +34,7 @@ Before applying migrations, the deployment must verify from PostgreSQL catalogs 
 CORE's migration preflight currently verifies the CORE subset (`core_identity_auth` and `core_tenancy`) and requires `core_identity_auth_runtime`, `core_tenancy_runtime`, `core_email_worker`, and `core_outbox_relay`. BUSINESS and PLATFORM migrations must enforce their own owner/runtime subsets. The deployment-level catalog check is the cross-module source of truth for all five owners.
 
 Never commit passwords or place them in CI logs.
+
 ## SMTP worker process
 
 Build and run the separate `core-email-worker` binary. It connects using its own PostgreSQL login, polls every five seconds, and processes batches of 25. The SMTP configuration and Resend API key are stored together as one JSON `SecretString` in AWS Secrets Manager:

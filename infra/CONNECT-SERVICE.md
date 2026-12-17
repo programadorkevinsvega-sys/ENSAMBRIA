@@ -458,7 +458,9 @@ autorización. El worker no obtiene perfil AWS, access keys, clave privada
 `app-principal` ni variables `CORE_SMTP_*`. El despliegue consulta el secreto
 a través del broker como el usuario del worker y falla antes de las migraciones
 si falta, está mal formado, la política IAM no permite leerlo o la allowlist
-no coincide.
+no coincide. Después de rotar el valor, reinicia
+`ensambria-core-email-worker.service` en la VM de aplicación o ejecuta el
+despliegue de staging para que el proceso cargue la nueva versión.
 
 Para Resend se usa STARTTLS en `smtp.resend.com:587`. El campo `from` debe
 pertenecer al dominio de envío verificado en Resend. Añade a Cloudflare los

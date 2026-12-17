@@ -336,6 +336,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('local business_directory=/etc/ensambria/credentials/backend-business', self.script_source)
         self.assertIn('prepare_backend_postgres_tls_client "$core_directory" "$core_db_client_group"', self.script_source)
         self.assertIn('prepare_backend_postgres_tls_client "$business_directory" "$business_db_client_group"', self.script_source)
+        self.assertIn('usermod -aG "$core_db_client_group" "$email_worker_user"', self.script_source)
+        self.assertIn('for user in "$service_user" "$email_worker_user" "$migrator_user"; do', self.script_source)
         self.assertIn('chmod 0750 -- "$directory"', self.script_source)
         self.assertIn('chmod 0640 -- "$path"', self.script_source)
         self.assertIn('for file in ca-bundle.crt service.crt service.key', self.script_source)

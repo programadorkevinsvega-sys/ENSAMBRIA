@@ -125,9 +125,9 @@ def aws_cli(*arguments: str) -> dict[str, Any]:
     try:
         document = json.loads(result.stdout)
     except json.JSONDecodeError as error:
-        raise BrokerError("AWS Systems Manager returned invalid JSON") from error
+        raise BrokerError("AWS returned invalid JSON") from error
     if not isinstance(document, dict):
-        raise BrokerError("AWS Systems Manager returned an invalid response")
+        raise BrokerError("AWS returned an invalid response")
     return document
 
 
@@ -233,7 +233,9 @@ def get_smtp_secret(environment: str) -> str:
         ):
             raise BrokerError(f"SMTP secret field {field} is missing or unresolved")
 
-    return value
+    # Normalize formatted/multiline Secrets Manager JSON to the broker's
+    # newline-delimited IPC framing. Secret values remain opaque to the broker.
+    return json.dumps(secret, separators=(",", ":"), ensure_ascii=True)
 
 
 # ---------------------------------------------------------------------------

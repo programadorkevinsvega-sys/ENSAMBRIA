@@ -6,11 +6,11 @@
 | --- | --- |
 | Fase | 1.4 |
 | Sistema | PLATFORM (con integración por contrato hacia CORE) |
-| Estado | Propuesta de términos técnicos; aprobación explícita pendiente |
-| Fecha de aprobación | No registrada |
-| Aprobador | Pendiente |
-| Versión del documento | Borrador 0.1 |
-| Vigencia de la decisión | No aplica hasta la aprobación explícita |
+| Estado | Términos técnicos aprobados explícitamente por el propietario |
+| Fecha de aprobación | 2026-12-18 |
+| Aprobador | Propietario del proyecto ENSAMBRIA; confirmación registrada en PR #81 |
+| Versión del documento | 0.1 aprobada |
+| Vigencia de la decisión | Aprobada para diseño e implementación técnica; no habilita valores económicos ni aceptación runtime |
 | Reemplaza a | Ninguna |
 
 ## 2. Propósito
@@ -177,26 +177,26 @@ Una oferta puede habilitarse **solo si se cumplen los seis criterios**:
 
 ## 11. Lista de verificación para la aprobación
 
-El aprobador confirma que:
+El propietario confirmó explícitamente todos los puntos siguientes el 2026-12-18:
 
-- [ ] El alcance (sección 3) es correcto y excluye billing, cobros, facturas, fiscal y ledger.
-- [ ] Los cuatro nombres de plan (sección 4) son los correctos.
-- [ ] Todos los términos de la sección 5 permanecen deshabilitados.
-- [ ] La tabla de transiciones (sección 6.3) es completa y correcta.
-- [ ] Los cinco puntos de la sección 6.5 fueron confirmados o corregidos.
-- [ ] Las reglas de entitlements (sección 7) son correctas.
-- [ ] Las reglas de autorización e integridad (sección 8) son correctas.
-- [ ] Los seis criterios de habilitación (sección 9) son suficientes.
+- [x] El alcance (sección 3) es correcto y excluye billing, cobros, facturas, fiscal y ledger.
+- [x] Los cuatro nombres de plan (sección 4) son los correctos.
+- [x] Todos los términos de la sección 5 permanecen deshabilitados.
+- [x] La tabla de transiciones (sección 6.3) es completa y correcta.
+- [x] Los cinco puntos de la sección 6.5 fueron confirmados o corregidos.
+- [x] Las reglas de entitlements (sección 7) son correctas.
+- [x] Las reglas de autorización e integridad (sección 8) son correctas.
+- [x] Los seis criterios de habilitación (sección 9) son suficientes.
 
 ## 12. Registro de aprobación
 
 | Campo | Valor |
 | --- | --- |
-| Aprobador | Pendiente |
-| Cargo | Pendiente |
-| Fecha | No aprobada |
-| Versión aprobada | Ninguna |
-| Observaciones / correcciones a la sección 6.5 | Pendiente de confirmación explícita |
+| Aprobador | Propietario del proyecto ENSAMBRIA |
+| Cargo | Propietario del proyecto |
+| Fecha | 2026-12-18 |
+| Versión aprobada | 0.1 |
+| Observaciones / correcciones a la sección 6.5 | Se confirman los cinco comportamientos por defecto; no se aprueban valores económicos ni capacidades concretas. Confirmación registrada en PR #81. |
 
 ## 13. Glosario
 

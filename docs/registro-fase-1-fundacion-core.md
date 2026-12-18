@@ -10,7 +10,7 @@
 
 PLATFORM posee ofertas SaaS versionadas y suscripciones contractuales. CORE conserva la evaluación y aplicación runtime de entitlements. El alta técnica del tenant crea únicamente `onboarding_pending`; no asigna plan, trial, precio ni suscripción. Billing, pagos y facturas SaaS pertenecen a Fase 7.
 
-**Estado: implementación parcial en `feat/phase-1-formal-close`; no aceptada.** El código presente contiene migraciones y lógica de suscripción, además de endpoints y un relay en desarrollo. Esto no demuestra integración real, autorización suficiente, despliegue independiente ni aceptación de los recorridos. La aprobación explícita de los nombres/condiciones comerciales también sigue pendiente en [phase-1-4-commercial-terms.md](phase-1-4-commercial-terms.md); no habilitar ofertas ni operaciones administrativas mientras siga pendiente.
+**Estado: implementación parcial en `feat/phase-1-formal-close`; no aceptada.** El código presente contiene migraciones y lógica de suscripción, además de endpoints y un relay en desarrollo. Esto no demuestra integración real, autorización suficiente, despliegue independiente ni aceptación de los recorridos. El propietario aprobó explícitamente los términos técnicos de la versión 0.1 el 2026-12-18, según [phase-1-4-commercial-terms.md](phase-1-4-commercial-terms.md); no se aprobaron valores económicos ni capacidades concretas, y la fase sigue sin aceptación runtime.
 
 ### Matriz de integración y aceptación
 

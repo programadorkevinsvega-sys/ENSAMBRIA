@@ -1,0 +1,172 @@
+name: ENSAMBRIA PLATFORM staging migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Enter APPLY-PLATFORM-MIGRATIONS-STAGING to apply PLATFORM migrations
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: platform-staging-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: core-staging
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1
+      CORE_STAGING_HOST: ${{ vars.CORE_STAGING_HOST }}
+      CORE_STAGING_SSH_USER: ubuntu
+
+    steps:
+      - name: Validate explicit staging authorization
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$CONFIRMATION" == APPLY-PLATFORM-MIGRATIONS-STAGING ]]
+          [[ "$CORE_STAGING_HOST" == redis ]]
+          [[ "$CORE_STAGING_SSH_USER" == ubuntu ]]
+          printf 'PLATFORM_MIGRATION_TARGET=staging\n'
+          printf 'PLATFORM_MIGRATION_HOST=verified\n'
+
+      - name: Check out the exact main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the checked-out commit
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: Require successful repository quality on the exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          runs="$(gh run list --workflow 'Repository quality' --commit "$EXPECTED_SHA" \
+            --json headSha,status,conclusion,event --limit 10)"
+          jq -e --arg sha "$EXPECTED_SHA" \
+            'any(.[]; .headSha == $sha and .status == "completed" and .conclusion == "success" and .event == "push")' \
+            <<<"$runs" >/dev/null
+          printf 'REPOSITORY_QUALITY=passed\n'
+
+      - name: Install pinned Rust toolchain and musl target
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y musl-tools
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add x86_64-unknown-linux-musl --toolchain 1.99.1
+
+      - name: Build PLATFORM migration executable
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+        run: >-
+          cargo build --locked --release --package ensambria-platform
+          --bin platform-migrate --target x86_64-unknown-linux-musl
+
+      - name: Package PLATFORM migrations and deployment unit
+        id: package
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          artifacts="$(mktemp -d "${RUNNER_TEMP}/ensambria-platform-migrations.XXXXXX")"
+          bundle_directory="$(mktemp -d "${RUNNER_TEMP}/ensambria-platform-bundle.XXXXXX")"
+          trap 'rm -rf -- "$artifacts" "$bundle_directory"' EXIT
+          install -m 0750 \
+            target/x86_64-unknown-linux-musl/release/platform-migrate \
+            "$artifacts/platform-migrate"
+          mkdir -p "$artifacts/migrations"
+          while IFS= read -r -d '' file; do
+            relative="${file#backend/platform/migrations/}"
+            install -D -m 0640 "$file" "$artifacts/migrations/$relative"
+          done < <(find backend/platform/migrations -type f -name '*.sql' -print0 | sort -z)
+          test -n "$(find "$artifacts/migrations/product_catalog" -type f -name '*.sql' -print -quit)"
+          test -n "$(find "$artifacts/migrations/tenant_onboarding" -type f -name '*.sql' -print -quit)"
+          (
+            cd "$artifacts"
+            find platform-migrate migrations -type f -print0 \
+              | sort -z \
+              | xargs -0 sha256sum > SHA256SUMS
+          )
+          tar --create --gzip --file "$bundle_directory/platform-migrations.tar.gz" \
+            --directory "$artifacts" SHA256SUMS platform-migrate migrations
+          install -m 0640 "$bundle_directory/platform-migrations.tar.gz" \
+            "$RUNNER_TEMP/platform-migrations.tar.gz"
+          install -m 0640 backend/platform/deployment/deploy-staging-migrations.sh \
+            "$bundle_directory/deploy-staging-migrations.sh"
+          install -m 0640 backend/platform/deployment/ensambria-platform-migrate.service \
+            "$bundle_directory/ensambria-platform-migrate.service"
+          bundle="$RUNNER_TEMP/platform-staging-migrations.bundle.tar"
+          tar --create --file "$bundle" --directory "$bundle_directory" \
+            platform-migrations.tar.gz deploy-staging-migrations.sh \
+            ensambria-platform-migrate.service
+          test -s "$bundle"
+          echo "path=$bundle" >> "$GITHUB_OUTPUT"
+
+      - name: Validate Tailscale SSH deployment settings
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$CORE_STAGING_HOST" == redis ]]
+          [[ -n "$TS_OAUTH_CLIENT_ID" && -n "$TS_OAUTH_SECRET" ]]
+
+      - name: Connect runner to the existing staging tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          version: 1.104.4
+          hostname: github-platform-staging-migrations
+          ping: ${{ vars.CORE_STAGING_HOST }}
+
+      - name: Verify Tailscale SSH authorization
+        run: |
+          set -Eeuo pipefail
+          tailscale ssh "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}" \
+            'test "$(id -un)" = ubuntu'
+
+      - name: Transfer and run the restricted PLATFORM migration
+        env:
+          PLATFORM_PACKAGE: ${{ steps.package.outputs.path }}
+          EXPECTED_SHA: ${{ github.sha }}
+          REMOTE_DIRECTORY: /tmp/ensambria-platform-migrations-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$REMOTE_DIRECTORY" =~ ^/tmp/ensambria-platform-migrations-[0-9]+-[0-9]+$ ]]
+          target="${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}"
+          cleanup_remote_directory() {
+            tailscale ssh "$target" "rm -rf -- '${REMOTE_DIRECTORY}'" \
+              || echo "::warning::Could not remove temporary PLATFORM migration directory" >&2
+          }
+          trap cleanup_remote_directory EXIT
+          bundle_directory="$(mktemp -d "${RUNNER_TEMP}/ensambria-platform-transfer.XXXXXX")"
+          trap 'rm -rf -- "$bundle_directory"; cleanup_remote_directory' EXIT
+          install -m 0640 "$PLATFORM_PACKAGE" "$bundle_directory/platform-staging-migrations.bundle.tar"
+          tailscale ssh "$target" "mkdir -m 0700 '${REMOTE_DIRECTORY}'"
+          tailscale ssh "$target" "tar -xf - --no-same-owner -C '${REMOTE_DIRECTORY}'" \
+            < "$bundle_directory/platform-staging-migrations.bundle.tar"
+          tailscale ssh "$target" \
+            "sudo -n bash '${REMOTE_DIRECTORY}/deploy-staging-migrations.sh' '${REMOTE_DIRECTORY}' '${EXPECTED_SHA}' '${GITHUB_RUN_ID}' '${GITHUB_RUN_ATTEMPT}'"

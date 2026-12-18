@@ -16,12 +16,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if arguments.next().is_some() {
         return Err(io::Error::other("unexpected platform-migrate argument").into());
     }
-    let database_url = resolve_postgres_url_for_role(
-        "core_migrator",
-        "MIGRATIONS_DATABASE_URL",
-        "backend-platform",
-    )
-    .await?;
+    let database_url =
+        resolve_postgres_url_for_role("core_migrator", "MIGRATIONS_DATABASE_URL", "backend-core")
+            .await?;
     run_platform_migrations_from_path(&database_url, &migrations_path).await?;
     Ok(())
 }

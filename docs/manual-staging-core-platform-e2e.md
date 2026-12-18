@@ -3,10 +3,10 @@
 This operator-invoked acceptance test builds and runs every E2E binary on the
 local workstation. It reuses the existing remote PostgreSQL and NATS services;
 AWS Systems Manager configuration is read from the workstation through the
-dedicated local identity. The Redis VM is not used by this CORE -> PLATFORM
-flow because the flow has no Redis dependency. No source or executable is
-uploaded, and no test process runs on an infrastructure VM. GitHub Actions,
-deployment workflows and systemd do not invoke it.
+dedicated local identity. The flow has no Redis data dependency. The E2E runner
+does not upload source/executables or run its test processes on a VM. Its
+separate PLATFORM migration prerequisite uses the authorized staging workflow
+described below and does not invoke this runner.
 
 ## What it proves
 
@@ -49,12 +49,40 @@ The PLATFORM PostgreSQL roles already exist in staging, but their SSM
 do not rotate CORE or BUSINESS credentials. Use the existing PostgreSQL
 credential provisioner in its credentials-only, explicit-role mode.
 
-The matching PLATFORM migrations must already be applied to staging through a
-dedicated, authorized PLATFORM release path. The repository currently has no
-verified PLATFORM staging deployment workflow or target; do not use the CORE
-deployment workflow or apply DDL manually as a substitute. The local E2E runner
-does not apply DDL or repair staging schema state; it fails before creating
-test records if the required schemas or tables are absent.
+The matching PLATFORM migrations must be applied to staging before this test.
+The owner has clarified that the current staging application host is the
+existing `redis` VM; this does not change the separate-process/artifact target
+architecture. Read-only inspection confirmed CORE and BUSINESS services on
+that host, but no installed PLATFORM migration unit or artifact. This staging
+co-location is recorded as an environment exception in the phase register.
+
+The dedicated workflow under review in PR #81, `ENSAMBRIA PLATFORM staging
+migrations`, is manual and restricted to `main` and the existing
+`core-staging` GitHub Environment. That environment currently has no
+reviewer-protection rules.
+Before connecting to staging, it requires a successful `Repository quality`
+push run for the exact checked-out `main` commit. Dispatch it only after the
+authorized operator enters the exact confirmation
+`APPLY-PLATFORM-MIGRATIONS-STAGING`.
+It builds the PLATFORM migration binary and packages only PLATFORM migration
+files on the GitHub runner, transfers that artifact over the existing Tailscale
+SSH path, and runs a one-shot systemd migration unit as the existing restricted
+`ensambria-core-migrator` identity. The migrator requests the existing
+`backend-core` PostgreSQL TLS identity supported by the shared resolver. The
+workflow preflights access to the root-owned PostgreSQL SSM broker and existing
+CORE TLS files, but that remote preflight has not run yet. It applies only the
+PLATFORM-owned schemas; it does not start the PLATFORM runtime or this local
+E2E. The artifact has its own versioned path, separate from the CORE/BUSINESS
+release directory. If migration execution fails, the workflow fails without
+attempting a database rollback; inspect migration state and prepare a forward
+recovery before retrying.
+
+**Status:** this workflow implementation is in draft PR #81 but is not yet
+integrated or executed. Until it is integrated and its manual staging run
+succeeds, do not apply DDL manually or use the CORE deployment workflow as a
+substitute. The local E2E runner never applies migrations or repairs staging
+state; it fails before creating test records if the required schemas or grants
+are absent.
 
 PostgreSQL permits the staging VM's loopback connection with TLS client
 verification. The local runner opens a temporary SSH local port-forward to
@@ -78,8 +106,9 @@ consumer can only inspect and pull from that exact durable and publish its ACKs;
 it cannot create consumers, manage streams or read other subjects. The runner
 checks the durable configuration before it creates any staging record.
 
-Map the two local NATS certificates to these exact users while preserving all
-existing users and the default-deny policy:
+After both NATS project owners' authorization is recorded, map the two local
+NATS certificates to these exact users while preserving all existing users
+and the default-deny policy:
 
 ```text
 {

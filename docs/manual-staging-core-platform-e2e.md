@@ -189,9 +189,9 @@ tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
 its Inbox and onboarding tables and cannot use the product-catalog schema.
 Direct zero-row access checks passed for the required view/tables. A
 read-only lookup returned no active staging product at configuration version
-1. The initial-product bootstrap is being prepared as a PLATFORM-owned,
-versioned migration; it has not been applied and no product was created or
-activated in staging.
+equal to 1. The initial-product bootstrap is being prepared as a
+PLATFORM-owned, versioned migration; it has not been applied and no product
+was created or activated in staging.
 
 ## Run
 

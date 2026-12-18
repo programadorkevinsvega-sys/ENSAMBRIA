@@ -87,11 +87,11 @@ jobs:
             mode=verify
           fi
           test -s "$script"
-          echo "Executing PostgreSQL $mode on $POSTGRES_HOST / crm-postgres / ensambria"
+          echo "Executing PostgreSQL $mode on $POSTGRES_HOST / host PostgreSQL / ensambria"
           # Tailscale SSH validates the advertised host key and uses the
           # daemon-backed transport required by userspace-networking runners.
           tailscale ssh "$target" \
-            "sudo -n docker exec -i --user postgres crm-postgres psql --no-psqlrc --set ON_ERROR_STOP=1 --username postgres --dbname ensambria" \
+            "sudo -n -u postgres psql --no-psqlrc --set ON_ERROR_STOP=1 --username postgres --dbname ensambria" \
             < "$script"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
@@ -101,6 +101,6 @@ jobs:
           MODE: ${{ steps.postgres.outputs.mode }}
         run: |
           set -Eeuo pipefail
-          body="**ENSAMBRIA PostgreSQL $MODE: SUCCESS**"$'\n\n'"- Operator: @$COMMENT_ACTOR"$'\n'"- Target: $POSTGRES_HOST / crm-postgres / ensambria"$'\n'"- Tailscale SSH identity and policy authorization (no static SSH key)"$'\n'"- Application deploy, application migrations, passwords, and .env: not touched"$'\n\n'"Catalog SQL completed with ON_ERROR_STOP=1."
+          body="**ENSAMBRIA PostgreSQL $MODE: SUCCESS**"$'\n\n'"- Operator: @$COMMENT_ACTOR"$'\n'"- Target: $POSTGRES_HOST / host PostgreSQL / ensambria"$'\n'"- Tailscale SSH identity and policy authorization (no static SSH key)"$'\n'"- Application deploy, application migrations, passwords, and .env: not touched"$'\n\n'"Catalog SQL completed with ON_ERROR_STOP=1."
           gh api "repos/$GH_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$body"
 

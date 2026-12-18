@@ -236,4 +236,6 @@ This is separate from CI's isolated PostgreSQL/Redis/NATS integration services
 and from CD's application deployment. The local E2E uses the existing remote
 PostgreSQL and NATS staging services; it does not deploy or execute backend
 applications on those infrastructure VMs. No CI/CD workflow invokes the
-manual runner.
+manual runner. CI's separate CORE-to-PLATFORM recovery test uses the
+versioned initial product from the PLATFORM migration in its isolated
+PostgreSQL database and passes that product ID explicitly to the test process.

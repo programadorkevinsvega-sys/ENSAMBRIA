@@ -11,6 +11,7 @@ CONSUMER_PID=""
 : "${PLATFORM_PRODUCT_CATALOG_DATABASE_URL:?PLATFORM_PRODUCT_CATALOG_DATABASE_URL is required}"
 : "${PLATFORM_TENANT_ONBOARDING_DATABASE_URL:?PLATFORM_TENANT_ONBOARDING_DATABASE_URL is required}"
 : "${PLATFORM_VERIFY_DATABASE_URL:?PLATFORM_VERIFY_DATABASE_URL is required}"
+: "${ENSAMBRIA_E2E_PRODUCT_ID:?ENSAMBRIA_E2E_PRODUCT_ID is required}"
 export ENSAMBRIA_NATS_URL="${ENSAMBRIA_NATS_URL:-nats://127.0.0.1:4222}"
 
 stop_process() {
@@ -190,7 +191,9 @@ grep -q "Duplicate" /tmp/ensambria-platform-consumer-redelivery.log || {
 grep -q "PLATFORM tenant event committed and ACKed" /tmp/ensambria-platform-consumer-redelivery.log
 
 final_inbox="$(psql "$PLATFORM_VERIFY_DATABASE_URL" -Atqc "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='$event_id' AND status='applied'")"
-final_onboarding="$(psql "$PLATFORM_VERIFY_DATABASE_URL" -Atqc "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='$tenant_id' AND product_id='018f0f2a-7b3c-7abc-8def-0123456789ab' AND source_event_id='$event_id' AND status='onboarding_pending'")"
+final_onboarding="$(psql "$PLATFORM_VERIFY_DATABASE_URL" \
+  -v product_id="$ENSAMBRIA_E2E_PRODUCT_ID" \
+  -Atqc "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='$tenant_id' AND product_id=:'product_id'::uuid AND source_event_id='$event_id' AND status='onboarding_pending'")"
 final_outbox="$(psql "$CORE_OUTBOX_DATABASE_URL" -Atqc "SELECT count(*) FROM core_tenancy.outbox_events WHERE event_id='$event_id' AND status='published'")"
 [[ "$final_inbox" == "1" && "$final_onboarding" == "1" && "$final_outbox" == "1" ]]
 

@@ -25,10 +25,10 @@ only as `tag:ci`. It invokes the Tailscale CLI's `tailscale ssh` command as
 default `postgres`), then runs `sudo -n -u postgres psql` against the host's
 PostgreSQL service and database `ensambria`. It does not expect a Docker
 container. The Tailscale CLI validates the SSH host key advertised by the
-tailnet and uses the local `tailscaled` transport, including on
-userspace-networking runners. No static AWS/EC2 SSH private key, manual
-`known_hosts` entry, or application VM hop is used. The `ubuntu` account must
-have passwordless sudo to the `postgres` OS user.
+tailnet and uses the local `tailscaled` transport, including on userspace-networking runners.
+No static AWS/EC2 SSH private key, manual `known_hosts` entry, or application VM
+hop is used. The `ubuntu` account must have passwordless sudo to the `postgres`
+OS user.
 
 Neither command changes LOGIN passwords, writes application secrets, edits the
 application `.env`, deploys services, or runs application migrations. Any

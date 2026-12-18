@@ -1,5 +1,5 @@
 use ensambria_event_bus::{
-    async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy},
+    async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, PullConsumer},
     jetstream::Context,
 };
 use ensambria_platform_tenant_onboarding_contracts::{
@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 const STREAM: &str = "ENSAMBRIA";
 const DEFAULT_DURABLE: &str = "platform-tenant-onboarding";
+const PRECONFIGURED_DURABLE_ENV: &str = "PLATFORM_TENANT_ONBOARDING_REQUIRE_PRECONFIGURED_DURABLE";
+const PREFLIGHT_ONLY_ENV: &str = "PLATFORM_TENANT_ONBOARDING_PREFLIGHT_ONLY";
 const SUBJECT: &str = "ensambria.core.tenant.created.v1";
 
 #[derive(Deserialize)]
@@ -89,33 +91,7 @@ pub async fn consume_one(
     service: &dyn TenantOnboarding,
     jetstream: &Context,
 ) -> Result<OnboardingOutcome, Box<dyn Error + Send + Sync>> {
-    let stream = jetstream.get_stream(STREAM).await?;
-    let durable_name = env::var("PLATFORM_TENANT_ONBOARDING_DURABLE")
-        .unwrap_or_else(|_| DEFAULT_DURABLE.to_owned());
-    let start_sequence = env::var("PLATFORM_TENANT_ONBOARDING_START_SEQUENCE")
-        .ok()
-        .map(|value| value.parse::<u64>())
-        .transpose()?;
-    let mut config = ensambria_event_bus::async_nats::jetstream::consumer::pull::Config {
-        durable_name: Some(durable_name.clone()),
-        filter_subject: SUBJECT.to_owned(),
-        ack_policy: AckPolicy::Explicit,
-        ack_wait: configured_ack_wait(),
-        max_deliver: 12,
-        max_ack_pending: 100,
-        ..Default::default()
-    };
-    if let Some(sequence) = start_sequence {
-        if sequence == 0 {
-            return Err(
-                "PLATFORM_TENANT_ONBOARDING_START_SEQUENCE must be greater than zero".into(),
-            );
-        }
-        config.deliver_policy = DeliverPolicy::ByStartSequence {
-            start_sequence: sequence,
-        };
-    }
-    let consumer = stream.get_or_create_consumer(&durable_name, config).await?;
+    let consumer = configured_consumer(jetstream).await?;
     let mut messages = consumer.messages().await?;
     let message = messages
         .next()
@@ -149,10 +125,92 @@ pub async fn consume_one(
     Ok(outcome)
 }
 
+async fn configured_consumer(
+    jetstream: &Context,
+) -> Result<PullConsumer, Box<dyn Error + Send + Sync>> {
+    let durable_name = env::var("PLATFORM_TENANT_ONBOARDING_DURABLE")
+        .unwrap_or_else(|_| DEFAULT_DURABLE.to_owned());
+    if require_preconfigured_durable()? {
+        let consumer: PullConsumer = jetstream
+            .get_consumer_from_stream(&durable_name, STREAM)
+            .await?;
+        let config = &consumer.cached_info().config;
+        if consumer.cached_info().stream_name != STREAM
+            || config.durable_name.as_deref() != Some(durable_name.as_str())
+            || config.filter_subject != SUBJECT
+            || config.deliver_policy != DeliverPolicy::New
+            || config.ack_policy != AckPolicy::Explicit
+            || config.ack_wait != Duration::from_secs(2)
+            || config.max_deliver != 12
+            || config.max_ack_pending != 100
+        {
+            return Err(
+                "preconfigured PLATFORM E2E JetStream consumer does not match the approved contract"
+                    .into(),
+            );
+        }
+        return Ok(consumer);
+    }
+
+    let stream = jetstream.get_stream(STREAM).await?;
+    let config = ensambria_event_bus::async_nats::jetstream::consumer::pull::Config {
+        durable_name: Some(durable_name.clone()),
+        filter_subject: SUBJECT.to_owned(),
+        ack_policy: AckPolicy::Explicit,
+        ack_wait: configured_ack_wait(),
+        max_deliver: 12,
+        max_ack_pending: 100,
+        ..Default::default()
+    };
+    Ok(stream.get_or_create_consumer(&durable_name, config).await?)
+}
+
+fn require_preconfigured_durable() -> Result<bool, std::io::Error> {
+    match env::var(PRECONFIGURED_DURABLE_ENV) {
+        Ok(value) if value == "1" => Ok(true),
+        Ok(value) if value == "0" => Ok(false),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{PRECONFIGURED_DURABLE_ENV} must be 0 or 1"),
+        )),
+        Err(env::VarError::NotPresent) => Ok(false),
+        Err(error) => Err(std::io::Error::other(error)),
+    }
+}
+
+fn preflight_only() -> Result<bool, std::io::Error> {
+    match env::var(PREFLIGHT_ONLY_ENV) {
+        Ok(value) if value == "1" => Ok(true),
+        Ok(value) if value == "0" => Ok(false),
+        Ok(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{PREFLIGHT_ONLY_ENV} must be 0 or 1"),
+        )),
+        Err(env::VarError::NotPresent) => Ok(false),
+        Err(error) => Err(std::io::Error::other(error)),
+    }
+}
+
 pub async fn run(
     service: Arc<dyn TenantOnboarding>,
     jetstream: Context,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    if preflight_only()? {
+        if !require_preconfigured_durable()? {
+            return Err(
+                format!("{PREFLIGHT_ONLY_ENV}=1 requires {PRECONFIGURED_DURABLE_ENV}=1").into(),
+            );
+        }
+        let consumer = configured_consumer(&jetstream).await?;
+        tracing::info!(
+            stream = STREAM,
+            durable = %consumer.cached_info().name,
+            subject = SUBJECT,
+            "Preconfigured PLATFORM JetStream consumer contract validated"
+        );
+        return Ok(());
+    }
+
     loop {
         match consume_one(service.as_ref(), &jetstream).await {
             Ok(outcome) => {

@@ -1077,7 +1077,10 @@ dependencies = [
 name = "ensambria-core-identity-auth-contracts"
 version = "0.1.0"
 dependencies = [
+ "prost",
  "serde",
+ "tonic",
+ "tonic-prost",
  "uuid",
 ]
 
@@ -1085,7 +1088,10 @@ dependencies = [
 name = "ensambria-core-tenancy-contracts"
 version = "0.1.0"
 dependencies = [
+ "prost",
  "serde",
+ "tonic",
+ "tonic-prost",
  "uuid",
 ]
 
@@ -1101,6 +1107,10 @@ dependencies = [
 name = "ensambria-platform"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "ensambria-aws-runtime-config",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
  "ensambria-platform-contract",
  "ensambria-platform-product-catalog-contracts",

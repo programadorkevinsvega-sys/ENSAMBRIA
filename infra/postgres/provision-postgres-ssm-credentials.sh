@@ -24,7 +24,12 @@
 #     [--pg-host postgres.tail4eafc5.ts.net] \
 #     [--pg-port 5432] \
 #     [--pg-db ensambria] \
-#     [--app-vm-role ensambria-staging-app-vm]
+#     [--app-vm-role ensambria-staging-app-vm] \
+#     [--credentials-only --roles role1,role2]
+#
+# For a targeted credential update without touching IAM or shared capacity
+# parameters, pass both --credentials-only and an explicit --roles allowlist.
+# This still changes the password of each selected PostgreSQL role.
 #
 # Environment variables (all override their corresponding flag):
 #   AWS_REGION          AWS region (default: us-east-1)
@@ -35,14 +40,10 @@
 #   APP_VM_ROLE         IAM role name for the application VM
 #
 # What this script does:
-#   1. Updates the IAM inline policy of APP_VM_ROLE to allow ssm:GetParameter
-#      and kms:Decrypt on the postgres SSM prefix.
-#   2. Creates /ensambria/<env>/postgres/secret-prefix (String).
-#   3. Generates a random password for each runtime role, sets it in PostgreSQL
-#      via tailscale ssh root@postgres, and stores the JSON credential as a
-#      SecureString in SSM.
-#   4. Creates /ensambria/<env>/postgres/capacity/client-pool-max (String).
-#   5. Creates /ensambria/<env>/postgres/capacity/worker-pool-max (String).
+#   Default mode updates the IAM policy, shared SSM prefix/capacity parameters,
+#   and credentials for the existing runtime-role allowlist.
+#   --credentials-only skips IAM and shared parameter updates and changes only
+#   the explicitly selected PostgreSQL role credentials.
 #
 # SSM parameters created:
 #   String         /ensambria/<env>/postgres/secret-prefix
@@ -52,6 +53,9 @@
 #   SecureString   /ensambria/<env>/postgres/credentials/core_migrator
 #   SecureString   /ensambria/<env>/postgres/credentials/core_tenancy_runtime
 #   SecureString   /ensambria/<env>/postgres/credentials/business_establishment_catalog_runtime
+#   Explicit targeted mode only:
+#   SecureString   /ensambria/<env>/postgres/credentials/platform_product_catalog_runtime
+#   SecureString   /ensambria/<env>/postgres/credentials/platform_tenant_onboarding_runtime
 #   String         /ensambria/<env>/postgres/capacity/client-pool-max
 #   String         /ensambria/<env>/postgres/capacity/worker-pool-max
 #
@@ -73,6 +77,8 @@ PG_DB="${PG_DB:-ensambria}"
 APP_VM_ROLE="${APP_VM_ROLE:-}"
 CLIENT_POOL_MAX="${CLIENT_POOL_MAX:-20}"
 WORKER_POOL_MAX="${WORKER_POOL_MAX:-5}"
+CREDENTIALS_ONLY=false
+ROLE_LIST=""
 
 # ------------------------------------------------------------------ flags
 while [[ $# -gt 0 ]]; do
@@ -83,6 +89,8 @@ while [[ $# -gt 0 ]]; do
         --pg-port)      PG_PORT="$2";       shift 2 ;;
         --pg-db)        PG_DB="$2";         shift 2 ;;
         --app-vm-role)  APP_VM_ROLE="$2";   shift 2 ;;
+        --roles)        ROLE_LIST="$2";   shift 2 ;;
+        --credentials-only) CREDENTIALS_ONLY=true; shift ;;
         -h|--help)
             sed -n '2,55p' "$0"
             exit 0
@@ -93,7 +101,11 @@ done
 
 # ------------------------------------------------------------------ validation
 [[ -n "$PG_HOST" ]]      || die "--pg-host / PG_HOST is required (Tailscale DNS name of the PostgreSQL VM)"
-[[ -n "$APP_VM_ROLE" ]]  || die "--app-vm-role / APP_VM_ROLE is required (IAM role name of the application VM)"
+if [[ "$CREDENTIALS_ONLY" != true ]]; then
+    [[ -n "$APP_VM_ROLE" ]] || die "--app-vm-role / APP_VM_ROLE is required in default mode"
+else
+    [[ -n "$ROLE_LIST" ]] || die "--credentials-only requires an explicit --roles allowlist"
+fi
 [[ "$ENSAMBRIA_ENV" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,31}$ ]] || die "environment name is invalid"
 [[ "$PG_PORT" =~ ^[0-9]+$ ]] && (( PG_PORT >= 1 && PG_PORT <= 65535 )) || die "PG_PORT must be 1-65535"
 [[ "$CLIENT_POOL_MAX" =~ ^[0-9]+$ ]] && (( CLIENT_POOL_MAX >= 1 )) || die "CLIENT_POOL_MAX must be a positive integer"
@@ -109,8 +121,9 @@ aws sts get-caller-identity --region "$AWS_REGION" --output json >/dev/null \
 SSM_PREFIX="/ensambria/${ENSAMBRIA_ENV}/postgres"
 CREDENTIALS_PREFIX="${SSM_PREFIX}/credentials"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text --region "$AWS_REGION")
+[[ "$ACCOUNT_ID" == "939529920494" ]] || die "AWS caller is not in the ENSAMBRIA account"
 
-RUNTIME_ROLES=(
+DEFAULT_RUNTIME_ROLES=(
     core_identity_auth_runtime
     core_email_worker
     core_outbox_relay
@@ -118,8 +131,28 @@ RUNTIME_ROLES=(
     core_tenancy_runtime
     business_establishment_catalog_runtime
 )
+ALLOWED_RUNTIME_ROLES=(
+    "${DEFAULT_RUNTIME_ROLES[@]}"
+    platform_product_catalog_runtime
+    platform_tenant_onboarding_runtime
+)
+if [[ "$CREDENTIALS_ONLY" == true ]]; then
+    [[ -n "$ROLE_LIST" ]] || die "--credentials-only requires --roles"
+    IFS=',' read -r -a RUNTIME_ROLES <<< "$ROLE_LIST"
+else
+    [[ -z "$ROLE_LIST" ]] || die "--roles is supported only with --credentials-only"
+    RUNTIME_ROLES=("${DEFAULT_RUNTIME_ROLES[@]}")
+fi
+(( ${#RUNTIME_ROLES[@]} > 0 )) || die "at least one runtime role must be selected"
+declare -A SELECTED_ROLES=()
+for role in "${RUNTIME_ROLES[@]}"; do
+    [[ " ${ALLOWED_RUNTIME_ROLES[*]} " == *" ${role} "* ]] || die "runtime role is not in the allowlist: ${role}"
+    [[ -z "${SELECTED_ROLES[$role]:-}" ]] || die "runtime role is listed more than once: ${role}"
+    SELECTED_ROLES["$role"]=1
+done
 
 # ------------------------------------------------------------------ step 1: IAM policy
+if [[ "$CREDENTIALS_ONLY" != true ]]; then
 log "Updating IAM inline policy on ${APP_VM_ROLE}..."
 
 EXISTING_POLICY=$(aws iam get-role-policy \
@@ -200,56 +233,103 @@ aws ssm put-parameter \
     --region "$AWS_REGION" \
     --output json > /dev/null
 log "Created ${SSM_PREFIX}/secret-prefix → ${CREDENTIALS_PREFIX}"
+fi
 
 # ------------------------------------------------------------------ step 3: credential parameters
-# Generate passwords on the local machine, set them in PostgreSQL over Tailscale
-# SSH, and upload the JSON to SSM. Passwords never touch disk on the local machine.
-
-WORK_DIR=$(mktemp -d /tmp/ensambria-pg-creds.XXXXXX)
+# Generate credentials in memory, set them through psql's stdin, and stage the
+# SSM request only in a mode-0600 tmpfs file so passwords are not command
+# arguments or written to persistent storage.
+log "Generating credentials for selected PostgreSQL roles..."
+[[ "$(stat -f -c %T /dev/shm)" == "tmpfs" ]] || die "/dev/shm must be a tmpfs for credential-only provisioning"
+WORK_DIR=$(mktemp -d /dev/shm/ensambria-pg-creds.XXXXXX)
 chmod 0700 "$WORK_DIR"
 cleanup() { rm -rf -- "$WORK_DIR"; }
 trap cleanup EXIT
 
-log "Generating passwords and setting PostgreSQL roles..."
-
 for role in "${RUNTIME_ROLES[@]}"; do
-    pw=$(openssl rand -hex 32)
-    json=$(python3 -c "
-import json
-print(json.dumps({
-    'username': '${role}',
-    'password': '${pw}',
-    'database': '${PG_DB}',
-    'host':     '${PG_HOST}',
-    'port':     ${PG_PORT},
-    'sslmode':  'verify-full',
-}, separators=(',', ':')))
-")
-    printf '%s\n' "$json" > "${WORK_DIR}/${role}.json"
-    chmod 0600 "${WORK_DIR}/${role}.json"
+    parameter_name="${CREDENTIALS_PREFIX}/${role}"
+    if [[ "$CREDENTIALS_ONLY" == true ]]; then
+        parameter_count=$(aws ssm describe-parameters \
+            --parameter-filters "Key=Name,Values=${parameter_name}" \
+            --query 'length(Parameters)' \
+            --output text \
+            --region "$AWS_REGION") || die "could not check credentials/${role} before provisioning"
+        if [[ "$parameter_count" != "0" ]]; then
+            parameter_type=$(aws ssm get-parameter \
+                --name "$parameter_name" \
+                --query 'Parameter.Type' \
+                --output text \
+                --region "$AWS_REGION") || die "could not verify existing credentials/${role}"
+            [[ "$parameter_type" == "SecureString" ]] || die "existing credentials/${role} is not a SecureString"
+            log "Retaining existing SecureString credentials/${role}; no password was changed."
+            continue
+        fi
 
-    # Set password in PostgreSQL
-    tailscale ssh "root@${PG_HOST%%.*}" \
-        "sudo -u postgres psql -p ${PG_PORT} -c \"ALTER ROLE \\\"${role}\\\" PASSWORD '${pw}';\"" \
-        > /dev/null 2>&1 \
+        role_login=$(tailscale ssh "root@${PG_HOST%%.*}" \
+            "sudo -u postgres psql -X -p ${PG_PORT} -Atqc \"SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname='${role}'\"" \
+            2>/dev/null) || die "could not verify PostgreSQL role ${role}"
+        [[ "$role_login" == "t" ]] || die "PostgreSQL role ${role} is missing or cannot log in"
+    fi
+
+    pw=$(openssl rand -hex 32)
+    credential_json=$(python3 -c '
+import json
+import sys
+
+role, database, host, port = sys.argv[1:]
+password = sys.stdin.read().strip()
+if not password:
+    raise SystemExit("generated password is empty")
+print(json.dumps({
+    "username": role,
+    "password": password,
+    "database": database,
+    "host": host,
+    "port": int(port),
+    "sslmode": "verify-full",
+}, separators=(",", ":")))
+    ' "$role" "$PG_DB" "$PG_HOST" "$PG_PORT" <<<"$pw"
+    ) || die "failed to prepare credential for PostgreSQL role ${role}"
+
+    printf '\\password %s\n%s\n%s\n' "$role" "$pw" "$pw" |
+        tailscale ssh "root@${PG_HOST%%.*}" \
+            "sudo -u postgres psql -X -v ON_ERROR_STOP=1 -p ${PG_PORT}" \
+            >/dev/null 2>&1 \
         || die "failed to set password for PostgreSQL role ${role}"
 
-    # Upload to SSM
+    parameter_request=$(python3 -c '
+import json
+import sys
+
+name, environment = sys.argv[1:]
+credential = json.load(sys.stdin)
+username = credential["username"]
+print(json.dumps({
+    "Name": name,
+    "Value": json.dumps(credential, separators=(",", ":")),
+    "Type": "SecureString",
+    "Description": f"PostgreSQL credentials for {username} ({environment})",
+    "Overwrite": True,
+}, separators=(",", ":")))
+    ' "$CREDENTIALS_PREFIX/$role" "$ENSAMBRIA_ENV" <<<"$credential_json"
+    ) || die "failed to prepare SSM request for PostgreSQL role ${role}"
+
+    request_file="$WORK_DIR/${role}.json"
+    printf '%s' "$parameter_request" > "$request_file"
+    chmod 0600 "$request_file"
     aws ssm put-parameter \
-        --name "${CREDENTIALS_PREFIX}/${role}" \
-        --value "$json" \
-        --type SecureString \
-        --description "PostgreSQL credentials for ${role} (${ENSAMBRIA_ENV})" \
-        --overwrite \
-        --region "$AWS_REGION" \
-        --output json > /dev/null \
+            --cli-input-json "file://${request_file}" \
+            --region "$AWS_REGION" \
+            --output json >/dev/null \
         || die "failed to create SSM parameter for ${role}"
 
     log "Provisioned credentials/${role}"
-    unset pw json
+    rm -f -- "$request_file"
+    unset pw credential_json parameter_request request_file
 done
 
 # ------------------------------------------------------------------ step 4: capacity parameters
+if [[ "$CREDENTIALS_ONLY" != true ]]; then
 log "Creating capacity parameters..."
 aws ssm put-parameter \
     --name "${SSM_PREFIX}/capacity/client-pool-max" \
@@ -270,31 +350,18 @@ aws ssm put-parameter \
     --region "$AWS_REGION" \
     --output json > /dev/null
 log "Created capacity/worker-pool-max → ${WORKER_POOL_MAX}"
+fi
 
 # ------------------------------------------------------------------ step 5: verify
-log "Verifying all parameters are readable..."
-aws ssm get-parameters-by-path \
-    --path "$SSM_PREFIX" \
-    --recursive \
-    --region "$AWS_REGION" \
-    --output json | python3 -c "
-import json, sys
-params = json.load(sys.stdin)['Parameters']
-required = {
-    '${SSM_PREFIX}/secret-prefix',
-    '${SSM_PREFIX}/capacity/client-pool-max',
-    '${SSM_PREFIX}/capacity/worker-pool-max',
-$(for role in "${RUNTIME_ROLES[@]}"; do echo "    '${CREDENTIALS_PREFIX}/${role}',"; done)
-}
-found = {p['Name'] for p in params}
-missing = required - found
-if missing:
-    for m in sorted(missing):
-        print('MISSING:', m)
-    raise SystemExit(1)
-for p in sorted(params, key=lambda x: x['Name']):
-    print(p['Type'].ljust(14), p['Name'])
-"
+log "Verifying selected credentials without displaying values..."
+for role in "${RUNTIME_ROLES[@]}"; do
+    parameter_type=$(aws ssm get-parameter \
+        --name "${CREDENTIALS_PREFIX}/${role}" \
+        --query 'Parameter.Type' \
+        --output text \
+        --region "$AWS_REGION") || die "could not verify credentials/${role}"
+    [[ "$parameter_type" == "SecureString" ]] || die "credentials/${role} is not a SecureString"
+    printf 'SecureString    %s\n' "${CREDENTIALS_PREFIX}/${role}"
+done
 
-printf '\nAll SSM parameters provisioned successfully.\n'
-printf 'Next step: trigger the staging deploy workflow to verify end-to-end.\n'
+printf '\nSelected PostgreSQL credentials provisioned and verified.\n'

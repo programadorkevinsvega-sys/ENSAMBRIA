@@ -1,0 +1,29 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=5
+Description=ENSAMBRIA PLATFORM migration runner
+After=network.target
+
+[Service]
+Type=oneshot
+User=ensambria-core-migrator
+Group=ensambria-core-migrator
+WorkingDirectory=/opt/apps/ensambria/platform-migrations/current
+Environment=ENSAMBRIA_ENV=staging
+UnsetEnvironment=AWS_PROFILE AWS_CONFIG_FILE DATABASE_URL MIGRATIONS_DATABASE_URL POSTGRES_SECRET_ID
+ExecStart=/opt/apps/ensambria/platform-migrations/current/platform-migrate /opt/apps/ensambria/platform-migrations/current/migrations
+TimeoutStartSec=300s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client

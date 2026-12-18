@@ -11,3 +11,4 @@ pub mod tenant_lifecycle;
 pub mod tenant_outbox;
 
 pub mod tenancy_access;
+pub mod tenancy_grpc;

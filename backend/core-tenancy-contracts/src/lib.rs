@@ -4,6 +4,8 @@ use std::{future::Future, pin::Pin};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod grpc;
+
 pub type ContractFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

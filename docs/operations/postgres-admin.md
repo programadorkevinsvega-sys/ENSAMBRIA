@@ -22,12 +22,13 @@ approval before secrets are released.
 The runner joins the existing Tailscale network with the OAuth client tagged
 only as `tag:ci`. It invokes the Tailscale CLI's `tailscale ssh` command as
 `ubuntu` against the PostgreSQL VM (host `CORE_STAGING_POSTGRES_HOST`,
-default `postgres`), then runs `sudo -n docker exec` against container
-`crm-postgres`, database `ensambria`. The Tailscale CLI validates the SSH
-host key advertised by the tailnet and uses the local `tailscaled` transport,
-including on userspace-networking runners. No static AWS/EC2 SSH private key,
-manual `known_hosts` entry, or application VM hop is used. The `ubuntu`
-account must have passwordless sudo for the Docker command.
+default `postgres`), then runs `sudo -n -u postgres psql` against the host's
+PostgreSQL service and database `ensambria`. It does not expect a Docker
+container. The Tailscale CLI validates the SSH host key advertised by the
+tailnet and uses the local `tailscaled` transport, including on userspace-networking runners.
+No static AWS/EC2 SSH private key, manual `known_hosts` entry, or application VM
+hop is used. The `ubuntu` account must have passwordless sudo to the `postgres`
+OS user.
 
 Neither command changes LOGIN passwords, writes application secrets, edits the
 application `.env`, deploys services, or runs application migrations. Any
@@ -46,6 +47,7 @@ The tailnet policy must permit both network traffic on TCP 22 in `grants`
 and a Tailscale SSH rule for the CI device identity. Replace the existing
 `tag:ci` SSH rule (which still lists `tag:core-staging-deployer` and allows
 `root`) with this narrower rule:
+
 ```json
 {
   "action": "accept",
@@ -54,11 +56,12 @@ and a Tailscale SSH rule for the CI device identity. Replace the existing
   "users": ["ubuntu"]
 }
 ```
+
 The same policy allows the app deploy workflow to access its tagged target.
 Enable Tailscale SSH on each destination VM with `sudo tailscale set --ssh`.
 Both workflows use `tailscale ssh` for remote commands. The CORE deploy streams
 its single deployment bundle through that authenticated SSH session rather than
 using a separate `scp` client. Tailscale supplies the advertised host key to
 its CLI; do not add VM host keys or private SSH keys to GitHub Actions.
-The `ubuntu` account on the PostgreSQL VM must be able to run the Docker
-command with `sudo -n`.
+The `ubuntu` account on the PostgreSQL VM must be able to run the PostgreSQL
+audit command with `sudo -n -u postgres`.

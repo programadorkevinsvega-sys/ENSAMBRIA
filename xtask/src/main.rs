@@ -355,7 +355,7 @@ fn architecture() -> Result<(), Vec<String>> {
     );
     let inbox = read(
         root.join(
-            "backend/platform/migrations/20261122000002_platform_tenant_onboarding_inbox.sql",
+            "backend/platform/migrations/tenant_onboarding/20261122000002_platform_tenant_onboarding_inbox.sql",
         ),
         &mut errors,
     );
@@ -429,7 +429,9 @@ fn architecture() -> Result<(), Vec<String>> {
     );
 
     let product_catalog_migration = read(
-        root.join("backend/platform/migrations/20261122000001_platform_product_catalog.sql"),
+        root.join(
+            "backend/platform/migrations/product_catalog/20261122000001_platform_product_catalog.sql",
+        ),
         &mut errors,
     );
     if !product_catalog_migration.contains("platform_product_catalog.products")
@@ -444,7 +446,7 @@ fn architecture() -> Result<(), Vec<String>> {
     }
     let onboarding_migration = read(
         root.join(
-            "backend/platform/migrations/20261122000002_platform_tenant_onboarding_inbox.sql",
+            "backend/platform/migrations/tenant_onboarding/20261122000002_platform_tenant_onboarding_inbox.sql",
         ),
         &mut errors,
     );

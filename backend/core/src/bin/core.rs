@@ -1,21 +1,27 @@
-use std::{error::Error, io, time::Duration};
+use std::{error::Error, io, path::PathBuf, time::Duration};
 
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_core::{
     health::{
         LIVENESS_SERVICE, READINESS_SERVICE, initialize_health_status, monitor_database_readiness,
     },
+    identity_authentication::grpc::authentication_grpc_from_env,
     observability::{initialize_tracing, install_metrics_exporter},
     postgres::PgDatabaseConfiguration,
     runtime_config::CoreRuntimeConfiguration,
+    tenancy_access::CoreTenancyAccess,
+    tenancy_grpc::CoreTenancyAccessGrpc,
 };
+use ensambria_core_identity_auth_contracts::grpc::IdentityAuthenticationServer;
+use ensambria_core_tenancy_contracts::grpc::TenancyAccessServer;
+use sqlx::PgPool;
 use tokio::{
     net::TcpListener,
     sync::{oneshot, watch},
     time::timeout,
 };
 use tokio_stream::wrappers::TcpListenerStream;
-use tonic::transport::{Endpoint, Server};
+use tonic::transport::{Certificate, Endpoint, Identity, Server, ServerTlsConfig};
 use tonic_health::pb::{HealthCheckRequest, health_client::HealthClient};
 use tonic_health::{ServingStatus, server::health_reporter};
 use uuid::Uuid;
@@ -106,6 +112,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let health_address = listener.local_addr()?;
     let (shutdown_sender, shutdown_receiver) = oneshot::channel();
     let (monitor_shutdown_sender, monitor_shutdown_receiver) = watch::channel(false);
+    let (grpc_shutdown_sender, grpc_shutdown_receiver) = watch::channel(false);
     let monitor = tokio::spawn(monitor_database_readiness(
         pool.clone(),
         reporter.clone(),
@@ -113,6 +120,17 @@ async fn run() -> Result<(), Box<dyn Error>> {
         runtime_configuration.health_check_timeout,
         monitor_shutdown_receiver,
     ));
+    let grpc = match runtime_configuration.grpc {
+        Some(grpc_configuration) => Some(tokio::spawn(run_core_grpc_server(
+            pool.clone(),
+            grpc_configuration.listen_address,
+            grpc_configuration.server_cert_file,
+            grpc_configuration.server_key_file,
+            grpc_configuration.client_ca_cert_file,
+            grpc_shutdown_receiver,
+        ))),
+        None => None,
+    };
 
     tracing::info!(
         event = "service.started",
@@ -130,7 +148,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .trace_fn(health_request_span)
         .add_service(health_service)
         .serve_with_incoming_shutdown(incoming, async {
-            let _ = shutdown_receiver.await;
+            if shutdown_receiver.await.is_err() {
+                tracing::error!(
+                    event = "service.shutdown_signal.failed",
+                    component = "backend-core",
+                    operation = "health_server.shutdown",
+                    dependency = "shutdown_channel",
+                );
+            }
         });
     tokio::pin!(server);
 
@@ -142,6 +167,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
             reporter.set_service_status(READINESS_SERVICE, ServingStatus::NotServing).await;
             reporter.set_service_status("", ServingStatus::NotServing).await;
             monitor_shutdown_sender.send(true)?;
+            if grpc.is_some() {
+                grpc_shutdown_sender.send(true)?;
+            }
             shutdown_sender.send(()).map_err(|_| io::Error::other("health server shutdown channel closed"))?;
             server.await?;
         }
@@ -158,6 +186,23 @@ async fn run() -> Result<(), Box<dyn Error>> {
         return Err(Box::new(error));
     }
 
+    if let Some(grpc) = grpc {
+        match grpc.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(error),
+            Err(error) => {
+                tracing::error!(
+                    event = "service.grpc_server.join_failed",
+                    component = "backend-core",
+                    operation = "grpc.server.stop",
+                    result = "failure",
+                    failure_class = "task_join"
+                );
+                return Err(Box::new(error));
+            }
+        }
+    }
+
     pool.close().await;
     tracing::info!(
         event = "service.stopped",
@@ -166,6 +211,41 @@ async fn run() -> Result<(), Box<dyn Error>> {
         service = "backend-core",
         result = "success"
     );
+    Ok(())
+}
+
+async fn run_core_grpc_server(
+    pool: PgPool,
+    listen_address: std::net::SocketAddr,
+    server_cert_file: PathBuf,
+    server_key_file: PathBuf,
+    client_ca_cert_file: PathBuf,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let server_certificate = std::fs::read(server_cert_file)?;
+    let server_key = std::fs::read(server_key_file)?;
+    let client_ca_certificate = std::fs::read(client_ca_cert_file)?;
+    let tls = ServerTlsConfig::new()
+        .identity(Identity::from_pem(server_certificate, server_key))
+        .client_ca_root(Certificate::from_pem(client_ca_certificate))
+        .client_auth_optional(false);
+
+    let identity = authentication_grpc_from_env(pool.clone())?;
+    let tenancy = CoreTenancyAccessGrpc::new(CoreTenancyAccess::new(pool));
+    let listener = TcpListener::bind(listen_address).await?;
+    let incoming = TcpListenerStream::new(listener);
+    Server::builder()
+        .tls_config(tls)?
+        .add_service(IdentityAuthenticationServer::new(identity))
+        .add_service(TenancyAccessServer::new(tenancy))
+        .serve_with_incoming_shutdown(incoming, async {
+            while !*shutdown.borrow() {
+                if shutdown.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await?;
     Ok(())
 }
 

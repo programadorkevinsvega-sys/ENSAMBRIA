@@ -70,21 +70,27 @@ SSH path, and runs a one-shot systemd migration unit as the existing restricted
 `ensambria-core-migrator` identity. The migrator requests the existing
 `backend-core` PostgreSQL TLS identity supported by the shared resolver. The
 workflow preflights access to the root-owned PostgreSQL SSM broker and existing
-CORE TLS files, but that remote preflight has not run yet. It applies only the
-PLATFORM-owned schemas; it does not start the PLATFORM runtime or this local
-E2E. The artifact has its own versioned path, separate from the CORE/BUSINESS
-release directory. If migration execution fails, the workflow fails without
-attempting a database rollback; inspect migration state and prepare a forward
-recovery before retrying.
+CORE TLS files. That preflight succeeded in run `50255908538`. It applies only
+the PLATFORM-owned schemas; it does not start the PLATFORM runtime or this
+local E2E. The artifact has its own versioned path, separate from the
+CORE/BUSINESS release directory. If migration execution fails, the workflow
+fails without attempting a database rollback; inspect migration state and
+prepare a forward recovery before retrying.
 
 **Status:** run `50251848053` was dispatched on 2026-12-18 but failed before
 `systemctl start`: the unit was not loaded when the deployment helper called
 `systemctl reset-failed`. The run installed a versioned migration artifact,
 service unit, and `current` symlink on the staging host, but did not start the
-migrator or apply DDL/grants. A follow-up fix is pending in a new PR. Do not
-manually apply DDL or treat this failed run as acceptance. The local E2E runner
-never applies migrations or repairs staging state; it fails before creating
-test records if the required schemas or grants are absent.
+migrator. PR #82 corrected that first-start behavior. Run `50255908538` then
+completed successfully on `main` commit
+`cd2521645d2174e08a7c78fda3b2c653c40d930f` and applied the PLATFORM
+migrations. Do not treat that run as acceptance of the runtime or E2E. The
+local runner never applies migrations or repairs staging state.
+
+The read-only PostgreSQL ownership audit ran in `50256530076`: its database
+verification step succeeded, but the workflow ended as failed because GitHub
+returned HTTP 403 while publishing the sanitized result to the requesting PR.
+No database change was made by that audit.
 
 PostgreSQL permits the staging VM's loopback connection with TLS client
 verification. The local runner opens a temporary SSH local port-forward to
@@ -99,6 +105,14 @@ owners, add only a separately scoped ENSAMBRIA E2E identity, preserve the
 other project's entry, validate the reload, and do not restart the NATS service.
 Never reuse the deployed CORE identity for local testing.
 
+The local runner's required NATS client certificates
+`nats-core-outbox.crt` and `nats-platform-consumer.crt` are absent. Their
+corresponding local certificate requests exist, but no certificate was issued
+and no shared NATS configuration was changed. The previously reported verbal
+approval from both NATS owners has no persistent approval record available for
+verification. Do not issue certificates or modify NATS until both approvals
+are recorded.
+
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
 consumers or read the stream broadly. An authorized NATS operator must
 pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with
@@ -108,9 +122,10 @@ consumer can only inspect and pull from that exact durable and publish its ACKs;
 it cannot create consumers, manage streams or read other subjects. The runner
 checks the durable configuration before it creates any staging record.
 
-After both NATS project owners' authorization is recorded, map the two local
-NATS certificates to these exact users while preserving all existing users
-and the default-deny policy:
+After both NATS project owners' authorization is recorded and the approved
+certificate issuance/configuration path is completed using the existing
+requests, map the resulting certificates to these exact users while preserving
+all existing users and the default-deny policy:
 
 ```text
 {
@@ -159,6 +174,16 @@ configuration.
 `ENSAMBRIA_E2E_PRODUCT_ID` must be the UUID of an active staging product whose
 `configuration_version` is 1. This is an identifier, not a credential.
 
+The PostgreSQL runtime preflight has now succeeded through a temporary local
+SSH tunnel, using the existing runtime credentials and TLS identities. The
+product-catalog role can read its authorized active-catalog view but cannot
+use the tenant-onboarding schema or read the underlying `products` table. The
+tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
+its Inbox and onboarding tables and cannot use the product-catalog schema.
+Direct zero-row access checks passed for the required view/tables. A
+read-only lookup returned no active staging product at configuration version
+1; no product was created or activated.
+
 ## Run
 
 From the repository root:
@@ -184,6 +209,9 @@ clean commit.
   projection to staging. These business records are retained as evidence.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
+- The E2E has not been run: the required local NATS certificates and an active
+  staging product at configuration version 1 are still missing. No staging
+  E2E records have been written.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

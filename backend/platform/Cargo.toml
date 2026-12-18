@@ -11,6 +11,10 @@ ensambria-platform-product-catalog-contracts = { path = "../platform-product-cat
 ensambria-shared-cache = { path = "../shared-cache" }
 ensambria-platform-contract = { path = "../platform-contract" }
 ensambria-event-bus = { path = "../event-bus" }
+ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
+ensambria-core-identity-auth-contracts = { path = "../core-identity-auth-contracts" }
+ensambria-core-tenancy-contracts = { path = "../core-tenancy-contracts" }
+axum = "0.8.9"
 futures-util = "0.3"
 ring = "0.17.14"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
@@ -21,7 +25,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 http = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "json"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "json", "migrate"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 
 [dev-dependencies]

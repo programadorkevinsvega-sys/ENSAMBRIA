@@ -1,81 +1,164 @@
 # Manual CORE -> PLATFORM staging E2E
 
-This is an operator-invoked staging acceptance test. It is deliberately not called
-by GitHub Actions, deployment workflows, or systemd.
+This operator-invoked acceptance test builds and runs every E2E binary on the
+local workstation. Staging VMs provide only PostgreSQL, NATS and AWS-backed
+configuration; no source or executable is uploaded, and no test process runs
+on a VM. GitHub Actions, deployment workflows and systemd do not invoke it.
 
 ## What it proves
 
 - Creates one fresh tenant through CORE's real tenant lifecycle transaction.
-- Verifies its Outbox row, then runs the repository's real Outbox relay against
-  the staging PostgreSQL and staging JetStream.
-- Crashes the relay after JetStream PubAck and restarts it after lease expiry.
-- Runs the real PLATFORM consumer with a dedicated, uniquely named durable that
-  starts after the stream's current last sequence. It does not attach to or move
-  the regular PLATFORM durable consumer's offset.
-- Crashes the consumer before the Inbox transaction, then after Inbox/onboarding
-  commit but before ACK, and verifies redelivery takes the duplicate path.
-- Asserts exactly one applied Inbox row and exactly one onboarding projection.
+- Verifies its Outbox row, then runs the real Outbox relay against staging
+  PostgreSQL and JetStream.
+- Stops the relay after JetStream PubAck, waits for lease expiry, and restarts
+  it locally.
+- Runs the real PLATFORM consumer with a unique durable starting after the
+  stream's current last sequence, without moving the regular consumer offset.
+- Stops the consumer before the Inbox transaction and after Inbox/onboarding
+  commit but before ACK; verifies redelivery takes the duplicate path.
+- Asserts exactly one published Outbox event, applied Inbox row and onboarding
+  projection.
 
-## Requirements
+## Requirements and credentials
 
-Run from a clean local ENSAMBRIA checkout with SSH access to the staging VM.
-The VM needs Rust/Cargo, PostgreSQL `psql`, NATS CLI (`nats`), `jq`, `pgrep`,
-and access to the real staging PostgreSQL and JetStream endpoints.
+Run from the repository root with Cargo, `psql`, AWS CLI v2, OpenSSL, SSH and
+`jq`. Tailscale must be connected. Do not start local containers or point the
+test at CI services.
 
-Create a shell-compatible env file on the VM, readable by the SSH account. Do
-not commit it. It must contain:
+The test uses the dedicated local Roles Anywhere profile
+`ensambria-staging-local-e2e`, never the administrative `default` profile.
+That role may read only the staging PostgreSQL parameters and public step-ca CA
+parameters required by this test. Each SSM credential is resolved in memory;
+no database URL or password is written to `.env`, a repository file, a report,
+or a command-line argument. Local private keys stay outside the repository in
+`~/.config/ensambria/staging-e2e/` with owner-only permissions. Do not copy VM
+keys or reuse the deployed `app-principal`, CORE, PLATFORM or NATS identities.
 
-- `ENSAMBRIA_ENVIRONMENT=staging`
-- `CORE_TENANT_DATABASE_URL`
-- `CORE_OUTBOX_DATABASE_URL`
-- `PLATFORM_EVENT_DATABASE_URL`
-- `PLATFORM_VERIFY_DATABASE_URL`
-- `ENSAMBRIA_NATS_URL`
-- `ENSAMBRIA_E2E_PRODUCT_ID`: UUID of an active staging product whose
-  `configuration_version` is 1.
+The owner explicitly authorized a one-time bootstrap using the local AWS
+`default` profile after verifying it resolves to account `939529920494` root.
+This exception is limited to creating the dedicated local test identity and
+its scoped IAM Roles Anywhere resources; it is not used by the E2E runner or
+application workloads. Verify the AWS caller before any bootstrap operation.
 
-Use the actual staging credentials and endpoints. Do not point these variables
-at CI containers, local Docker services, or production. The env file is sourced
-as shell code and therefore must be owned/managed by the staging operator.
+The PLATFORM PostgreSQL roles already exist in staging, but their SSM
+`SecureString` parameters must exist before this test can run. Provision only
+`platform_product_catalog_runtime` and `platform_tenant_onboarding_runtime`;
+do not rotate CORE or BUSINESS credentials. Use the existing PostgreSQL
+credential provisioner in its credentials-only, explicit-role mode.
+
+The matching PLATFORM migrations must already be applied to staging through a
+dedicated, authorized PLATFORM release path. The repository currently has no
+verified PLATFORM staging deployment workflow or target; do not use the CORE
+deployment workflow or apply DDL manually as a substitute. The local E2E runner
+does not apply DDL or repair staging schema state; it fails before creating
+test records if the required schemas or tables are absent.
+
+PostgreSQL permits the staging VM's loopback connection with TLS client
+verification. The local runner opens a temporary SSH local port-forward to
+PostgreSQL loopback and keeps the original database hostname for `verify-full`
+certificate validation. It does not broaden PostgreSQL network access or run
+SQL from the VM.
+
+NATS is reachable at `redis.tail4eafc5.ts.net:4222`; this hostname matches the
+server certificate. The NATS authorization configuration is shared with
+another project. Before changing it, obtain authorization from both project
+owners, add only a separately scoped ENSAMBRIA E2E identity, preserve the
+other project's entry, validate the reload, and do not restart the NATS service.
+Never reuse the deployed CORE identity for local testing.
+
+The local PLATFORM identity must not be allowed to create arbitrary JetStream
+consumers or read the stream broadly. An authorized NATS operator must
+pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with
+filter `ensambria.core.tenant.created.v1`, delivery policy `new`, explicit ACK,
+2-second ACK wait, maximum 12 deliveries and 100 pending ACKs. The local
+consumer can only inspect and pull from that exact durable and publish its ACKs;
+it cannot create consumers, manage streams or read other subjects. The runner
+checks the durable configuration before it creates any staging record.
+
+Map the two local NATS certificates to these exact users while preserving all
+existing users and the default-deny policy:
+
+```text
+{
+  user: "CN=ensambria-staging-core-outbox-e2e,O=ENSAMBRIA Staging"
+  permissions: {
+    publish: { allow: ["ensambria.core.tenant.created.v1"] }
+    subscribe: { allow: ["_INBOX.>"] }
+  }
+},
+{
+  user: "CN=ensambria-staging-platform-tenant-consumer-e2e,O=ENSAMBRIA Staging"
+  permissions: {
+    publish: {
+      allow: [
+        "$JS.API.CONSUMER.INFO.ENSAMBRIA.ensambria-staging-local-e2e",
+        "$JS.API.CONSUMER.MSG.NEXT.ENSAMBRIA.ensambria-staging-local-e2e",
+        "$JS.ACK.ENSAMBRIA.ensambria-staging-local-e2e.>"
+      ]
+    }
+    subscribe: { allow: ["_INBOX.>"] }
+  }
+}
+```
+
+Do not grant `$JS.API.>`, consumer creation, stream administration, wildcard
+event subjects or any permission to the other project's users.
+
+An operator with the approved NATS administration identity can create it with:
+
+```bash
+nats --server tls://redis.tail4eafc5.ts.net:4222 \
+  --tlsca "$AUTHORIZED_NATS_CA_FILE" \
+  --tlscert "$AUTHORIZED_NATS_ADMIN_CERT" \
+  --tlskey "$AUTHORIZED_NATS_ADMIN_KEY" \
+  consumer add ENSAMBRIA ensambria-staging-local-e2e \
+  --filter ensambria.core.tenant.created.v1 \
+  --deliver new --ack explicit --pull --wait 2s \
+  --max-deliver 12 --max-pending 100 --defaults
+```
+
+Keep the administration identity outside the repository and do not use it as
+the E2E runtime identity. If the durable already exists, the operator should
+inspect it rather than replace it; the E2E runner refuses a mismatched
+configuration.
+
+`ENSAMBRIA_E2E_PRODUCT_ID` must be the UUID of an active staging product whose
+`configuration_version` is 1. This is an identifier, not a credential.
 
 ## Run
 
 From the repository root:
 
 ```bash
-ENSAMBRIA_STAGING_SSH_TARGET=deploy@staging-host \
-ENSAMBRIA_STAGING_ENV_FILE=/etc/apps/ensambria/manual-e2e.env \
+AWS_PROFILE=ensambria-staging-local-e2e \
+ENSAMBRIA_E2E_PRODUCT_ID=<active-staging-product-uuid> \
 bash scripts/manual-staging-core-platform-e2e.sh
 ```
 
-Optionally set `ENSAMBRIA_STAGING_EXPECTED_HOSTNAME` to enforce an exact VM
-hostname. SSH host-key verification is strict; provision the VM host key in
-the local known_hosts file first.
-
-The launcher asks for the exact confirmation `RUN-STAGING-E2E`. It uploads a
-temporary source snapshot, builds debug binaries on the VM (fault injection is
-debug-build-only), runs the scenario, copies the report into
-`reports/manual-staging-e2e/` locally, and removes the temporary upload.
+The runner verifies the account and role, obtains only the required SSM
+parameters without displaying values, builds the debug fault-injection binaries
+locally, and prompts for the exact confirmation `RUN-STAGING-E2E` before
+creating staging records. It then starts the local PostgreSQL tunnel and runs
+the relay and consumer locally. The report records the source commit,
+worktree state and test outcomes, but never connection strings or credentials.
+A dirty-worktree run validates those exact local artifacts, not acceptance of a
+clean commit.
 
 ## Safety boundaries
 
-- This writes one real test tenant, one Outbox event, one Inbox row and one
-  onboarding projection into staging. Those records are retained as evidence;
-  the script does not delete business data.
-- It does not restart PostgreSQL, Redis, NATS nodes, systemd services, or the
-  deployed CORE/BUSINESS services.
-- It refuses to run if the environment marker is not exactly `staging`, the
-  database name looks production-like, the selected product is not active,
-  an Outbox relay process is already running, or pre-existing pending/expired
-  Outbox events exist.
-- It requires NATS CLI to snapshot the stream's last sequence and creates a
-  separate durable starting at the next sequence, leaving the normal PLATFORM
-  durable consumer untouched. Run during a quiet staging window: concurrent
-  tenant-created events on the same subject can still share the next sequence.
-- The temporary durable is retained for audit and can be inspected in JetStream.
-- A failure does not imply rollback of the test tenant or its committed rows;
-  inspect the report and staging records before retrying.
+- The test writes one real tenant, Outbox event, Inbox row and onboarding
+  projection to staging. These business records are retained as evidence.
+- It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
+  services. It does not compile or execute test binaries on any VM.
+- It refuses to run outside staging, against production-like database names,
+  with an inactive product, an already-running local Outbox relay, or
+  pre-existing pending/expired CORE Outbox events.
+- It reuses the dedicated `DeliverPolicy::New` durable, leaving the regular
+  PLATFORM durable untouched. Run in a quiet staging window because concurrent
+  tenant-created events on the same subject can be delivered to this consumer.
+- The test durable is retained for audit and can be inspected in JetStream.
+- A failure does not roll back already committed staging records. Inspect the
+  report and staging rows before retrying.
 
-This is separate from CI's ephemeral PostgreSQL/Redis/NATS integration
-infrastructure and separate from CD's staging deployment. No CI/CD workflow
-references either manual script.
+This is separate from CI's isolated PostgreSQL/Redis/NATS integration services
+and from CD's staging deployment. No CI/CD workflow invokes the manual runner.

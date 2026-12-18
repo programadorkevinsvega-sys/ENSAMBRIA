@@ -50,6 +50,13 @@ pub struct EmailMessage {
     pub text_body: String,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AuthenticatedAccessContext {
+    pub identity_id: Uuid,
+    pub session_id: Uuid,
+    pub authenticated_at_unix: i64,
+}
+
 impl fmt::Debug for EmailMessage {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -600,20 +607,48 @@ impl<D: EmailDelivery> AuthenticationService<D> {
         &self,
         presented: &str,
     ) -> Result<Uuid, AuthenticationError> {
+        Ok(self
+            .authenticate_access_token_context(presented)
+            .await?
+            .identity_id)
+    }
+
+    pub async fn authenticate_access_token_context(
+        &self,
+        presented: &str,
+    ) -> Result<AuthenticatedAccessContext, AuthenticationError> {
+        let now = i64::try_from(unix_time_now()?).map_err(|_| AuthenticationError::Cryptography)?;
         let hash = SessionTokenHash::from_presented(presented)
             .map_err(|_| AuthenticationError::InvalidAccessToken)?;
-        let record: Option<(Uuid, bool, bool, String)> = sqlx::query_as(
-            "SELECT identity_id, (access_expires_at > clock_timestamp()), (revoked_at IS NULL AND refresh_expires_at > clock_timestamp()), identity_status FROM core_identity_auth.auth_find_access_session($1)",
+        let record: Option<(Uuid, Uuid, i64, i64, bool, String)> = sqlx::query_as(
+            "SELECT session_id, identity_id, \
+                    extract(epoch FROM access_expires_at)::bigint, \
+                    extract(epoch FROM refresh_expires_at)::bigint, \
+                    revoked_at IS NULL, identity_status \
+             FROM core_identity_auth.auth_find_access_session($1)",
         )
         .bind(hash.as_bytes())
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthenticationError::Storage)?;
         match record {
-            Some((identity_id, access_valid, session_valid, status))
-                if access_valid && session_valid && status == "active" =>
+            Some((
+                session_id,
+                identity_id,
+                access_expires_at,
+                refresh_expires_at,
+                not_revoked,
+                status,
+            )) if access_expires_at > now
+                && refresh_expires_at > now
+                && not_revoked
+                && status == "active" =>
             {
-                Ok(identity_id)
+                Ok(AuthenticatedAccessContext {
+                    identity_id,
+                    session_id,
+                    authenticated_at_unix: now,
+                })
             }
             _ => Err(AuthenticationError::InvalidAccessToken),
         }

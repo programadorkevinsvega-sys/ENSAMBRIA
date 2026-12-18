@@ -440,18 +440,10 @@ jobs:
           psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" \
             -v ON_ERROR_STOP=1 \
             -f backend/platform/migrations/bootstrap/00000000000000_platform_schema.sql
-          psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" \
-            -v ON_ERROR_STOP=1 \
-            -c "SET ROLE platform_product_catalog_schema_owner" \
-            -f backend/platform/migrations/20261122000001_platform_product_catalog.sql
-          psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" \
-            -v ON_ERROR_STOP=1 \
-            -c "SET ROLE platform_tenant_onboarding_schema_owner" \
-            -f backend/platform/migrations/20261122000002_platform_tenant_onboarding_inbox.sql
-          psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" \
-            -v ON_ERROR_STOP=1 \
-            -c "SET ROLE platform_product_catalog_schema_owner" \
-            -f backend/platform/migrations/20261124000003_platform_saas_subscriptions.sql
+          MIGRATIONS_DATABASE_URL="postgres://core_migrator@127.0.0.1:5432/ensambria_core_test" \
+            cargo run --locked --package ensambria-platform --bin platform-migrate -- backend/platform/migrations
+          MIGRATIONS_DATABASE_URL="postgres://core_migrator@127.0.0.1:5432/ensambria_core_test" \
+            cargo run --locked --package ensambria-platform --bin platform-migrate -- backend/platform/migrations
           psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" -v ON_ERROR_STOP=1 <<'SQL'
           SET ROLE platform_product_catalog_schema_owner;
           BEGIN;

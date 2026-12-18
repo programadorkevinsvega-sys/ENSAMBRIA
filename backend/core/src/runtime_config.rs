@@ -1,11 +1,20 @@
-use std::{env, error::Error, fmt, net::SocketAddr, str::FromStr, time::Duration};
+use std::{env, error::Error, fmt, net::SocketAddr, path::PathBuf, str::FromStr, time::Duration};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CoreRuntimeConfiguration {
     pub health_listen_address: SocketAddr,
     pub health_check_interval: Duration,
     pub health_check_timeout: Duration,
     pub metrics_listen_address: SocketAddr,
+    pub grpc: Option<CoreGrpcRuntimeConfiguration>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreGrpcRuntimeConfiguration {
+    pub listen_address: SocketAddr,
+    pub server_cert_file: PathBuf,
+    pub server_key_file: PathBuf,
+    pub client_ca_cert_file: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -13,6 +22,7 @@ pub enum CoreRuntimeConfigurationError {
     MissingVariable(&'static str),
     InvalidVariable(&'static str),
     AddressMustBeLoopback(&'static str),
+    GrpcConfigurationIncomplete,
     HealthCheckIntervalMustBePositive,
     HealthCheckTimeoutMustBePositive,
 }
@@ -32,6 +42,9 @@ impl fmt::Display for CoreRuntimeConfigurationError {
                     "environment variable {name} must use a loopback address"
                 )
             }
+            Self::GrpcConfigurationIncomplete => formatter.write_str(
+                "CORE gRPC listener address, server certificate, server key, and client CA must be configured together",
+            ),
             Self::HealthCheckIntervalMustBePositive => {
                 formatter.write_str("CORE_HEALTH_CHECK_INTERVAL_MS must be positive")
             }
@@ -48,8 +61,12 @@ impl CoreRuntimeConfiguration {
     pub fn from_env() -> Result<Self, CoreRuntimeConfigurationError> {
         let health_listen_address = parse_loopback_address("CORE_HEALTH_LISTEN_ADDRESS")?;
         let metrics_listen_address = parse_loopback_address("CORE_METRICS_LISTEN_ADDRESS")?;
+        let grpc_listen_address = parse_optional_service_address("CORE_GRPC_LISTEN_ADDRESS")?;
         let health_check_interval_ms = parse_required::<u64>("CORE_HEALTH_CHECK_INTERVAL_MS")?;
         let health_check_timeout_ms = parse_required::<u64>("CORE_HEALTH_CHECK_TIMEOUT_MS")?;
+        let grpc_server_cert_file = parse_optional_path("CORE_GRPC_SERVER_CERT_FILE")?;
+        let grpc_server_key_file = parse_optional_path("CORE_GRPC_SERVER_KEY_FILE")?;
+        let grpc_client_ca_cert_file = parse_optional_path("CORE_GRPC_CLIENT_CA_CERT_FILE")?;
 
         if health_check_interval_ms == 0 {
             return Err(CoreRuntimeConfigurationError::HealthCheckIntervalMustBePositive);
@@ -63,6 +80,12 @@ impl CoreRuntimeConfiguration {
             health_check_interval: Duration::from_millis(health_check_interval_ms),
             health_check_timeout: Duration::from_millis(health_check_timeout_ms),
             metrics_listen_address,
+            grpc: build_grpc_configuration(
+                grpc_listen_address,
+                grpc_server_cert_file,
+                grpc_server_key_file,
+                grpc_client_ca_cert_file,
+            )?,
         })
     }
 }
@@ -73,6 +96,59 @@ fn parse_loopback_address(name: &'static str) -> Result<SocketAddr, CoreRuntimeC
         env::VarError::NotUnicode(_) => CoreRuntimeConfigurationError::InvalidVariable(name),
     })?;
     parse_loopback_address_value(name, &value)
+}
+
+fn parse_optional_service_address(
+    name: &'static str,
+) -> Result<Option<SocketAddr>, CoreRuntimeConfigurationError> {
+    match env::var(name) {
+        Ok(value) => parse_service_address_value(name, &value).map(Some),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => {
+            Err(CoreRuntimeConfigurationError::InvalidVariable(name))
+        }
+    }
+}
+
+fn parse_service_address_value(
+    name: &'static str,
+    value: &str,
+) -> Result<SocketAddr, CoreRuntimeConfigurationError> {
+    let address = SocketAddr::from_str(value)
+        .map_err(|_| CoreRuntimeConfigurationError::InvalidVariable(name))?;
+    if address.port() == 0 {
+        return Err(CoreRuntimeConfigurationError::InvalidVariable(name));
+    }
+
+    Ok(address)
+}
+
+fn build_grpc_configuration(
+    listen_address: Option<SocketAddr>,
+    server_cert_file: Option<PathBuf>,
+    server_key_file: Option<PathBuf>,
+    client_ca_cert_file: Option<PathBuf>,
+) -> Result<Option<CoreGrpcRuntimeConfiguration>, CoreRuntimeConfigurationError> {
+    match (
+        listen_address,
+        server_cert_file,
+        server_key_file,
+        client_ca_cert_file,
+    ) {
+        (None, None, None, None) => Ok(None),
+        (
+            Some(listen_address),
+            Some(server_cert_file),
+            Some(server_key_file),
+            Some(client_ca_cert_file),
+        ) => Ok(Some(CoreGrpcRuntimeConfiguration {
+            listen_address,
+            server_cert_file,
+            server_key_file,
+            client_ca_cert_file,
+        })),
+        _ => Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete),
+    }
 }
 
 fn parse_loopback_address_value(
@@ -102,9 +178,29 @@ fn parse_required<T: FromStr>(name: &'static str) -> Result<T, CoreRuntimeConfig
         .map_err(|_| CoreRuntimeConfigurationError::InvalidVariable(name))
 }
 
+fn parse_optional_path(
+    name: &'static str,
+) -> Result<Option<PathBuf>, CoreRuntimeConfigurationError> {
+    match env::var(name) {
+        Ok(value) if value.trim().is_empty() => {
+            Err(CoreRuntimeConfigurationError::InvalidVariable(name))
+        }
+        Ok(value) => Ok(Some(PathBuf::from(value))),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => {
+            Err(CoreRuntimeConfigurationError::InvalidVariable(name))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CoreRuntimeConfigurationError, parse_loopback_address_value};
+    use std::path::PathBuf;
+
+    use super::{
+        CoreRuntimeConfigurationError, build_grpc_configuration, parse_loopback_address_value,
+        parse_service_address_value,
+    };
 
     #[test]
     fn rejects_non_loopback_listener_addresses() {
@@ -126,6 +222,41 @@ mod tests {
             result,
             Err(CoreRuntimeConfigurationError::InvalidVariable(
                 "CORE_HEALTH_LISTEN_ADDRESS"
+            ))
+        );
+    }
+
+    #[test]
+    fn optional_grpc_listener_requires_complete_mtls_configuration() {
+        assert_eq!(build_grpc_configuration(None, None, None, None), Ok(None));
+        assert_eq!(
+            build_grpc_configuration(Some("10.0.0.5:22081".parse().unwrap()), None, None, None),
+            Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete)
+        );
+        assert_eq!(
+            build_grpc_configuration(
+                Some("10.0.0.5:22081".parse().unwrap()),
+                Some(PathBuf::from("/etc/ensambria/service.crt")),
+                Some(PathBuf::from("/etc/ensambria/service.key")),
+                Some(PathBuf::from("/etc/ensambria/ca.crt")),
+            )
+            .unwrap()
+            .unwrap()
+            .listen_address,
+            "10.0.0.5:22081".parse().unwrap()
+        );
+    }
+
+    #[test]
+    fn grpc_listener_accepts_private_interface_and_rejects_ephemeral_port() {
+        assert_eq!(
+            parse_service_address_value("CORE_GRPC_LISTEN_ADDRESS", "10.0.0.5:22081"),
+            Ok("10.0.0.5:22081".parse().unwrap())
+        );
+        assert_eq!(
+            parse_service_address_value("CORE_GRPC_LISTEN_ADDRESS", "10.0.0.5:0"),
+            Err(CoreRuntimeConfigurationError::InvalidVariable(
+                "CORE_GRPC_LISTEN_ADDRESS"
             ))
         );
     }

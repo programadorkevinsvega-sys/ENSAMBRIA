@@ -1,0 +1,36 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=5
+Description=ENSAMBRIA PLATFORM runtime
+After=network.target
+
+[Service]
+Type=simple
+User=ensambria-platform
+Group=ensambria-platform
+WorkingDirectory=/opt/apps/ensambria
+EnvironmentFile=/etc/apps/ensambria/platform/.env
+Environment=ENSAMBRIA_ENV=staging
+UnsetEnvironment=POSTGRES_SECRET_ID DATABASE_URL MIGRATIONS_DATABASE_URL
+ExecStart=/opt/apps/ensambria/current/platform
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SupplementaryGroups=ensambria-core-artifacts ensambria-platform-db-client
+
+[Install]
+WantedBy=multi-user.target

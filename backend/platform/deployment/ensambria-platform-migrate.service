@@ -1,0 +1,34 @@
+[Unit]
+StartLimitIntervalSec=300
+StartLimitBurst=5
+Description=ENSAMBRIA PLATFORM migration runner
+After=network.target
+
+[Service]
+Type=oneshot
+User=ensambria-core-migrator
+Group=ensambria-core-migrator
+WorkingDirectory=/opt/apps/ensambria
+EnvironmentFile=/etc/apps/ensambria/platform/.env
+Environment=ENSAMBRIA_ENV=staging
+UnsetEnvironment=POSTGRES_SECRET_ID DATABASE_URL MIGRATIONS_DATABASE_URL
+ExecStart=/opt/apps/ensambria/current/platform-migrate /opt/apps/ensambria/current/platform-migrations
+RemainAfterExit=yes
+TimeoutStartSec=90s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client
+
+[Install]
+WantedBy=multi-user.target

@@ -237,7 +237,10 @@ temporary_link_created=1
 mv -Tf "$temporary_link" "$current_link"
 temporary_link_created=0
 
-systemctl reset-failed "$service_name" >/dev/null
+failed_unit="$(systemctl list-units --failed --all --plain --no-legend "$service_name")"
+if [[ -n "$failed_unit" ]]; then
+    systemctl reset-failed "$service_name" >/dev/null
+fi
 if ! systemctl start "$service_name"; then
     result="$(systemctl show "$service_name" --property=Result --value)"
     status="$(systemctl show "$service_name" --property=ExecMainStatus --value)"

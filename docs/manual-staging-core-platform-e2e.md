@@ -56,10 +56,10 @@ architecture. Read-only inspection confirmed CORE and BUSINESS services on
 that host, but no installed PLATFORM migration unit or artifact. This staging
 co-location is recorded as an environment exception in the phase register.
 
-The dedicated workflow under review in PR #81, `ENSAMBRIA PLATFORM staging
-migrations`, is manual and restricted to `main` and the existing
-`core-staging` GitHub Environment. That environment currently has no
-reviewer-protection rules.
+The dedicated workflow `ENSAMBRIA PLATFORM staging migrations` was integrated
+through PR #81 and is active on GitHub. It is manual and restricted to `main`
+and the existing `core-staging` GitHub Environment. That environment currently
+has no reviewer-protection rules.
 Before connecting to staging, it requires a successful `Repository quality`
 push run for the exact checked-out `main` commit. Dispatch it only after the
 authorized operator enters the exact confirmation
@@ -77,12 +77,14 @@ release directory. If migration execution fails, the workflow fails without
 attempting a database rollback; inspect migration state and prepare a forward
 recovery before retrying.
 
-**Status:** this workflow implementation is in draft PR #81 but is not yet
-integrated or executed. Until it is integrated and its manual staging run
-succeeds, do not apply DDL manually or use the CORE deployment workflow as a
-substitute. The local E2E runner never applies migrations or repairs staging
-state; it fails before creating test records if the required schemas or grants
-are absent.
+**Status:** run `50251848053` was dispatched on 2026-12-18 but failed before
+`systemctl start`: the unit was not loaded when the deployment helper called
+`systemctl reset-failed`. The run installed a versioned migration artifact,
+service unit, and `current` symlink on the staging host, but did not start the
+migrator or apply DDL/grants. A follow-up fix is pending in a new PR. Do not
+manually apply DDL or treat this failed run as acceptance. The local E2E runner
+never applies migrations or repairs staging state; it fails before creating
+test records if the required schemas or grants are absent.
 
 PostgreSQL permits the staging VM's loopback connection with TLS client
 verification. The local runner opens a temporary SSH local port-forward to

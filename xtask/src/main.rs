@@ -444,6 +444,24 @@ fn architecture() -> Result<(), Vec<String>> {
             "PLATFORM product catalog is not owned by its isolated schema/runtime".to_owned(),
         );
     }
+    let initial_product_migration = read(
+        root.join(
+            "backend/platform/migrations/product_catalog/20261219000005_platform_initial_beauty_wellness_product.sql",
+        ),
+        &mut errors,
+    );
+    if !initial_product_migration.contains("01a28854-224f-73e6-9638-9c3ccd7a3ec8")
+        || !initial_product_migration.contains("'beauty-wellness'")
+        || !initial_product_migration
+            .contains("\"domains\":[],\"markets\":[],\"surfaces\":[],\"capabilities\":[]")
+        || !initial_product_migration.contains("'published'")
+        || !initial_product_migration.contains("'active'")
+    {
+        errors.push(
+            "PLATFORM initial product bootstrap must remain technical, empty, published, and active"
+                .to_owned(),
+        );
+    }
     let onboarding_migration = read(
         root.join(
             "backend/platform/migrations/tenant_onboarding/20261122000002_platform_tenant_onboarding_inbox.sql",

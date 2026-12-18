@@ -15,7 +15,7 @@ PLATFORM posee ofertas SaaS versionadas y suscripciones contractuales. CORE cons
 ### Matriz de integración y aceptación
 
 | Frontera | Owner y diseño requerido | Estado/evidencia |
-|---|---|---|
+| --- | --- | --- |
 | PostgreSQL y migraciones | PLATFORM posee schemas, migraciones y tablas de ofertas/suscripciones; rol migrator y roles runtime/worker con grants mínimos. Cada mutación requerida es local y transaccional, con auditoría y Outbox en la misma transacción. | Migraciones/código parciales en la rama; catálogo PostgreSQL, grants negativos y atomicidad real no verificados. |
 | Frontend → HTTP/BFF | La consola global permanece en Fase 5. Para los casos de uso 1.4 se requiere una superficie de aplicación autorizada, sin lógica de dominio en el BFF. Las rutas administrativas de oferta requieren identidad global autorizada y MFA/step-up; una membresía tenant-scoped no concede ese permiso. | Se retiraron del router las rutas de administración de ofertas; las rutas tenant-scoped de suscripciones siguen parciales y sin E2E. No exponer el router actual como capacidad operativa. El alta, versionado y publicación de ofertas quedan bloqueados hasta implementar y probar autorización global reforzada. |
 | PLATFORM → CORE síncrono | Solo consultas/comandos que requieran respuesta inmediata usan contratos públicos versionados y mTLS. CORE autentica y autoriza identidad, tenant, acción y privilegio reforzado antes de emitir contexto válido. El listener debe usar una interfaz de red privada autorizada, nunca exposición pública; la política debe vincular la identidad del certificado al caller permitido. | Cliente mTLS y transporte en desarrollo; MFA/step-up, autorización exacta de caller/certificado y pruebas de identidad no están validados. |

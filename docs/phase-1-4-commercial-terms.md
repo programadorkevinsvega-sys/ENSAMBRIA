@@ -3,7 +3,7 @@
 ## 1. Ficha de la decisión
 
 | Campo | Valor |
-|---|---|
+| --- | --- |
 | Fase | 1.4 |
 | Sistema | PLATFORM (con integración por contrato hacia CORE) |
 | Estado | Propuesta de términos técnicos; aprobación explícita pendiente |
@@ -46,7 +46,7 @@ Esta decisión **no** habilita precios, moneda, impuestos, periodicidad, trial, 
 Nombres del catálogo inicial:
 
 | # | Plan |
-|---|---|
+| --- | --- |
 | 1 | Básico |
 | 2 | Profesional |
 | 3 | Empresarial |
@@ -61,7 +61,7 @@ Reglas:
 ## 5. Términos no aprobados (permanecen deshabilitados)
 
 | Término | Estado |
-|---|---|
+| --- | --- |
 | Precio | No aprobado |
 | Moneda | No aprobado |
 | Impuesto | No aprobado |
@@ -85,7 +85,7 @@ Una suscripción **solo nace mediante una operación explícita y autorizada**. 
 ### 6.2 Estados
 
 | Estado | Descripción |
-|---|---|
+| --- | --- |
 | `activa` | Suscripción vigente y operativa. |
 | `suspendida` | Suscripción detenida temporalmente; conserva su vigencia contractual y puede reactivarse. |
 | `cancelada` | Suscripción terminada por decisión explícita. |
@@ -96,7 +96,7 @@ Una suscripción **solo nace mediante una operación explícita y autorizada**. 
 ### 6.3 Operaciones y transiciones permitidas
 
 | Operación | Estado de origen permitido | Estado resultante | Efecto |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Crear | (no existe) | `activa` | Nace la suscripción con un snapshot de entitlements publicado. |
 | Suspender | `activa` | `suspendida` | Detiene la suscripción sin terminarla. |
 | Reactivar | `suspendida` | `activa` | Reanuda la suscripción. |
@@ -120,7 +120,7 @@ Cualquier transición no listada en esta tabla está **prohibida** y debe rechaz
 El texto aprobado no define los siguientes casos. Mientras no se confirmen, la implementación debe **rechazarlos** (comportamiento seguro por defecto):
 
 | # | Caso | Comportamiento por defecto |
-|---|---|---|
+| --- | --- | --- |
 | 1 | ¿`cancelada` y `expirada` son estados terminales (sin reactivar ni renovar)? | Terminales: toda operación sobre ellas se rechaza. |
 | 2 | ¿Se puede reactivar una suscripción suspendida cuya vigencia ya terminó? | Se rechaza; debe expirar o renovarse primero. |
 | 3 | ¿Quién o qué dispara la expiración (operación manual de un actor o proceso programado)? | Solo mediante operación explícita autorizada, verificando que la vigencia terminó. |
@@ -141,7 +141,7 @@ Estos puntos deben marcarse como **confirmados** o **corregidos** en la aprobaci
 ## 8. Autorización e integridad
 
 | Requisito | Regla |
-|---|---|
+| --- | --- |
 | Actor | Toda operación exige un actor autenticado. |
 | Tenant | Toda operación exige un tenant autenticado. El tenant se **deriva del contexto autorizado**, nunca de un identificador libre enviado por el frontend. |
 | Permiso | El actor debe tener permiso explícito para la operación solicitada. |
@@ -157,7 +157,7 @@ Estos puntos deben marcarse como **confirmados** o **corregidos** en la aprobaci
 Una oferta puede habilitarse **solo si se cumplen los seis criterios**:
 
 | # | Criterio | Evidencia requerida |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Su versión está publicada. | Registro de la versión publicada. |
 | 2 | Su snapshot de entitlements está explícito. | Snapshot versionado asociado a la oferta. |
 | 3 | Su actor y tenant están autorizados. | Prueba de autorización con actor y tenant reales del contexto. |
@@ -191,7 +191,7 @@ El aprobador confirma que:
 ## 12. Registro de aprobación
 
 | Campo | Valor |
-|---|---|
+| --- | --- |
 | Aprobador | Pendiente |
 | Cargo | Pendiente |
 | Fecha | No aprobada |
@@ -201,7 +201,7 @@ El aprobador confirma que:
 ## 13. Glosario
 
 | Término | Significado |
-|---|---|
+| --- | --- |
 | PLATFORM | Sistema que gestiona tenants, ofertas y suscripciones. |
 | CORE | Sistema que evalúa entitlements y aplica los cambios por contrato. |
 | Tenant | Cliente u organización aislada dentro de la plataforma. |

@@ -10,10 +10,10 @@ pub struct CreateTenant {
     /// Product version already validated through the PLATFORM product contract.
     pub validated_product_config_version: i32,
     pub organization_name: String,
-    pub country_code: String,
-    pub currency_code: String,
-    pub locale: String,
-    pub time_zone: String,
+    pub country_code: Option<String>,
+    pub currency_code: Option<String>,
+    pub locale: Option<String>,
+    pub time_zone: Option<String>,
     pub correlation_id: Uuid,
 }
 
@@ -27,10 +27,12 @@ pub async fn create_tenant_with_outbox(
         || input.correlation_id.is_nil()
         || input.validated_product_config_version <= 0
         || input.organization_name.trim().is_empty()
-        || input.country_code.len() != 2
-        || input.currency_code.len() != 3
-        || input.locale.trim().is_empty()
-        || input.time_zone.trim().is_empty()
+        || !valid_regional_context(
+            input.country_code.as_deref(),
+            input.currency_code.as_deref(),
+            input.locale.as_deref(),
+            input.time_zone.as_deref(),
+        )
     {
         return Err(TenantLifecycleError::InvalidInput);
     }
@@ -58,10 +60,10 @@ pub async fn create_tenant_with_outbox(
          VALUES ($1,'provisioning',$2,$3,$4,$5)",
     )
     .bind(input.tenant_id)
-    .bind(&input.country_code)
-    .bind(&input.currency_code)
-    .bind(&input.locale)
-    .bind(&input.time_zone)
+    .bind(input.country_code.as_deref())
+    .bind(input.currency_code.as_deref())
+    .bind(input.locale.as_deref())
+    .bind(input.time_zone.as_deref())
     .execute(&mut *tx)
     .await
     .map_err(|_| TenantLifecycleError::Storage)?;
@@ -73,10 +75,10 @@ pub async fn create_tenant_with_outbox(
     .bind(input.organization_id)
     .bind(input.tenant_id)
     .bind(input.organization_name.trim())
-    .bind(&input.country_code)
-    .bind(&input.currency_code)
-    .bind(&input.locale)
-    .bind(&input.time_zone)
+    .bind(input.country_code.as_deref())
+    .bind(input.currency_code.as_deref())
+    .bind(input.locale.as_deref())
+    .bind(input.time_zone.as_deref())
     .execute(&mut *tx)
     .await
     .map_err(|_| TenantLifecycleError::Storage)?;
@@ -112,6 +114,24 @@ pub async fn create_tenant_with_outbox(
     Ok(event_id)
 }
 
+fn valid_regional_context(
+    country_code: Option<&str>,
+    currency_code: Option<&str>,
+    locale: Option<&str>,
+    time_zone: Option<&str>,
+) -> bool {
+    let valid_code = |value: Option<&str>, length| {
+        value.is_none_or(|value| {
+            value.len() == length && value.bytes().all(|byte| byte.is_ascii_uppercase())
+        })
+    };
+
+    valid_code(country_code, 2)
+        && valid_code(currency_code, 3)
+        && locale.is_none_or(|value| !value.trim().is_empty())
+        && time_zone.is_none_or(|value| !value.trim().is_empty())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TenantLifecycleError {
     InvalidInput,
@@ -127,3 +147,15 @@ impl std::fmt::Display for TenantLifecycleError {
     }
 }
 impl std::error::Error for TenantLifecycleError {}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_regional_context;
+
+    #[test]
+    fn regional_context_can_remain_absent_until_a_market_is_authorized() {
+        assert!(valid_regional_context(None, None, None, None));
+        assert!(!valid_regional_context(Some("co"), None, None, None));
+        assert!(!valid_regional_context(None, Some("COP"), Some(" "), None));
+    }
+}

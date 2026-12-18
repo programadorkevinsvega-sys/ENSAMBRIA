@@ -173,10 +173,10 @@ configuration.
 
 `ENSAMBRIA_E2E_PRODUCT_ID` must be the UUID of an active staging product whose
 `configuration_version` is 1. This is an identifier, not a credential. The
-versioned initial-product migration under preparation defines
+versioned initial-product migration defines
 `01a28854-224f-73e6-9638-9c3ccd7a3ec8` (`beauty-wellness`) for that purpose.
-It is not active in staging until the reviewed migration is integrated and
-applied through the authorized PLATFORM migration workflow. Its empty markets,
+It was applied to staging by migration workflow run `50355004333` from
+`main` SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. Its empty markets,
 domains, surfaces and capabilities do not authorize a commercial launch.
 The E2E tenant and organization are created without country, currency, locale
 or time-zone values; the test does not imply a market authorization.
@@ -187,11 +187,13 @@ product-catalog role can read its authorized active-catalog view but cannot
 use the tenant-onboarding schema or read the underlying `products` table. The
 tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
 its Inbox and onboarding tables and cannot use the product-catalog schema.
-Direct zero-row access checks passed for the required view/tables. A
-read-only lookup returned no active staging product at configuration version
-equal to 1. The initial-product bootstrap is being prepared as a
-PLATFORM-owned, versioned migration; it has not been applied and no product
-was created or activated in staging.
+Direct zero-row access checks passed for the required view/tables. The
+pre-migration read-only lookup found no active staging product at
+configuration version 1. Workflow run `50355004333` subsequently verified
+the migration artifact checksums and reported `platform-migrate: OK` and
+`PLATFORM_MIGRATION=applied` for the initial product migration. An independent
+post-migration read-only lookup of the active catalog has not yet been
+performed.
 
 ## Run
 
@@ -218,10 +220,11 @@ clean commit.
   projection to staging. These business records are retained as evidence.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
-- The E2E has not been run: the required local NATS certificates, persistent
-  approval from both NATS project owners, the pre-created matching durable,
-  and application of the reviewed product bootstrap are still required. No
-  staging E2E records have been written.
+- The E2E has not been run: the required local NATS client certificates are
+  absent, persistent approval from both NATS project owners is not recorded,
+  and the matching durable has not been verified. The product bootstrap
+  migration is applied; no staging E2E tenant, Outbox, Inbox or onboarding
+  records have been written.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

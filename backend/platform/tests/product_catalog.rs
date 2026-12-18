@@ -63,3 +63,34 @@ async fn published_product_catalog_contract_is_readable_by_runtime_role() {
     );
     pool.close().await;
 }
+
+#[tokio::test]
+async fn initial_beauty_wellness_product_is_technical_only() {
+    let database_url = std::env::var("PLATFORM_TEST_DATABASE_URL")
+        .expect("PLATFORM_TEST_DATABASE_URL must be configured by repository CI");
+    let pool = PgPool::connect(&database_url)
+        .await
+        .expect("restricted PLATFORM runtime role must connect");
+    let catalog = ProductCatalog::new(pool.clone());
+    let product_id = Uuid::parse_str("01a28854-224f-73e6-9638-9c3ccd7a3ec8")
+        .expect("initial product UUID must be valid");
+
+    let product = catalog
+        .get_active_product(product_id)
+        .await
+        .expect("initial product lookup must succeed")
+        .expect("initial product must be active");
+
+    assert_eq!(product.product_key, "beauty-wellness");
+    assert_eq!(product.configuration_version, 1);
+    assert_eq!(product.configuration_schema_version, "product-config.v1");
+    assert_eq!(
+        product.configuration["branding"]["displayName"],
+        "Beauty & Wellness"
+    );
+    assert!(product.domains.is_empty());
+    assert!(product.markets.is_empty());
+    assert!(product.surfaces.is_empty());
+    assert!(product.capabilities.is_empty());
+    pool.close().await;
+}

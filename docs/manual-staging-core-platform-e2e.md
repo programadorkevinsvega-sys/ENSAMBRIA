@@ -189,9 +189,9 @@ tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
 its Inbox and onboarding tables and cannot use the product-catalog schema.
 Direct zero-row access checks passed for the required view/tables. A
 read-only lookup returned no active staging product at configuration version
-1. The initial-product bootstrap is being prepared as a PLATFORM-owned,
-versioned migration; it has not been applied and no product was created or
-activated in staging.
+equal to 1. The initial-product bootstrap is being prepared as a
+PLATFORM-owned, versioned migration; it has not been applied and no product
+was created or activated in staging.
 
 ## Run
 
@@ -236,4 +236,6 @@ This is separate from CI's isolated PostgreSQL/Redis/NATS integration services
 and from CD's application deployment. The local E2E uses the existing remote
 PostgreSQL and NATS staging services; it does not deploy or execute backend
 applications on those infrastructure VMs. No CI/CD workflow invokes the
-manual runner.
+manual runner. CI's separate CORE-to-PLATFORM recovery test uses the
+versioned initial product from the PLATFORM migration in its isolated
+PostgreSQL database and passes that product ID explicitly to the test process.

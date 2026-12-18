@@ -1,9 +1,12 @@
 # Manual CORE -> PLATFORM staging E2E
 
 This operator-invoked acceptance test builds and runs every E2E binary on the
-local workstation. Staging VMs provide only PostgreSQL, NATS and AWS-backed
-configuration; no source or executable is uploaded, and no test process runs
-on a VM. GitHub Actions, deployment workflows and systemd do not invoke it.
+local workstation. It reuses the existing remote PostgreSQL and NATS services;
+AWS Systems Manager configuration is read from the workstation through the
+dedicated local identity. The Redis VM is not used by this CORE -> PLATFORM
+flow because the flow has no Redis dependency. No source or executable is
+uploaded, and no test process runs on an infrastructure VM. GitHub Actions,
+deployment workflows and systemd do not invoke it.
 
 ## What it proves
 
@@ -161,4 +164,7 @@ clean commit.
   report and staging rows before retrying.
 
 This is separate from CI's isolated PostgreSQL/Redis/NATS integration services
-and from CD's staging deployment. No CI/CD workflow invokes the manual runner.
+and from CD's application deployment. The local E2E uses the existing remote
+PostgreSQL and NATS staging services; it does not deploy or execute backend
+applications on those infrastructure VMs. No CI/CD workflow invokes the
+manual runner.

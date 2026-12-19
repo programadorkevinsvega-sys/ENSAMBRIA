@@ -22,7 +22,7 @@ PLATFORM posee ofertas SaaS versionadas y suscripciones contractuales. CORE cons
 | Redis | Solo caché TTL si un caso concreto lo necesita; el estado contractual y de entitlements no depende de Redis. | No usarlo para autoridad ni coordinación. N/A para persistencia/ciclo contractual mientras no se identifique una lectura cacheable y segura. |
 | JetStream durable | PLATFORM publica hechos persistidos desde Outbox confirmada; CORE consume el contrato versionado por durable consumer, guarda Inbox y aplica el snapshot de entitlement en su transacción antes del ACK. | Relay parcial; faltan contrato completo, configuración/confirmación real, consumer CORE, Inbox, recuperación y pruebas con PostgreSQL/JetStream reales. |
 | Realtime y recuperación | Las transiciones visibles requieren señal entre réplicas, audiencia/autorización, deduplicación, cursor durable y recuperación REST por snapshot/cursor. El BFF no accede directamente a NATS, Redis ni PostgreSQL. | Gateway, señalización, permisos, cursor/snapshot, reconexión y pruebas multiinstancia no implementados/validados. |
-| Pruebas E2E contra staging | Los binarios de backend/E2E se compilan y ejecutan en la estación local. Se conectan a los servicios remotos existentes: PostgreSQL mediante túnel SSH y NATS JetStream mediante TLS. AWS Systems Manager se consulta desde la estación local con la identidad E2E restringida. Redis no participa en este flujo CORE→PLATFORM porque no existe una dependencia de caché que validar. No se sube ni ejecuta código de aplicación en las VMs de infraestructura. | El runner local implementa este modelo, pero no se ejecutó. Las migraciones iniciales y el bootstrap versionado del producto están aplicados por workflow autorizado; run `50355004333` sobre SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. Los certificados cliente NATS requeridos faltan, las aprobaciones persistentes de ambos owners no están verificadas y el durable no está confirmado. No se escribieron registros E2E en staging. |
+| Pruebas E2E contra staging | Los binarios de backend/E2E se compilan y ejecutan en la estación local. Se conectan a los servicios remotos existentes: PostgreSQL mediante túnel SSH y NATS JetStream mediante TLS. AWS Systems Manager se consulta desde la estación local con la identidad E2E restringida. Redis no participa en este flujo CORE→PLATFORM porque no existe una dependencia de caché que validar. No se sube ni ejecuta código de aplicación en las VMs de infraestructura. | El runner local no se ejecutó. Las migraciones iniciales y el bootstrap versionado del producto están aplicados por workflow autorizado; run `50355004333` sobre SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. Los certificados NATS emitidos pasan la verificación de cadena y propósito, pero sus subjects solo contienen `CN` y no coinciden con el mapeo aprobado `CN+O`; ambos intentos devolvieron `Authorization Violation`. La inspección NATS de solo lectura reportó 0 streams y 0 consumers. El propietario confirma que ambos owners de NATS aprobaron los cambios acotados, pero aún no se ha establecido una identidad autorizada para modificar la configuración compartida. No se modificó NATS ni se escribieron registros E2E en staging. |
 | Despliegue runtime | La arquitectura objetivo conserva backends, BFF y frontends con artefactos, identidades, unidades y ciclos de despliegue independientes. Para staging, el propietario confirmó que la única VM disponible `redis` también aloja procesos de aplicación; esta es una excepción de entorno y no cambia la topología objetivo. La E2E CORE→PLATFORM sigue compilándose y ejecutándose en la estación local contra servicios remotos. | El workflow existente despliega CORE/BUSINESS a `CORE_STAGING_HOST=redis`. El run `50255908538` aplicó las migraciones PLATFORM mediante su artefacto versionado y unidad de migración; no desplegó el runtime PLATFORM ni un frontend. No se verificó un frontend activo. |
 
 No se introducen eventos artificiales ni se usa Redis como fuente de verdad. El runner está diseñado para ejecutar código local contra PostgreSQL y JetStream reales de staging; la disponibilidad de esos servicios no demuestra por sí sola que la prueba haya corrido. No hay evidencia actual para cerrar 1.4; los comandos unitarios/build no sustituyen la ejecución E2E, autorización ni aceptación formal.
@@ -61,12 +61,24 @@ aplicó las migraciones sobre el SHA `3aa45af67da2232c80efd2093bfd8916932569cd`;
 el log registra `platform-migrate: OK` y `PLATFORM_MIGRATION=applied`. No se
 ejecutó una consulta independiente posterior del producto ni la E2E local.
 
-El runner exige certificados locales `nats-core-outbox.crt` y
-`nats-platform-consumer.crt`; ambos faltan, aunque sus solicitudes locales
-existen; las claves privadas locales están presentes con permisos `0600`.
-No se emitieron certificados ni se modificó NATS. No se encontró registro
-persistente de aprobación de ambos owners ni una verificación del durable
-E2E. La prueba sigue bloqueada hasta cumplir los requisitos NATS; el producto
-activo técnico de versión 1 ya fue aplicado por el workflow citado. No se
-ejecutó la E2E ni se escribieron registros de prueba en staging. La fase
+Las solicitudes locales existentes se firmaron y los certificados públicos
+`nats-core-outbox.crt` y `nats-platform-consumer.crt` se instalaron en el
+directorio E2E fuera del repositorio; las claves privadas permanecen locales
+con permisos `0600`. OpenSSL verificó la cadena y el propósito `sslclient`,
+pero los certificados emitidos solo contienen el atributo `CN`, mientras que
+el mapeo NATS documentado requiere `CN` y `O=ENSAMBRIA Staging`. Las conexiones
+TLS alcanzaron NATS, pero ambas recibieron `Authorization Violation`.
+
+El propietario confirmó que ambos owners de NATS aprobaron y autorizó los
+cambios de mínimo privilegio descritos en el manual E2E. La inspección
+sanitizada de la configuración runtime confirmó default-deny, dos usuarios
+existentes y ausencia de los dos usuarios E2E. El endpoint de monitorización
+de JetStream reportó 0 streams y 0 consumers; por ello `ENSAMBRIA` y el durable
+`ensambria-staging-local-e2e` no existen. La configuración aún no se modificó:
+falta establecer una identidad autorizada de administración; además, el perfil
+local `aws-stack-2` no está configurado. La provisión deberá usar el manifiesto
+aprobado existente de 30 días/8 GiB y una réplica, sin alterarlo.
+
+El producto activo técnico de versión 1 ya fue aplicado por el workflow citado.
+No se ejecutó la E2E ni se escribieron registros de prueba en staging. La fase
 permanece abierta.

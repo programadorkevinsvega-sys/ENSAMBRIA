@@ -100,18 +100,29 @@ SQL from the VM.
 
 NATS is reachable at `redis.tail4eafc5.ts.net:4222`; this hostname matches the
 server certificate. The NATS authorization configuration is shared with
-another project. Before changing it, obtain authorization from both project
-owners, add only a separately scoped ENSAMBRIA E2E identity, preserve the
-other project's entry, validate the reload, and do not restart the NATS service.
-Never reuse the deployed CORE identity for local testing.
+another project. The project owner confirmed that both NATS project owners
+approved the scoped changes and explicitly authorized them in this task. This
+is an owner attestation, not an independently collected approval from each
+owner. Preserve the existing users and default-deny policy, add only the two
+separately scoped ENSAMBRIA E2E identities below, validate the reload, and do
+not restart the NATS service. Never reuse the deployed CORE identity for local
+testing.
 
-The local runner's required NATS client certificates
-`nats-core-outbox.crt` and `nats-platform-consumer.crt` are absent. Their
-corresponding local certificate requests exist, but no certificate was issued
-and no shared NATS configuration was changed. The previously reported verbal
-approval from both NATS owners has no persistent approval record available for
-verification. Do not issue certificates or modify NATS until both approvals
-are recorded.
+The existing local CSRs were signed, and the public client certificates were
+copied to `~/.config/ensambria/staging-e2e/`; the private keys remain local with
+mode `0600`. OpenSSL chain and `sslclient` purpose verification passed. The
+issued certificate subjects contain only `CN=...`, while the approved NATS
+identity mapping below requires `CN=...,O=ENSAMBRIA Staging`. A read-only
+connection attempt with each certificate reached NATS TLS but returned
+`Authorization Violation`; neither certificate is authorized yet.
+
+Read-only NATS monitoring reported zero streams and zero consumers, so neither
+the `ENSAMBRIA` stream nor `ensambria-staging-local-e2e` exists. The sanitized
+runtime-authorization check found two existing users, both default-deny rules,
+and neither E2E identity; no NATS configuration has been changed. The local
+`aws-stack-2` profile is unavailable, and no authorized mutation identity has
+been established on this workstation. No staging E2E records have been
+written.
 
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
 consumers or read the stream broadly. An authorized NATS operator must
@@ -122,10 +133,9 @@ consumer can only inspect and pull from that exact durable and publish its ACKs;
 it cannot create consumers, manage streams or read other subjects. The runner
 checks the durable configuration before it creates any staging record.
 
-After both NATS project owners' authorization is recorded and the approved
-certificate issuance/configuration path is completed using the existing
-requests, map the resulting certificates to these exact users while preserving
-all existing users and the default-deny policy:
+After aligning the certificate subjects with the approved identities, add these
+exact users to the runtime authorization secret while preserving all existing
+users and the default-deny policy:
 
 ```text
 {
@@ -151,7 +161,15 @@ all existing users and the default-deny policy:
 ```
 
 Do not grant `$JS.API.>`, consumer creation, stream administration, wildcard
-event subjects or any permission to the other project's users.
+event subjects or any permission to the other project's users. The source of
+truth for the stream is
+[`infra/nats/nats-nativo/streams/ensambria.json`](../infra/nats/nats-nativo/streams/ensambria.json),
+which specifies file storage, one replica, and retention up to 30 days or 8 GiB
+(whichever limit is reached first). Do not substitute different limits or
+defaults. Follow the provisioning procedure in
+[`infra/nats/nats-nativo/README.md`](../infra/nats/nats-nativo/README.md) to
+apply that manifest before creating the durable below. If the stream or durable
+already exists at that time, inspect and compare it; do not replace it.
 
 An operator with the approved NATS administration identity can create it with:
 
@@ -173,10 +191,10 @@ configuration.
 
 `ENSAMBRIA_E2E_PRODUCT_ID` must be the UUID of an active staging product whose
 `configuration_version` is 1. This is an identifier, not a credential. The
-versioned initial-product migration under preparation defines
+versioned initial-product migration defines
 `01a28854-224f-73e6-9638-9c3ccd7a3ec8` (`beauty-wellness`) for that purpose.
-It is not active in staging until the reviewed migration is integrated and
-applied through the authorized PLATFORM migration workflow. Its empty markets,
+It was applied to staging by migration workflow run `50355004333` from
+`main` SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. Its empty markets,
 domains, surfaces and capabilities do not authorize a commercial launch.
 The E2E tenant and organization are created without country, currency, locale
 or time-zone values; the test does not imply a market authorization.
@@ -187,11 +205,13 @@ product-catalog role can read its authorized active-catalog view but cannot
 use the tenant-onboarding schema or read the underlying `products` table. The
 tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
 its Inbox and onboarding tables and cannot use the product-catalog schema.
-Direct zero-row access checks passed for the required view/tables. A
-read-only lookup returned no active staging product at configuration version
-equal to 1. The initial-product bootstrap is being prepared as a
-PLATFORM-owned, versioned migration; it has not been applied and no product
-was created or activated in staging.
+Direct zero-row access checks passed for the required view/tables. The
+pre-migration read-only lookup found no active staging product at
+configuration version 1. Workflow run `50355004333` subsequently verified
+the migration artifact checksums and reported `platform-migrate: OK` and
+`PLATFORM_MIGRATION=applied` for the initial product migration. An independent
+post-migration read-only lookup of the active catalog has not yet been
+performed.
 
 ## Run
 
@@ -218,10 +238,14 @@ clean commit.
   projection to staging. These business records are retained as evidence.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
-- The E2E has not been run: the required local NATS certificates, persistent
-  approval from both NATS project owners, the pre-created matching durable,
-  and application of the reviewed product bootstrap are still required. No
-  staging E2E records have been written.
+- The E2E has not been run: the required local NATS client certificates are
+  issued but their subject does not yet match the approved NATS mapping; NATS
+  returned `Authorization Violation` for both identities, and monitoring
+  reported no streams or consumers. The project owner confirmed both NATS
+  owners' approval, but no authorized mutation identity has yet been
+  established on this workstation. No NATS configuration, stream or durable
+  has been changed or created. The product bootstrap migration is applied; no
+  staging E2E tenant, Outbox, Inbox or onboarding records have been written.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

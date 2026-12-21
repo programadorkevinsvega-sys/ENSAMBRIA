@@ -134,6 +134,10 @@ these issued certificates; however, this differs from the documented and
 owner-approved `CN+O` identity. The alternative mapping has not been approved
 by both owners and must not be applied without that confirmation.
 
+The follow-up search on the step-ca VM found an `ensambria-staging` AWS profile
+but no NATS CLI context or NATS administration certificate in the inspected
+CA/NATS configuration paths. No private key was read or copied.
+
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
 consumers or read the stream broadly. An authorized NATS operator must
 pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with

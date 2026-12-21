@@ -79,8 +79,10 @@ falta establecer una identidad autorizada de administración. La estación no
 tiene el perfil local `aws-stack-2`; en la VM `redis`, el único perfil
 `ensambria-staging` resuelve a `ensambria-staging-app-vm`, no a una identidad de
 administración NATS, y no se encontró certificado/contexto NATS admin en las
-rutas operativas inspeccionadas. No se usará la identidad de aplicación ni una
-identidad NATS de otro proyecto para cambiar la configuración compartida.
+rutas operativas inspeccionadas. En la VM step-ca también se inspeccionó el
+perfil y las rutas de configuración NATS/CA; no se encontró un contexto NATS
+ni certificado de administración. No se usará la identidad de aplicación ni
+una identidad NATS de otro proyecto para cambiar la configuración compartida.
 
 El propietario pidió revisar la alternativa de mapear exactamente los
 subjects `CN`-only emitidos, pero esta alternativa difiere del mapeo

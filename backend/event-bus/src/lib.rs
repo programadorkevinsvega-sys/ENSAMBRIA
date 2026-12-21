@@ -14,6 +14,7 @@ pub async fn connect_jetstream(url: &str) -> Result<jetstream::Context, EventBus
     let tls_paths = tls_file_paths_from_env(url)?;
     let client = match tls_paths {
         Some(paths) => {
+            ensure_rustls_crypto_provider()?;
             async_nats::ConnectOptions::new()
                 .add_root_certificates(paths.ca_bundle)
                 .add_client_certificate(paths.client_certificate, paths.client_private_key)
@@ -24,6 +25,21 @@ pub async fn connect_jetstream(url: &str) -> Result<jetstream::Context, EventBus
         None => async_nats::connect(url).await?,
     };
     Ok(jetstream::new(client))
+}
+
+fn ensure_rustls_crypto_provider() -> Result<(), EventBusError> {
+    if rustls::crypto::CryptoProvider::get_default().is_some() {
+        return Ok(());
+    }
+
+    let initialized = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    if initialized.is_ok() || rustls::crypto::CryptoProvider::get_default().is_some() {
+        return Ok(());
+    }
+
+    Err(Box::new(IoError::other(
+        "could not initialize the process-wide Rustls crypto provider",
+    )))
 }
 
 const NATS_TLS_CA_FILE: &str = "ENSAMBRIA_NATS_TLS_CA_FILE";
@@ -117,6 +133,15 @@ pub async fn publish_confirmed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rustls_crypto_provider_initialization_is_available_and_idempotent()
+    -> Result<(), EventBusError> {
+        ensure_rustls_crypto_provider()?;
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+        ensure_rustls_crypto_provider()?;
+        Ok(())
+    }
 
     #[test]
     fn plain_nats_without_tls_paths_preserves_existing_connection_mode() {

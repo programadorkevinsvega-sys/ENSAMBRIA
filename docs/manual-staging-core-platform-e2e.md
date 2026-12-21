@@ -20,7 +20,7 @@ described below and does not invoke this runner.
 - Stops the consumer before the Inbox transaction and after Inbox/onboarding
   commit but before ACK; verifies redelivery takes the duplicate path.
 - Asserts exactly one published Outbox event, applied Inbox row and onboarding
-  projection.
+  projection, reading tenant-scoped rows under a transaction-local RLS context.
 
 ## Requirements and credentials
 
@@ -36,6 +36,13 @@ no database URL or password is written to `.env`, a repository file, a report,
 or a command-line argument. Local private keys stay outside the repository in
 `~/.config/ensambria/staging-e2e/` with owner-only permissions. Do not copy VM
 keys or reuse the deployed `app-principal`, CORE, PLATFORM or NATS identities.
+The local runner passes each resolved database URL only through the relevant
+child process environment. In particular, both local CORE relay invocations
+must receive `CORE_OUTBOX_DATABASE_URL`; otherwise the runtime falls back to
+the systemd-only PostgreSQL SSM broker socket, which is not available on the
+workstation. A premature child-process exit must include a redacted log tail
+in the local run report so the failure is diagnosable without retaining
+credentials.
 
 The owner explicitly authorized a one-time bootstrap using the local AWS
 `default` profile after verifying it resolves to account `939529920494` root.
@@ -100,43 +107,127 @@ SQL from the VM.
 
 NATS is reachable at `redis.tail4eafc5.ts.net:4222`; this hostname matches the
 server certificate. The NATS authorization configuration is shared with
-another project. Before changing it, obtain authorization from both project
-owners, add only a separately scoped ENSAMBRIA E2E identity, preserve the
-other project's entry, validate the reload, and do not restart the NATS service.
-Never reuse the deployed CORE identity for local testing.
+another project. The project owner confirmed that both NATS project owners
+approved the scoped changes and explicitly authorized them in this task. This
+is an owner attestation, not an independently collected approval from each
+owner. Preserve the existing users and default-deny policy, add only the two
+separately scoped ENSAMBRIA E2E identities below, validate the reload, and do
+not restart the NATS service. Never reuse the deployed CORE identity for local
+testing.
 
-The local runner's required NATS client certificates
-`nats-core-outbox.crt` and `nats-platform-consumer.crt` are absent. Their
-corresponding local certificate requests exist, but no certificate was issued
-and no shared NATS configuration was changed. The previously reported verbal
-approval from both NATS owners has no persistent approval record available for
-verification. Do not issue certificates or modify NATS until both approvals
-are recorded.
+The existing local CSRs were signed, and the public client certificates were
+copied to `~/.config/ensambria/staging-e2e/`; the private keys remain local with
+mode `0600`. OpenSSL chain and `sslclient` purpose verification passed. The CSRs
+request `CN` and `O=ENSAMBRIA Staging`, but step-ca issued certificates with
+only `CN`. Both NATS owners explicitly approved mapping only the two exact
+issued `CN` subjects listed below. This is an owner attestation, not an
+independently collected approval, and does not authorize other CN-only
+identities. Before the ACL update, each certificate reached NATS TLS but
+received `Authorization Violation`.
+
+Initial read-only NATS monitoring reported zero streams and zero consumers.
+Provisioning was completed on 2026-12-21: the `ENSAMBRIA` stream was created
+from its versioned manifest, and `ensambria-staging-local-e2e` was created and
+verified with the exact filter, `new` delivery policy, explicit ACK, 2-second
+ACK wait, 12 maximum deliveries and 100 pending ACKs. The NATS CLI's consumer
+create request exceeded the provisioner's exact ACL subject, so it was
+rejected; the durable was created through the already-authorized exact API
+subject with its filter in the payload. No ACL was broadened. The temporary
+provisioner identity was then removed from the authorization secret, the NATS
+configuration was hot-reloaded without restarting the broker, and checks
+confirmed that the persistent PLATFORM identity retained durable-info access
+while the provisioner was denied. The two E2E runtime identities and both
+default-deny entries remain present.
+
+On the local workstation, `aws-stack-2` is absent. STS confirmed that the
+owner-authorized `default` profile resolves to account `939529920494` as root;
+the dedicated `ensambria-staging-local-e2e` profile is used by the E2E runner.
+The first local runner attempt passed all four PostgreSQL role preflights and
+the PLATFORM migration check, then stopped in the consumer TLS preflight
+because Rustls had both `ring` and `aws-lc-rs` enabled without a selected
+process-wide provider. It failed before creating a tenant.
+
+After the Rustls fix, the second local attempt passed the consumer/NATS
+preflight and created tenant `01a2999c-8408-7184-b161-b6fbccee8d5c` with
+Outbox event `01a2999c-8408-7184-b161-b6feb7ad1b6b`. The relay exited before
+the expected post-PubAck fault-injection marker. A read-only check with the
+restricted `core_outbox_relay` PostgreSQL identity found that exact Outbox row
+still `pending` with `attempt_count=0`, so the relay had not claimed or
+published it. The ignored local report is
+`reports/manual-staging-e2e/staging-e2e-20261221T171822Z.txt`.
+
+The runner's relay commands omitted `CORE_OUTBOX_DATABASE_URL`. Without that
+environment variable, the local binary resolves PostgreSQL credentials through
+`/run/ensambria-postgres-ssm.sock`, which is available to the systemd workload
+on the VM but not to a local workstation. The temporary relay log was deleted
+by runner cleanup, so the exact process error was not retained. Source
+inspection identified the omitted direct URL as the cause: the local process
+would fall back to the systemd-only broker. The exact event was then processed
+locally using the real relay and consumer after confirming it was the only
+pending Outbox record and the durable had no prior delivery. CORE reports it
+`published` with one attempt; PLATFORM logged `Applied` and ACKed it. A
+read-only check using the restricted PLATFORM runtime identity returned one
+Inbox row and one onboarding projection when `app.tenant_id` was set
+transaction-locally. A read-only NATS durable check then showed delivered
+sequence 1, ACK floor 1, zero ACK-pending, zero redelivered and zero pending.
+
+The local runner now passes `CORE_OUTBOX_DATABASE_URL` through the environment
+to both relay starts, emits a redacted log tail on premature exit, and sets
+`app.tenant_id` transaction-locally for its RLS-protected readback assertions.
+The full local E2E then passed on commit
+`0950c17ddcd5c73af77ad87c4d1362d7a361c5ea` with a clean worktree. It ran from
+`2026-12-21T17:27:42Z` to `2026-12-21T17:27:59Z`, and verified all four
+PostgreSQL runtime identities, PLATFORM migrations, the preconfigured durable,
+Outbox publish recovery after relay termination at PubAck, consumer termination
+before the Inbox transaction, consumer termination after commit but before
+ACK, JetStream redelivery, and the final one-row Inbox/onboarding assertions.
+The report is
+`reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` (ignored local
+evidence; do not commit it). A post-run read-only durable check reported
+consumer sequence 4, ACK floor 4, zero ACK-pending and zero pending messages.
+The earlier event recovery was separate from this full acceptance run.
+
+A follow-up search on the `redis` VM found that its `ensambria-staging` profile
+uses `ensambria-staging-app-vm`; the VM hosts the active NATS service, but that
+application role is not the NATS administration identity. The NATS VM IAM role
+is read-only for Secrets Manager. Do not use the application role or another
+project's NATS client identity to change the shared authorization secret or
+JetStream. NATS `verify_and_map` maps each certificate's actual subject, so
+the two exact `CN`-only ACL entries below match the issued certificates. The
+owner-approved change is additive: preserve every existing user and the
+default-deny rules, and grant no permission beyond the listed E2E scopes.
+
+The follow-up search on the step-ca VM found an `ensambria-staging` AWS profile
+but no NATS CLI context or NATS administration certificate in the inspected
+CA/NATS configuration paths. No private key was read or copied. The `redis`
+VM does contain `/etc/ensambria/credentials/nats/identity.crt` and its matching
+key, but the NATS installation guide identifies this pair as the VM's IAM
+Roles Anywhere workload identity, not a NATS administrator identity. Do not
+reuse it to administer NATS; use a separately authorized NATS-admin mTLS
+identity.
 
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
-consumers or read the stream broadly. An authorized NATS operator must
-pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with
-filter `ensambria.core.tenant.created.v1`, delivery policy `new`, explicit ACK,
+consumers or read the stream broadly. The durable
+`ensambria-staging-local-e2e` on stream `ENSAMBRIA` must use filter
+`ensambria.core.tenant.created.v1`, delivery policy `new`, explicit ACK,
 2-second ACK wait, maximum 12 deliveries and 100 pending ACKs. The local
 consumer can only inspect and pull from that exact durable and publish its ACKs;
 it cannot create consumers, manage streams or read other subjects. The runner
 checks the durable configuration before it creates any staging record.
 
-After both NATS project owners' authorization is recorded and the approved
-certificate issuance/configuration path is completed using the existing
-requests, map the resulting certificates to these exact users while preserving
-all existing users and the default-deny policy:
+Add only these two exact issued subjects to the shared runtime authorization
+secret while preserving every existing user and the default-deny policy:
 
 ```text
 {
-  user: "CN=ensambria-staging-core-outbox-e2e,O=ENSAMBRIA Staging"
+  user: "CN=ensambria-staging-core-outbox-e2e"
   permissions: {
     publish: { allow: ["ensambria.core.tenant.created.v1"] }
     subscribe: { allow: ["_INBOX.>"] }
   }
 },
 {
-  user: "CN=ensambria-staging-platform-tenant-consumer-e2e,O=ENSAMBRIA Staging"
+  user: "CN=ensambria-staging-platform-tenant-consumer-e2e"
   permissions: {
     publish: {
       allow: [
@@ -150,10 +241,33 @@ all existing users and the default-deny policy:
 }
 ```
 
-Do not grant `$JS.API.>`, consumer creation, stream administration, wildcard
-event subjects or any permission to the other project's users.
+Do not grant `$JS.API.>` or stream/consumer administration permissions to the
+persistent E2E users or another project's users. The temporary provisioner
+above is the only exception and is restricted to the exact API subjects listed
+there. The source of truth for the stream is
+[`infra/nats/nats-nativo/streams/ensambria.json`](../infra/nats/nats-nativo/streams/ensambria.json),
+which specifies file storage, one replica, and retention up to 30 days or 8 GiB
+(whichever limit is reached first). Do not substitute different limits or
+defaults. Follow the provisioning procedure in
+[`infra/nats/nats-nativo/README.md`](../infra/nats/nats-nativo/README.md) to
+apply that manifest before creating the durable below. If the stream or durable
+already exists at that time, inspect and compare it; do not replace it.
 
-An operator with the approved NATS administration identity can create it with:
+Stream and durable provisioning uses a separate, temporary mTLS identity. Its
+private key is generated locally with mode `0600`; its certificate subject is
+`CN=ensambria-staging-nats-provisioner-e2e`. While provisioning, its only NATS
+permissions are publish to `$JS.API.STREAM.INFO.ENSAMBRIA`,
+`$JS.API.STREAM.CREATE.ENSAMBRIA`,
+`$JS.API.CONSUMER.INFO.ENSAMBRIA.ensambria-staging-local-e2e`, and
+`$JS.API.CONSUMER.CREATE.ENSAMBRIA.ensambria-staging-local-e2e`, plus subscribe
+to `_INBOX.>` for replies. It cannot publish business events, access stream
+messages, manage other streams/consumers, or use wildcard JetStream APIs. Remove
+this temporary user from the shared authorization secret and reload the NATS
+configuration immediately after provisioning; delete its local key and
+certificate after verification. Never store this identity on a VM or in AWS.
+
+Use the temporary provisioning identity above to create the approved stream
+and durable:
 
 ```bash
 nats --server tls://redis.tail4eafc5.ts.net:4222 \
@@ -173,10 +287,10 @@ configuration.
 
 `ENSAMBRIA_E2E_PRODUCT_ID` must be the UUID of an active staging product whose
 `configuration_version` is 1. This is an identifier, not a credential. The
-versioned initial-product migration under preparation defines
+versioned initial-product migration defines
 `01a28854-224f-73e6-9638-9c3ccd7a3ec8` (`beauty-wellness`) for that purpose.
-It is not active in staging until the reviewed migration is integrated and
-applied through the authorized PLATFORM migration workflow. Its empty markets,
+It was applied to staging by migration workflow run `50355004333` from
+`main` SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. Its empty markets,
 domains, surfaces and capabilities do not authorize a commercial launch.
 The E2E tenant and organization are created without country, currency, locale
 or time-zone values; the test does not imply a market authorization.
@@ -187,11 +301,14 @@ product-catalog role can read its authorized active-catalog view but cannot
 use the tenant-onboarding schema or read the underlying `products` table. The
 tenant-onboarding role has the required `SELECT`/`INSERT`/`UPDATE` access to
 its Inbox and onboarding tables and cannot use the product-catalog schema.
-Direct zero-row access checks passed for the required view/tables. A
-read-only lookup returned no active staging product at configuration version
-equal to 1. The initial-product bootstrap is being prepared as a
-PLATFORM-owned, versioned migration; it has not been applied and no product
-was created or activated in staging.
+Direct zero-row access checks passed for the required view/tables. The
+pre-migration read-only lookup found no active staging product at
+configuration version 1. Workflow run `50355004333` subsequently verified
+the migration artifact checksums and reported `platform-migrate: OK` and
+`PLATFORM_MIGRATION=applied` for the initial product migration. The local E2E
+preflight subsequently confirmed product
+`01a28854-224f-73e6-9638-9c3ccd7a3ec8` as active at configuration version 1
+using the restricted product-catalog runtime identity.
 
 ## Run
 
@@ -210,7 +327,10 @@ creating staging records. It then starts the local PostgreSQL tunnel and runs
 the relay and consumer locally. The report records the source commit,
 worktree state and test outcomes, but never connection strings or credentials.
 A dirty-worktree run validates those exact local artifacts, not acceptance of a
-clean commit.
+clean commit. Each run writes a local report under
+`reports/manual-staging-e2e/`; Git ignores this directory because reports
+contain environment-specific record identifiers. Keep those reports local and
+do not commit them.
 
 ## Safety boundaries
 
@@ -218,10 +338,14 @@ clean commit.
   projection to staging. These business records are retained as evidence.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
-- The E2E has not been run: the required local NATS certificates, persistent
-  approval from both NATS project owners, the pre-created matching durable,
-  and application of the reviewed product bootstrap are still required. No
-  staging E2E records have been written.
+- The full local E2E passed on source commit
+  `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea` with a clean worktree; see the
+  local report recorded above. The initial Rustls preflight failure and the
+  later relay-start failure remain documented as failed attempts, not as
+  acceptance. The orphaned event from the second attempt was recovered and
+  applied before the full run. The stream and exact durable are provisioned,
+  the temporary provisioning identity is removed, and the product bootstrap
+  migration is applied.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

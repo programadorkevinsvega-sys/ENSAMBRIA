@@ -28,6 +28,9 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Local staging E2E reports contain environment-specific record identifiers
+reports/manual-staging-e2e/
+
 # Node.js / Next.js
 node_modules/
 .next/

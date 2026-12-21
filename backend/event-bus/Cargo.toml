@@ -7,4 +7,5 @@ publish = false
 
 [dependencies]
 async-nats = "0.53.0"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

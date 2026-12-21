@@ -3,7 +3,7 @@
 ## Estado de las fases
 
 - **Fase 1.2:** implementación integrada; pruebas y aceptación formal pendientes para una ejecución posterior.
-- **Fase 1.3:** implementación integrada y CI automatizado aprobado; runner E2E manual en staging y aceptación formal pendientes para una ejecución posterior.
+- **Fase 1.3:** implementación integrada y CI automatizado aprobado; la E2E local contra staging pasó en el source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. La aceptación formal de la subfase sigue pendiente.
 - **Fase 1.4:** autorizada para implementación en paralelo con esos pendientes. La autorización no los cierra ni declara aceptadas 1.2/1.3.
 
 ## Fase 1.4 — alcance y estado
@@ -16,14 +16,14 @@ PLATFORM posee ofertas SaaS versionadas y suscripciones contractuales. CORE cons
 
 | Frontera | Owner y diseño requerido | Estado/evidencia |
 | --- | --- | --- |
-| PostgreSQL y migraciones | PLATFORM posee schemas, migraciones y tablas de ofertas/suscripciones; rol migrator y roles runtime/worker con grants mínimos. Cada mutación requerida es local y transaccional, con auditoría y Outbox en la misma transacción. | Run `50255908538` aplicó las migraciones PLATFORM en staging sobre `cd2521645d2174e08a7c78fda3b2c653c40d930f`. La auditoría administrativa de solo lectura ejecutó su verificación SQL en `50256530076`; el job falló únicamente al publicar el informe por HTTP 403. La comprobación local read-only confirmó que `platform_product_catalog_runtime` accede a su vista autorizada y no a `products` ni al schema de onboarding; `platform_tenant_onboarding_runtime` accede a las tablas Inbox/onboarding requeridas y no al schema de catálogo. Los accesos de cero filas a la vista/tablas requeridas pasaron. |
+| PostgreSQL y migraciones | PLATFORM posee schemas, migraciones y tablas de ofertas/suscripciones; rol migrator y roles runtime/worker con grants mínimos. Cada mutación requerida es local y transaccional, con auditoría y Outbox en la misma transacción. | Run `50255908538` aplicó las migraciones PLATFORM iniciales en staging. El bootstrap `beauty-wellness` se aplicó mediante run `50355004333` sobre `main` SHA `3aa45af67da2232c80efd2093bfd8916932569cd`; el workflow verificó checksums y reportó `platform-migrate: OK` y `PLATFORM_MIGRATION=applied`. La E2E local confirmó el producto activo versión 1 mediante `platform_product_catalog_runtime`. La auditoría administrativa de solo lectura ejecutó su verificación SQL en `50256530076`; el job falló al publicar el informe por HTTP 403. La comprobación local read-only confirmó grants mínimos para ambos roles runtime. |
 | Frontend → HTTP/BFF | La consola global permanece en Fase 5. Para los casos de uso 1.4 se requiere una superficie de aplicación autorizada, sin lógica de dominio en el BFF. Las rutas administrativas de oferta requieren identidad global autorizada y MFA/step-up; una membresía tenant-scoped no concede ese permiso. | Se retiraron del router las rutas de administración de ofertas; las rutas tenant-scoped de suscripciones siguen parciales y sin E2E. No exponer el router actual como capacidad operativa. El alta, versionado y publicación de ofertas quedan bloqueados hasta implementar y probar autorización global reforzada. |
 | PLATFORM → CORE síncrono | Solo consultas/comandos que requieran respuesta inmediata usan contratos públicos versionados y mTLS. CORE autentica y autoriza identidad, tenant, acción y privilegio reforzado antes de emitir contexto válido. El listener debe usar una interfaz de red privada autorizada, nunca exposición pública; la política debe vincular la identidad del certificado al caller permitido. | Cliente mTLS y transporte en desarrollo; MFA/step-up, autorización exacta de caller/certificado y pruebas de identidad no están validados. |
 | Redis | Solo caché TTL si un caso concreto lo necesita; el estado contractual y de entitlements no depende de Redis. | No usarlo para autoridad ni coordinación. N/A para persistencia/ciclo contractual mientras no se identifique una lectura cacheable y segura. |
-| JetStream durable | PLATFORM publica hechos persistidos desde Outbox confirmada; CORE consume el contrato versionado por durable consumer, guarda Inbox y aplica el snapshot de entitlement en su transacción antes del ACK. | Relay parcial; faltan contrato completo, configuración/confirmación real, consumer CORE, Inbox, recuperación y pruebas con PostgreSQL/JetStream reales. |
+| JetStream durable (suscripciones 1.4) | Para el flujo de suscripciones, PLATFORM publica hechos persistidos desde Outbox confirmada; CORE consume el contrato versionado por durable consumer, guarda Inbox y aplica el snapshot de entitlement en su transacción antes del ACK. | Relay parcial; faltan contrato completo, consumer CORE, Inbox, recuperación y aceptación de ese flujo con PostgreSQL/JetStream reales. Es distinto del onboarding CORE→PLATFORM validado abajo. |
 | Realtime y recuperación | Las transiciones visibles requieren señal entre réplicas, audiencia/autorización, deduplicación, cursor durable y recuperación REST por snapshot/cursor. El BFF no accede directamente a NATS, Redis ni PostgreSQL. | Gateway, señalización, permisos, cursor/snapshot, reconexión y pruebas multiinstancia no implementados/validados. |
-| Pruebas E2E contra staging | Los binarios de backend/E2E se compilan y ejecutan en la estación local. Se conectan a los servicios remotos existentes: PostgreSQL mediante túnel SSH y NATS JetStream mediante TLS. AWS Systems Manager se consulta desde la estación local con la identidad E2E restringida. Redis no participa en este flujo CORE→PLATFORM porque no existe una dependencia de caché que validar. No se sube ni ejecuta código de aplicación en las VMs de infraestructura. | El runner local implementa este modelo, pero no se ejecutó. Las migraciones y grants de PLATFORM ya se aplicaron/verificaron. El bootstrap versionado del producto inicial está preparado en una rama y todavía no se aplicó a staging. Siguen bloqueando la E2E los certificados cliente NATS ausentes, la autorización persistente de ambos owners NATS y la configuración durable por verificar. No se escribieron registros E2E en staging. |
-| Despliegue runtime | La arquitectura objetivo conserva backends, BFF y frontends con artefactos, identidades, unidades y ciclos de despliegue independientes. Para staging, el propietario confirmó que la única VM disponible `redis` también aloja procesos de aplicación; esta es una excepción de entorno y no cambia la topología objetivo. La E2E CORE→PLATFORM sigue compilándose y ejecutándose en la estación local contra servicios remotos. | El workflow existente despliega CORE/BUSINESS a `CORE_STAGING_HOST=redis`. El run `50255908538` aplicó las migraciones PLATFORM mediante su artefacto versionado y unidad de migración; no desplegó el runtime PLATFORM ni un frontend. No se verificó un frontend activo. |
+| Pruebas E2E contra staging | Los binarios de backend/E2E se compilan y ejecutan en la estación local. Se conectan a los servicios remotos existentes: PostgreSQL mediante túnel SSH y NATS JetStream mediante TLS. AWS Systems Manager se consulta desde la estación local con la identidad E2E restringida. Redis no participa en este flujo CORE→PLATFORM porque no existe una dependencia de caché que validar. No se sube ni ejecuta código de aplicación en las VMs de infraestructura. | La E2E local pasó en source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea` con el worktree limpio. Validó las cuatro identidades PostgreSQL, migraciones PLATFORM, el durable preconfigurado, recuperación de Outbox tras corte del relay en PubAck, cortes del consumer antes de Inbox y tras commit/antes de ACK, redelivery, e Inbox/proyección únicos. El reporte local es `reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` (ignorado; no se versiona). Tras la prueba, el durable informó ACK floor 4 y cero mensajes pendientes o ACK pendientes. La ejecución y los procesos de aplicación fueron locales; no se reiniciaron servicios remotos. |
+| Despliegue runtime | La arquitectura objetivo conserva backends, BFF y frontends con artefactos, identidades, unidades y ciclos de despliegue independientes. Para staging, el propietario confirmó que la única VM disponible `redis` también aloja procesos de aplicación; esta es una excepción de entorno y no cambia la topología objetivo. La E2E CORE→PLATFORM se ejecutó en la estación local contra los servicios remotos; no se desplegaron binarios E2E en las VMs. | El workflow existente despliega CORE/BUSINESS a `CORE_STAGING_HOST=redis`. El run `50255908538` aplicó las migraciones PLATFORM mediante su artefacto versionado y unidad de migración; no desplegó el runtime PLATFORM ni un frontend. No se verificó un frontend activo. |
 
 No se introducen eventos artificiales ni se usa Redis como fuente de verdad. El runner está diseñado para ejecutar código local contra PostgreSQL y JetStream reales de staging; la disponibilidad de esos servicios no demuestra por sí sola que la prueba haya corrido. No hay evidencia actual para cerrar 1.4; los comandos unitarios/build no sustituyen la ejecución E2E, autorización ni aceptación formal.
 
@@ -35,9 +35,9 @@ El alta se incorpora como migración SQL versionada propiedad de PLATFORM y se a
 
 El runner E2E no enviará país, moneda, locale ni zona horaria: el esquema CORE permite que esos campos permanezcan nulos hasta que exista una decisión comercial/jurisdiccional aprobada. Así se evita que el registro técnico de prueba sugiera que Colombia u otro mercado está habilitado.
 
-**Estado:** diseño documentado; migración, pruebas y revisión de PR pendientes. No se ha creado ni activado el producto en staging. La E2E seguirá bloqueada por los requisitos NATS indicados arriba incluso después de aplicar esta migración.
+**Estado:** migración versionada integrada en `main` por PR #85; los checks aplicables pasaron en CI. Se aplicó a staging en run `50355004333` para el SHA `3aa45af67da2232c80efd2093bfd8916932569cd`. La preflight E2E confirmó el producto activo versión 1 con el rol runtime restringido y la E2E local contra staging pasó en source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. El producto está configurado solo como registro técnico sin mercados, dominios, superficies ni capacidades habilitadas; esto no autoriza lanzamiento comercial.
 
-### Preflight y estado E2E de staging (2026-12-18)
+### Preflight y ejecución E2E de staging (2026-12-18—2026-12-21)
 
 El run `50251848053` instaló inicialmente el artefacto/unidad de migración, pero
 falló antes de iniciar el servicio. PR #82 corrigió la condición de primer
@@ -53,14 +53,65 @@ El run terminó con error únicamente al publicar el resultado a la PR
 (HTTP 403). Una comprobación local posterior, de solo lectura, usó los roles
 runtime de PLATFORM y confirmó los accesos requeridos en su propio schema y la
 denegación de acceso al schema PLATFORM ajeno. Las consultas de acceso usaron
-`LIMIT 0`; no se leyeron filas de negocio. La búsqueda en la vista activa de
-catálogo no encontró productos staging con `configuration_version = 1`.
+`LIMIT 0`; no se leyeron filas de negocio. El run `50355004333` verificó los
+checksums del artefacto PLATFORM y aplicó las migraciones y el bootstrap del
+producto sobre el SHA `3aa45af67da2232c80efd2093bfd8916932569cd`; el log registra
+`platform-migrate: OK` y `PLATFORM_MIGRATION=applied`. La preflight E2E posterior
+confirmó con `platform_product_catalog_runtime` que
+`01a28854-224f-73e6-9638-9c3ccd7a3ec8` (`beauty-wellness`) está activo en
+configuración 1.
 
-El runner exige certificados locales `nats-core-outbox.crt` y
-`nats-platform-consumer.crt`; ambos faltan, aunque sus solicitudes locales
-existen. No se emitieron certificados ni se modificó NATS. La aprobación
-verbal reportada de ambos owners NATS aún no cuenta con registro persistente
-verificable. La configuración del durable E2E tampoco se verificó. La prueba
-sigue bloqueada hasta resolver esos requisitos e identificar un producto real
-activo en versión 1. No se ejecutó la E2E ni se escribieron registros de
-prueba en staging. La fase permanece abierta.
+Los certificados públicos locales `nats-core-outbox.crt` y
+`nats-platform-consumer.crt` pasaron verificación de cadena y propósito
+`sslclient`; las claves privadas permanecieron fuera del repositorio con modo
+`0600`. step-ca emitió los certificados con subjects solo `CN`, no con
+`CN+O` solicitado. Antes de aplicar el mapeo exacto aprobado, ambos clientes
+TLS recibieron `Authorization Violation`. El propietario confirmó que ambos
+owners NATS aprobaron los cambios acotados; esa confirmación es una atestación
+del propietario, no evidencia independiente. La identidad temporal de
+provisión tuvo permisos exactos para el stream y durable; se eliminó de la
+configuración después de la provisión. El stream `ENSAMBRIA` se creó desde el
+manifiesto versionado y se verificó el durable
+`ensambria-staging-local-e2e` con filtro tenant-created, entrega `new`, ACK
+explícito, espera de 2 segundos, máximo 12 entregas y 100 ACK pendientes. NATS
+se recargó sin reiniciar el broker; los usuarios existentes y default-deny se
+conservaron. Los dos clientes E2E quedaron limitados a los subjects y permisos
+mínimos del flujo.
+
+La estación local no tiene configurado `aws-stack-2`. STS verificó que el
+perfil administrativo `default` apunta a la cuenta `939529920494` como root;
+el runner no lo usa. La E2E usa exclusivamente
+`ensambria-staging-local-e2e`, cuyo alcance de producción se comprobó denegado.
+No se reutilizó la identidad de aplicación de la VM `redis` ni se copiaron
+claves de workload.
+
+La primera ejecución local pasó los cuatro preflights PostgreSQL y el estado de
+migraciones, pero falló en el preflight TLS Rustls antes de crear registros.
+Tras corregir el proveedor, la segunda pasó el preflight NATS y creó tenant
+`01a2999c-8408-7184-b161-b6fbccee8d5c` y evento
+`01a2999c-8408-7184-b161-b6feb7ad1b6b`; el relay no llegó a reclamarlos porque
+el runner no pasó `CORE_OUTBOX_DATABASE_URL` al proceso local. La fila
+permaneció `pending` con cero intentos. El evento se recuperó luego mediante
+los binarios locales reales: CORE lo publicó y PLATFORM lo aplicó y ACKeó. Las
+filas protegidas por RLS se verificaron con el contexto tenant transaccional;
+esta recuperación no sustituyó la E2E completa.
+
+La E2E completa pasó con el worktree limpio en source commit
+`0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`, usando PostgreSQL de staging por
+túnel SSH y NATS JetStream de staging por TLS. Creó tenant
+`01a299a5-25e2-72b9-94f2-98187610b5f8` y evento
+`01a299a5-25e2-72b9-94f2-981b2f123666`; probó la interrupción del relay después
+del PubAck, consumer antes de Inbox y tras commit/antes de ACK, redelivery e
+idempotencia. Terminó con Outbox `published`, una Inbox `applied` y una única
+proyección `onboarding_pending`. El reporte local está en
+`reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` y no se versiona.
+La verificación de solo lectura posterior confirmó JetStream delivered
+consumer sequence 4, ACK floor 4, cero ACK pendientes y cero mensajes
+pendientes. Todos los binarios y procesos de la E2E corrieron localmente; no se
+reiniciaron servicios remotos ni se aplicaron migraciones desde el runner.
+
+**Estado:** la E2E de staging del flujo CORE→PLATFORM pasó; su aceptación
+formal de fase/subfase y los criterios pendientes de Fase 1.4 siguen abiertos.
+Los registros de prueba permanecen en staging según el runbook. Este resultado
+no declara cerrada la Fase 1.3/1.4 ni habilita el lanzamiento comercial del
+producto inicial.

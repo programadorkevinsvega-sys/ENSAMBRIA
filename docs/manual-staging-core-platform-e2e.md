@@ -136,7 +136,12 @@ by both owners and must not be applied without that confirmation.
 
 The follow-up search on the step-ca VM found an `ensambria-staging` AWS profile
 but no NATS CLI context or NATS administration certificate in the inspected
-CA/NATS configuration paths. No private key was read or copied.
+CA/NATS configuration paths. No private key was read or copied. The `redis`
+VM does contain `/etc/ensambria/credentials/nats/identity.crt` and its matching
+key, but the NATS installation guide identifies this pair as the VM's IAM
+Roles Anywhere workload identity, not a NATS administrator identity. Do not
+reuse it to administer NATS; use a separately authorized NATS-admin mTLS
+identity.
 
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
 consumers or read the stream broadly. An authorized NATS operator must

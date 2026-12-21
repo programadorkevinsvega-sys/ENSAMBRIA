@@ -75,9 +75,19 @@ sanitizada de la configuración runtime confirmó default-deny, dos usuarios
 existentes y ausencia de los dos usuarios E2E. El endpoint de monitorización
 de JetStream reportó 0 streams y 0 consumers; por ello `ENSAMBRIA` y el durable
 `ensambria-staging-local-e2e` no existen. La configuración aún no se modificó:
-falta establecer una identidad autorizada de administración; además, el perfil
-local `aws-stack-2` no está configurado. La provisión deberá usar el manifiesto
-aprobado existente de 30 días/8 GiB y una réplica, sin alterarlo.
+falta establecer una identidad autorizada de administración. La estación no
+tiene el perfil local `aws-stack-2`; en la VM `redis`, el único perfil
+`ensambria-staging` resuelve a `ensambria-staging-app-vm`, no a una identidad de
+administración NATS, y no se encontró certificado/contexto NATS admin en las
+rutas operativas inspeccionadas. No se usará la identidad de aplicación ni una
+identidad NATS de otro proyecto para cambiar la configuración compartida.
+
+El propietario pidió revisar la alternativa de mapear exactamente los
+subjects `CN`-only emitidos, pero esta alternativa difiere del mapeo
+documentado/aprobado `CN+O` y no tiene aprobación verificada de ambos owners.
+No se modificará ACL ni PKI hasta resolver esa decisión. La provisión deberá
+usar el manifiesto aprobado existente de 30 días/8 GiB y una réplica, sin
+alterarlo.
 
 El producto activo técnico de versión 1 ya fue aplicado por el workflow citado.
 No se ejecutó la E2E ni se escribieron registros de prueba en staging. La fase

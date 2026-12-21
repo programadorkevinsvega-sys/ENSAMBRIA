@@ -124,6 +124,16 @@ and neither E2E identity; no NATS configuration has been changed. The local
 been established on this workstation. No staging E2E records have been
 written.
 
+A follow-up search on the `redis` VM found only the `ensambria-staging` AWS
+profile, whose caller is `ensambria-staging-app-vm`, and no NATS administration
+certificate or CLI context in the inspected service/configuration paths. Do
+not use the application role or another project's NATS client identity to
+change the shared authorization secret or JetStream. NATS `verify_and_map`
+maps the certificate's actual subject, so a `CN`-only ACL entry could match
+these issued certificates; however, this differs from the documented and
+owner-approved `CN+O` identity. The alternative mapping has not been approved
+by both owners and must not be applied without that confirmation.
+
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
 consumers or read the stream broadly. An authorized NATS operator must
 pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with

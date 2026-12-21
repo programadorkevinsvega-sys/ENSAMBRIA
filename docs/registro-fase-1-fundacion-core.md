@@ -70,26 +70,33 @@ el mapeo NATS documentado requiere `CN` y `O=ENSAMBRIA Staging`. Las conexiones
 TLS alcanzaron NATS, pero ambas recibieron `Authorization Violation`.
 
 El propietario confirmó que ambos owners de NATS aprobaron y autorizó los
-cambios de mínimo privilegio descritos en el manual E2E. La inspección
-sanitizada de la configuración runtime confirmó default-deny, dos usuarios
-existentes y ausencia de los dos usuarios E2E. El endpoint de monitorización
-de JetStream reportó 0 streams y 0 consumers; por ello `ENSAMBRIA` y el durable
-`ensambria-staging-local-e2e` no existen. La configuración aún no se modificó:
-falta establecer una identidad autorizada de administración. La estación no
-tiene el perfil local `aws-stack-2`; en la VM `redis`, el único perfil
-`ensambria-staging` resuelve a `ensambria-staging-app-vm`, no a una identidad de
-administración NATS, y no se encontró certificado/contexto NATS admin en las
-rutas operativas inspeccionadas. En la VM step-ca también se inspeccionó el
-perfil y las rutas de configuración NATS/CA; no se encontró un contexto NATS
-ni certificado de administración. No se usará la identidad de aplicación ni
-una identidad NATS de otro proyecto para cambiar la configuración compartida.
+cambios de mínimo privilegio descritos en el manual E2E, incluida la aprobación
+explícita de ambos owners para mapear únicamente los dos subjects `CN`-only
+emitidos. Esta aprobación es una atestación del propietario, no evidencia
+independiente. La inspección sanitizada de la configuración runtime confirmó
+default-deny, dos usuarios existentes y ausencia de los dos usuarios E2E. El
+endpoint de monitorización de JetStream reportó 0 streams y 0 consumers; por
+ello `ENSAMBRIA` y el durable `ensambria-staging-local-e2e` no existen. La
+configuración todavía no se modificó.
 
-El propietario pidió revisar la alternativa de mapear exactamente los
-subjects `CN`-only emitidos, pero esta alternativa difiere del mapeo
-documentado/aprobado `CN+O` y no tiene aprobación verificada de ambos owners.
-No se modificará ACL ni PKI hasta resolver esa decisión. La provisión deberá
+El propietario reautenticó el perfil AWS local `default`; STS confirmó la
+cuenta `939529920494` con ARN root. `aws-stack-2` no está configurado en la
+estación. En la VM `redis`, el perfil `ensambria-staging` resuelve a
+`ensambria-staging-app-vm`, no a una identidad administrativa. El rol IAM
+`ensambria-staging-nats-vm` existe, pero sus permisos efectivos son de lectura
+de secretos y parámetros; no se usará una identidad de aplicación ni una
+identidad de otro proyecto para cambiar la configuración compartida.
+
+El alcance NATS autorizado es estrictamente aditivo: añadir los dos subjects
+exactos aprobados con sus permisos E2E mínimos, conservar todos los usuarios
+actuales y default-deny, y no ampliar permisos de otros workloads. La provisión
+usará además una identidad mTLS temporal y local, con publicación limitada a
+la inspección/creación del stream `ENSAMBRIA` y del durable
+`ensambria-staging-local-e2e`, y suscripción únicamente a `_INBOX.>` para
+respuestas. Se eliminará su ACL y su material local al terminar. No tendrá
+acceso a mensajes de negocio, otros streams o usuarios. La provisión deberá
 usar el manifiesto aprobado existente de 30 días/8 GiB y una réplica, sin
-alterarlo.
+alterarlo. La E2E aún no se ejecutó y no hay registros de staging.
 
 El producto activo técnico de versión 1 ya fue aplicado por el workflow citado.
 No se ejecutó la E2E ni se escribieron registros de prueba en staging. La fase

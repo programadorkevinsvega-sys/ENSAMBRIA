@@ -110,29 +110,31 @@ testing.
 
 The existing local CSRs were signed, and the public client certificates were
 copied to `~/.config/ensambria/staging-e2e/`; the private keys remain local with
-mode `0600`. OpenSSL chain and `sslclient` purpose verification passed. The
-issued certificate subjects contain only `CN=...`, while the approved NATS
-identity mapping below requires `CN=...,O=ENSAMBRIA Staging`. A read-only
-connection attempt with each certificate reached NATS TLS but returned
-`Authorization Violation`; neither certificate is authorized yet.
+mode `0600`. OpenSSL chain and `sslclient` purpose verification passed. The CSRs
+request `CN` and `O=ENSAMBRIA Staging`, but step-ca issued certificates with
+only `CN`. Both NATS owners explicitly approved mapping only the two exact
+issued `CN` subjects listed below. This is an owner attestation, not an
+independently collected approval, and does not authorize other CN-only
+identities. Before the ACL update, each certificate reached NATS TLS but
+received `Authorization Violation`.
 
 Read-only NATS monitoring reported zero streams and zero consumers, so neither
 the `ENSAMBRIA` stream nor `ensambria-staging-local-e2e` exists. The sanitized
-runtime-authorization check found two existing users, both default-deny rules,
-and neither E2E identity; no NATS configuration has been changed. The local
-`aws-stack-2` profile is unavailable, and no authorized mutation identity has
-been established on this workstation. No staging E2E records have been
-written.
+runtime-authorization check found two existing users, both governed by
+default-deny rules, and neither E2E identity; no NATS configuration has yet
+been changed. On the local workstation, `aws-stack-2` is absent. The owner
+reauthenticated the local `default` profile, and STS confirmed account
+`939529920494` as root. No staging E2E records have been written.
 
-A follow-up search on the `redis` VM found only the `ensambria-staging` AWS
-profile, whose caller is `ensambria-staging-app-vm`, and no NATS administration
-certificate or CLI context in the inspected service/configuration paths. Do
-not use the application role or another project's NATS client identity to
-change the shared authorization secret or JetStream. NATS `verify_and_map`
-maps the certificate's actual subject, so a `CN`-only ACL entry could match
-these issued certificates; however, this differs from the documented and
-owner-approved `CN+O` identity. The alternative mapping has not been approved
-by both owners and must not be applied without that confirmation.
+A follow-up search on the `redis` VM found that its `ensambria-staging` profile
+uses `ensambria-staging-app-vm`; the VM hosts the active NATS service, but that
+application role is not the NATS administration identity. The NATS VM IAM role
+is read-only for Secrets Manager. Do not use the application role or another
+project's NATS client identity to change the shared authorization secret or
+JetStream. NATS `verify_and_map` maps each certificate's actual subject, so
+the two exact `CN`-only ACL entries below match the issued certificates. The
+owner-approved change is additive: preserve every existing user and the
+default-deny rules, and grant no permission beyond the listed E2E scopes.
 
 The follow-up search on the step-ca VM found an `ensambria-staging` AWS profile
 but no NATS CLI context or NATS administration certificate in the inspected
@@ -144,28 +146,27 @@ reuse it to administer NATS; use a separately authorized NATS-admin mTLS
 identity.
 
 The local PLATFORM identity must not be allowed to create arbitrary JetStream
-consumers or read the stream broadly. An authorized NATS operator must
-pre-create the durable `ensambria-staging-local-e2e` on stream `ENSAMBRIA` with
-filter `ensambria.core.tenant.created.v1`, delivery policy `new`, explicit ACK,
+consumers or read the stream broadly. The durable
+`ensambria-staging-local-e2e` on stream `ENSAMBRIA` must use filter
+`ensambria.core.tenant.created.v1`, delivery policy `new`, explicit ACK,
 2-second ACK wait, maximum 12 deliveries and 100 pending ACKs. The local
 consumer can only inspect and pull from that exact durable and publish its ACKs;
 it cannot create consumers, manage streams or read other subjects. The runner
 checks the durable configuration before it creates any staging record.
 
-After aligning the certificate subjects with the approved identities, add these
-exact users to the runtime authorization secret while preserving all existing
-users and the default-deny policy:
+Add only these two exact issued subjects to the shared runtime authorization
+secret while preserving every existing user and the default-deny policy:
 
 ```text
 {
-  user: "CN=ensambria-staging-core-outbox-e2e,O=ENSAMBRIA Staging"
+  user: "CN=ensambria-staging-core-outbox-e2e"
   permissions: {
     publish: { allow: ["ensambria.core.tenant.created.v1"] }
     subscribe: { allow: ["_INBOX.>"] }
   }
 },
 {
-  user: "CN=ensambria-staging-platform-tenant-consumer-e2e,O=ENSAMBRIA Staging"
+  user: "CN=ensambria-staging-platform-tenant-consumer-e2e"
   permissions: {
     publish: {
       allow: [
@@ -179,9 +180,10 @@ users and the default-deny policy:
 }
 ```
 
-Do not grant `$JS.API.>`, consumer creation, stream administration, wildcard
-event subjects or any permission to the other project's users. The source of
-truth for the stream is
+Do not grant `$JS.API.>` or stream/consumer administration permissions to the
+persistent E2E users or another project's users. The temporary provisioner
+above is the only exception and is restricted to the exact API subjects listed
+there. The source of truth for the stream is
 [`infra/nats/nats-nativo/streams/ensambria.json`](../infra/nats/nats-nativo/streams/ensambria.json),
 which specifies file storage, one replica, and retention up to 30 days or 8 GiB
 (whichever limit is reached first). Do not substitute different limits or
@@ -190,7 +192,21 @@ defaults. Follow the provisioning procedure in
 apply that manifest before creating the durable below. If the stream or durable
 already exists at that time, inspect and compare it; do not replace it.
 
-An operator with the approved NATS administration identity can create it with:
+Stream and durable provisioning uses a separate, temporary mTLS identity. Its
+private key is generated locally with mode `0600`; its certificate subject is
+`CN=ensambria-staging-nats-provisioner-e2e`. While provisioning, its only NATS
+permissions are publish to `$JS.API.STREAM.INFO.ENSAMBRIA`,
+`$JS.API.STREAM.CREATE.ENSAMBRIA`,
+`$JS.API.CONSUMER.INFO.ENSAMBRIA.ensambria-staging-local-e2e`, and
+`$JS.API.CONSUMER.CREATE.ENSAMBRIA.ensambria-staging-local-e2e`, plus subscribe
+to `_INBOX.>` for replies. It cannot publish business events, access stream
+messages, manage other streams/consumers, or use wildcard JetStream APIs. Remove
+this temporary user from the shared authorization secret and reload the NATS
+configuration immediately after provisioning; delete its local key and
+certificate after verification. Never store this identity on a VM or in AWS.
+
+Use the temporary provisioning identity above to create the approved stream
+and durable:
 
 ```bash
 nats --server tls://redis.tail4eafc5.ts.net:4222 \
@@ -258,13 +274,12 @@ clean commit.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
 - The E2E has not been run: the required local NATS client certificates are
-  issued but their subject does not yet match the approved NATS mapping; NATS
-  returned `Authorization Violation` for both identities, and monitoring
-  reported no streams or consumers. The project owner confirmed both NATS
-  owners' approval, but no authorized mutation identity has yet been
-  established on this workstation. No NATS configuration, stream or durable
-  has been changed or created. The product bootstrap migration is applied; no
-  staging E2E tenant, Outbox, Inbox or onboarding records have been written.
+  issued and their exact CN-only subjects were approved by both NATS owners for
+  these two scoped identities. Before the authorized change, NATS returned
+  `Authorization Violation` and monitoring reported no streams or consumers.
+  No NATS configuration, stream or durable has yet been changed or created.
+  The product bootstrap migration is applied; no staging E2E tenant, Outbox,
+  Inbox or onboarding records have been written.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

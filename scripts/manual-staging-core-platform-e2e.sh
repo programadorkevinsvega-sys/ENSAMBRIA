@@ -13,7 +13,7 @@ The script builds and runs the E2E binaries locally. It uses a temporary SSH
 port-forward only for PostgreSQL and connects to the existing staging JetStream.
 It never uploads or executes code on a staging VM.
 
-Required local tools: cargo, aws, psql, jq, openssl, ssh, python3,
+Required local tools: cargo, aws, psql, jq, openssl, ssh, python3, tail,
 sha256sum, pgrep and timeout; the AWS profile must have a working credential
 process backed by the local Roles Anywhere certificate.
 USAGE
@@ -38,7 +38,7 @@ readonly TLS_DIR="${ENSAMBRIA_E2E_TLS_DIR:-$HOME/.config/ensambria/staging-e2e}"
 [[ "$PG_LOCAL_PORT" =~ ^[0-9]+$ ]] && (( PG_LOCAL_PORT >= 1024 && PG_LOCAL_PORT <= 65535 )) || fail "ENSAMBRIA_STAGING_PG_LOCAL_PORT must be 1024-65535"
 : "${ENSAMBRIA_E2E_PRODUCT_ID:?Set ENSAMBRIA_E2E_PRODUCT_ID to an active staging product UUID}"
 [[ "$ENSAMBRIA_E2E_PRODUCT_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "ENSAMBRIA_E2E_PRODUCT_ID must be a UUID"
-for tool in cargo aws psql jq openssl ssh python3 sha256sum pgrep timeout stat; do
+for tool in cargo aws psql jq openssl ssh python3 tail sha256sum pgrep timeout stat; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required locally"
 done
 [[ -d "$TLS_DIR" && ! -L "$TLS_DIR" ]] || fail "local E2E identity directory is missing"
@@ -237,6 +237,13 @@ sql_scalar() {
   esac
 }
 
+tenant_sql_scalar() {
+  local tenant_id="$1" query="$2"
+  [[ "$tenant_id" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "tenant-scoped verification requires a valid tenant UUID"
+  sql_scalar platform-onboarding \
+    "BEGIN; SET LOCAL app.tenant_id = '${tenant_id}'; ${query}; COMMIT"
+}
+
 printf 'This creates one real tenant and Outbox event in staging, publishes to the real JetStream, and writes PLATFORM Inbox/onboarding rows. It does not apply migrations or restart any remote service.\n'
 read -r -p 'Type RUN-STAGING-E2E to continue: ' confirmation
 [[ "$confirmation" == "RUN-STAGING-E2E" ]] || fail "confirmation did not match; no staging records were created"
@@ -366,7 +373,17 @@ wait_log() {
   local file="$1" needle="$2" pid="$3"
   for _ in $(seq 1 90); do
     grep -Fq "$needle" "$file" && return 0
-    kill -0 "$pid" 2>/dev/null || { printf 'Process exited before expected event: %s\n' "$needle" >&2; return 1; }
+    if ! kill -0 "$pid" 2>/dev/null; then
+      printf 'Process exited before expected event: %s\n' "$needle" >&2
+      if [[ -s "$file" ]]; then
+        printf 'Recent child-process output (redacted):\n' >&2
+        tail -n 40 "$file" |
+          sed -E \
+            -e 's#postgres(ql)?://[^[:space:]"]+#[REDACTED_DATABASE_URL]#g' \
+            -e 's#(password|token|secret)([=:])[[:graph:]]+#\1\2[REDACTED]#Ig' >&2
+      fi
+      return 1
+    fi
     sleep 1
   done
   printf 'Timed out waiting for expected process event: %s\n' "$needle" >&2
@@ -397,6 +414,7 @@ ENSAMBRIA_NATS_TLS_CA_FILE="$CA_FILE" \
 ENSAMBRIA_NATS_TLS_CLIENT_CERT_FILE="$NATS_CORE_CERT" \
 ENSAMBRIA_NATS_TLS_CLIENT_KEY_FILE="$NATS_CORE_KEY" \
 ENSAMBRIA_NATS_URL="$NATS_URL" \
+CORE_OUTBOX_DATABASE_URL="$CORE_OUTBOX_DATABASE_URL" \
 ENSAMBRIA_ENABLE_FAULT_INJECTION=1 \
 ENSAMBRIA_TEST_PAUSE_AFTER_PUBACK_EVENT_ID="$event_id" \
 CORE_OUTBOX_LEASE_SECONDS=3 \
@@ -409,6 +427,7 @@ ENSAMBRIA_NATS_TLS_CA_FILE="$CA_FILE" \
 ENSAMBRIA_NATS_TLS_CLIENT_CERT_FILE="$NATS_CORE_CERT" \
 ENSAMBRIA_NATS_TLS_CLIENT_KEY_FILE="$NATS_CORE_KEY" \
 ENSAMBRIA_NATS_URL="$NATS_URL" \
+CORE_OUTBOX_DATABASE_URL="$CORE_OUTBOX_DATABASE_URL" \
 RUST_LOG=info \
   "$PWD/target/debug/core-outbox-relay" >"$run_dir/relay-restarted.log" 2>&1 &
 relay_pid=$!
@@ -430,8 +449,8 @@ PLATFORM_JETSTREAM_ACK_WAIT_SECONDS=2 \
 consumer_pid=$!
 wait_log "$run_dir/consumer-before-inbox.log" 'FAULT_INJECTION: paused after JetStream delivery and before Inbox transaction' "$consumer_pid"
 stop_pid "$consumer_pid"; consumer_pid=""
-inbox_zero="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}'")"
-onboarding_zero="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}'")"
+inbox_zero="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}'")"
+onboarding_zero="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}'")"
 [[ "$inbox_zero" == "0" && "$onboarding_zero" == "0" ]] || fail "unexpected PLATFORM rows before Inbox commit"
 
 PLATFORM_PRODUCT_CATALOG_DATABASE_URL="$PLATFORM_PRODUCT_DATABASE_URL" \
@@ -449,8 +468,8 @@ PLATFORM_JETSTREAM_ACK_WAIT_SECONDS=2 \
 consumer_pid=$!
 wait_log "$run_dir/consumer-after-commit.log" 'FAULT_INJECTION: paused after Inbox/onboarding commit and before JetStream ACK' "$consumer_pid"
 stop_pid "$consumer_pid"; consumer_pid=""
-inbox_one="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}' AND status='applied'")"
-onboarding_one="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}' AND source_event_id='${event_id}' AND status='onboarding_pending'")"
+inbox_one="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}' AND status='applied'")"
+onboarding_one="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}' AND source_event_id='${event_id}' AND status='onboarding_pending'")"
 [[ "$inbox_one" == "1" && "$onboarding_one" == "1" ]] || fail "Inbox/onboarding transaction did not produce exactly one row"
 
 PLATFORM_PRODUCT_CATALOG_DATABASE_URL="$PLATFORM_PRODUCT_DATABASE_URL" \
@@ -470,8 +489,8 @@ grep -Fq 'PLATFORM tenant event committed and ACKed' "$run_dir/consumer-final-re
   fail "duplicate delivery was not ACKed"
 stop_pid "$consumer_pid"; consumer_pid=""
 
-final_inbox="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}' AND status='applied'")"
-final_onboarding="$(sql_scalar platform-onboarding "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}' AND product_id='${ENSAMBRIA_E2E_PRODUCT_ID}' AND source_event_id='${event_id}' AND status='onboarding_pending'")"
+final_inbox="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages WHERE event_id='${event_id}' AND status='applied'")"
+final_onboarding="$(tenant_sql_scalar "$tenant_id" "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings WHERE tenant_id='${tenant_id}' AND product_id='${ENSAMBRIA_E2E_PRODUCT_ID}' AND source_event_id='${event_id}' AND status='onboarding_pending'")"
 final_outbox="$(sql_scalar core-outbox "SELECT count(*) FROM core_tenancy.outbox_events WHERE event_id='${event_id}' AND status='published'")"
 [[ "$final_inbox" == "1" && "$final_onboarding" == "1" && "$final_outbox" == "1" ]] ||
   fail "final Outbox/Inbox/onboarding assertions failed"

@@ -20,7 +20,7 @@ described below and does not invoke this runner.
 - Stops the consumer before the Inbox transaction and after Inbox/onboarding
   commit but before ACK; verifies redelivery takes the duplicate path.
 - Asserts exactly one published Outbox event, applied Inbox row and onboarding
-  projection.
+  projection, reading tenant-scoped rows under a transaction-local RLS context.
 
 ## Requirements and credentials
 
@@ -36,6 +36,13 @@ no database URL or password is written to `.env`, a repository file, a report,
 or a command-line argument. Local private keys stay outside the repository in
 `~/.config/ensambria/staging-e2e/` with owner-only permissions. Do not copy VM
 keys or reuse the deployed `app-principal`, CORE, PLATFORM or NATS identities.
+The local runner passes each resolved database URL only through the relevant
+child process environment. In particular, both local CORE relay invocations
+must receive `CORE_OUTBOX_DATABASE_URL`; otherwise the runtime falls back to
+the systemd-only PostgreSQL SSM broker socket, which is not available on the
+workstation. A premature child-process exit must include a redacted log tail
+in the local run report so the failure is diagnosable without retaining
+credentials.
 
 The owner explicitly authorized a one-time bootstrap using the local AWS
 `default` profile after verifying it resolves to account `939529920494` root.
@@ -138,8 +145,40 @@ the dedicated `ensambria-staging-local-e2e` profile is used by the E2E runner.
 The first local runner attempt passed all four PostgreSQL role preflights and
 the PLATFORM migration check, then stopped in the consumer TLS preflight
 because Rustls had both `ring` and `aws-lc-rs` enabled without a selected
-process-wide provider. The runner failed before creating a tenant, and no
-staging E2E records have been written.
+process-wide provider. It failed before creating a tenant.
+
+After the Rustls fix, the second local attempt passed the consumer/NATS
+preflight and created tenant `01a2999c-8408-7184-b161-b6fbccee8d5c` with
+Outbox event `01a2999c-8408-7184-b161-b6feb7ad1b6b`. The relay exited before
+the expected post-PubAck fault-injection marker. A read-only check with the
+restricted `core_outbox_relay` PostgreSQL identity found that exact Outbox row
+still `pending` with `attempt_count=0`, so the relay had not claimed or
+published it. The ignored local report is
+`reports/manual-staging-e2e/staging-e2e-20261221T171822Z.txt`.
+
+The runner's relay commands omitted `CORE_OUTBOX_DATABASE_URL`. Without that
+environment variable, the local binary resolves PostgreSQL credentials through
+`/run/ensambria-postgres-ssm.sock`, which is available to the systemd workload
+on the VM but not to a local workstation. The temporary relay log was deleted
+by runner cleanup, so the exact process error was not retained. Source
+inspection identified the omitted direct URL as the cause: the local process
+would fall back to the systemd-only broker. The exact event was then processed
+locally using the real relay and consumer after confirming it was the only
+pending Outbox record and the durable had no prior delivery. CORE reports it
+`published` with one attempt; PLATFORM logged `Applied` and ACKed it. A
+read-only check using the restricted PLATFORM runtime identity returned one
+Inbox row and one onboarding projection when `app.tenant_id` was set
+transaction-locally. A read-only NATS durable check then showed delivered
+sequence 1, ACK floor 1, zero ACK-pending, zero redelivered and zero pending.
+
+The local runner now passes `CORE_OUTBOX_DATABASE_URL` through the environment
+to both relay starts, emits a redacted log tail on premature exit, and sets
+`app.tenant_id` transaction-locally for its RLS-protected readback assertions.
+Shell syntax, diff whitespace and local Markdown links passed; these changes
+have not yet been exercised by a complete E2E run. Processing the earlier
+event only recovered its partial run; it did not exercise the required
+fault-injection sequence. The E2E remains **failed and unaccepted** until a
+fresh full local run completes.
 
 A follow-up search on the `redis` VM found that its `ensambria-staging` profile
 uses `ensambria-staging-app-vm`; the VM hosts the active NATS service, but that
@@ -259,9 +298,10 @@ Direct zero-row access checks passed for the required view/tables. The
 pre-migration read-only lookup found no active staging product at
 configuration version 1. Workflow run `50355004333` subsequently verified
 the migration artifact checksums and reported `platform-migrate: OK` and
-`PLATFORM_MIGRATION=applied` for the initial product migration. An independent
-post-migration read-only lookup of the active catalog has not yet been
-performed.
+`PLATFORM_MIGRATION=applied` for the initial product migration. The local E2E
+preflight subsequently confirmed product
+`01a28854-224f-73e6-9638-9c3ccd7a3ec8` as active at configuration version 1
+using the restricted product-catalog runtime identity.
 
 ## Run
 
@@ -291,13 +331,16 @@ do not commit them.
   projection to staging. These business records are retained as evidence.
 - It does not restart PostgreSQL, Redis, NATS, systemd or deployed application
   services. It does not compile or execute test binaries on any VM.
-- The E2E has not passed yet. Its first local attempt stopped during the
-  PLATFORM consumer TLS preflight because no process-wide Rustls crypto
-  provider was selected; this occurs before the tenant-creation binary runs.
-  The local runner must be corrected and rerun. The stream and exact durable
-  are provisioned, the temporary provisioning identity is removed, and the
-  product bootstrap migration is applied. No staging E2E tenant, Outbox, Inbox
-  or onboarding records have been written.
+- The E2E has not passed yet. The first local attempt stopped during the
+  PLATFORM consumer TLS preflight before creating records. The second created
+  one staging tenant and Outbox row; the relay initially exited before
+  claiming it. That exact event was subsequently published and processed by
+  the real local binaries, and its RLS-protected Inbox/projection were verified
+  with transaction-local tenant scope. This recovery did not run the required
+  fault-injection sequence. The runner's relay environment and RLS readback
+  checks have been corrected but still require a fresh full local E2E run.
+  The stream and exact durable are provisioned, the temporary provisioning
+  identity is removed, and the product bootstrap migration is applied.
 - It refuses to run outside staging, against production-like database names,
   with an inactive product, an already-running local Outbox relay, or
   pre-existing pending/expired CORE Outbox events.

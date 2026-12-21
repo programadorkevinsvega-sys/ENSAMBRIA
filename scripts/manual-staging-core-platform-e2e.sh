@@ -82,9 +82,9 @@ for identity in \
   check_identity "${identity%%:*}" "${identity#*:}"
 done
 
-caller_account="$(AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws sts get-caller-identity --query Account --output text)" ||
+caller_account="$(aws --profile "$AWS_PROFILE" --region "$AWS_REGION" sts get-caller-identity --query Account --output text)" ||
   fail "AWS Roles Anywhere identity could not be verified"
-caller_arn="$(AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws sts get-caller-identity --query Arn --output text)" ||
+caller_arn="$(aws --profile "$AWS_PROFILE" --region "$AWS_REGION" sts get-caller-identity --query Arn --output text)" ||
   fail "AWS Roles Anywhere identity could not be verified"
 [[ "$caller_account" == "$EXPECTED_ACCOUNT" ]] || fail "AWS identity is outside account ${EXPECTED_ACCOUNT}"
 [[ "$caller_arn" == "arn:aws:sts::${EXPECTED_ACCOUNT}:assumed-role/${EXPECTED_AWS_ROLE}/"* ]] ||
@@ -92,7 +92,7 @@ caller_arn="$(AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws sts get-ca
 printf 'AWS_IDENTITY=verified\nAWS_ACCOUNT=%s\n' "$caller_account"
 
 set +e
-denied_result="$(AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws ssm get-parameter \
+denied_result="$(aws --profile "$AWS_PROFILE" --region "$AWS_REGION" ssm get-parameter \
   --name /ensambria/production/postgres/secret-prefix \
   --query Parameter.Type --output text 2>&1)"
 denied_status=$?
@@ -105,11 +105,11 @@ printf 'AWS_SCOPE_DENIAL=verified\n'
 aws_parameter_value() {
   local parameter_name="$1" decrypt="${2:-false}"
   if [[ "$decrypt" == true ]]; then
-    AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws ssm get-parameter \
+    aws --profile "$AWS_PROFILE" --region "$AWS_REGION" ssm get-parameter \
       --name "$parameter_name" --with-decryption \
       --query Parameter.Value --output text
   else
-    AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws ssm get-parameter \
+    aws --profile "$AWS_PROFILE" --region "$AWS_REGION" ssm get-parameter \
       --name "$parameter_name" \
       --query Parameter.Value --output text
   fi
@@ -117,7 +117,7 @@ aws_parameter_value() {
 
 aws_parameter_type() {
   local parameter_name="$1"
-  AWS_PROFILE="$AWS_PROFILE" AWS_REGION="$AWS_REGION" aws ssm get-parameter \
+  aws --profile "$AWS_PROFILE" --region "$AWS_REGION" ssm get-parameter \
     --name "$parameter_name" \
     --query Parameter.Type --output text
 }

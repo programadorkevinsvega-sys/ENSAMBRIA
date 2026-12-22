@@ -1,4 +1,4 @@
-## Cierre de fases
+# Cierre de fases
 
 1. Antes de programar una fase o subfase, escribe sus criterios de
    aceptación numerados (F2.1-C1, C2...) y cómo se comprueba cada uno.

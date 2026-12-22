@@ -92,6 +92,7 @@ Los backends solo se comunican cuando un caso de uso realmente lo requiere:
 - Nunca uses imports de implementación ni acceso cruzado a tablas como integración. Cada evento se valida y consume idempotentemente; cada RPC se autentica, autoriza, limita y correlaciona.
 
 ## Pruebas obligatorias por caso de uso y fase
+
 ## Ubicación del workspace y frontends
 
 Antes de planificar o modificar una fase/subfase, consulta la sección de responsabilidades y evidencia de [ARCHITECTURE_RULES.md](ARCHITECTURE_RULES.md) y aplica la matriz obligatoria de casos de uso positivos, negativos, límites, duplicados/concurrencia, autorización, estados, fallos, integridad y privacidad. No basta con añadir una prueba feliz ni con medir cobertura de líneas.
@@ -99,6 +100,7 @@ El workspace Cargo del repositorio debe mantener un único manifiesto en `Cargo.
 Las bibliotecas técnicas comunes de PostgreSQL/SQLx, transacciones/contexto RLS, gRPC/Protobuf, TLS/seguridad, errores, Redis, NATS Core/JetStream/Outbox, Vault y observabilidad se diseñan como dependencias neutrales, sin reglas de dominio. El composition root configura un pool PostgreSQL por proceso; los módulos co-residentes reciben ese pool y los procesos separados crean sus propios pools. Cada módulo conserva sus contratos Protobuf, repositorios, SQL y migraciones. Fase 0 documenta el mapa, ownership y criterios sin runtime; cada fase implementa y acepta las capacidades aplicables contra dependencias reales en el orden establecido por el roadmap.
 
 El agente debe:
+
 - Inventariar cada acción/endpoint y sus actores, precondiciones, invariantes y efectos persistidos/externos.
 - Escribir la matriz de escenarios antes o junto con la implementación, incluyendo explícitamente números negativos/cero/límites cuando sean inputs posibles, correo/slug/documento duplicado, peticiones simultáneas, permisos insuficientes, sesión expirada, fallos de dependencia y ausencia de efectos parciales.
 - Implementar pruebas unitarias, integración con dependencias reales, contratos y E2E según la frontera afectada. Los mocks no sustituyen aceptación de integración.
@@ -214,6 +216,7 @@ No elijas uno de esos documentos e ignores los demás. El roadmap define qué ca
 - No crees ni uses datos mock, fixtures, seed de prueba, demo, ejemplos, stubs, respuestas simuladas ni valores ficticios para sustituir comportamiento real en código, pruebas funcionales o flujos de producción. Excepción limitada: las pruebas de rendimiento k6 pueden generar datos sintéticos no personales y desechables en un entorno de prueba autorizado, exclusivamente mediante los flujos y adapters reales de la aplicación; deben aislar tenants, evitar transacciones/notificaciones reales y documentar preparación, integridad y limpieza. No se permiten fixtures prefabricados ni adapters simulados como sustituto de integración. Los registros de sistema que el producto necesita para operar (por ejemplo, roles/permisos base) se instalan como configuración real mediante migraciones versionadas de su módulo dueño; no son datasets de ejemplo. Desde el primer cambio, implementa contra la arquitectura y servicios reales. Las pruebas deben ejecutar el código y adapters reales en infraestructura aislada, crear transitoriamente sus propios registros válidos mediante la aplicación y eliminarlos al finalizar; no dependas de datasets prefabricados.
 - Para proveedores externos usa sus entornos oficiales de prueba/sandbox y credenciales apropiadas. Si una dependencia o credencial impide una prueba real, informa el bloqueo y no la reemplaces por simulaciones ni declares esa integración validada. No marques pruebas como ignoradas para ocultar fallos o trabajo pendiente.
 - El código debe compilar y pasar los chequeos de formato, lints y pruebas relevantes sin supresiones introducidas para hacerlos pasar. Informa con precisión de cualquier chequeo que no se pudo ejecutar.
+
 ## Integración realtime transversal obligatoria
 
 Esta regla es transversal y obligatoria **en cada fase y subfase de implementación**, sin excepciones por dominio, prioridad, frontend o etapa. La Fase 0 documental evalúa y registra la aplicabilidad, pero no implementa realtime. Antes de implementar cada fase/subfase, documenta cómo aplicará la sincronización en tiempo real y cómo se recuperará el estado; durante esa misma fase/subfase implementa y verifica la parte que corresponda. No se permite posponerla a una fase posterior, limitarla a notificaciones o algunas pantallas, ni dejarla como refactor futuro.
@@ -231,7 +234,7 @@ En toda fase/subfase que use Redis o NATS, implementa y prueba reconexión tras 
 Las Skills operativas de este repositorio están en `.github/skills/<nombre>/SKILL.md`, en el formato de Agent Skills reconocido por VS Code/Copilot. La tabla indica cuándo consultar cada una; antes de una tarea cubierta, lee la Skill y las secciones pertinentes de sus referencias normativas en su totalidad. Una misma tarea puede requerir varias Skills: actívalas conjuntamente cuando cruce sus ámbitos.
 
 | Tipo de trabajo | Skill | Agente personalizado |
-|---|---|---|
+| --- | --- | --- |
 | Coordinación principal de arquitectura, ADR, contratos y trazabilidad | `enterprise-architecture-governance` | [Enterprise Architecture Governance](.github/agents/coordinator.agent.md) |
 | Revisión arquitectónica delimitada | `enterprise-architecture-governance` | [Architecture Governance Specialist](.github/agents/enterprise-architecture-governance.agent.md) |
 | Arquitectura de módulos y servicios Rust | `rust-enterprise-architecture` | [Rust Enterprise Architecture](.github/agents/rust-enterprise-architecture.agent.md) |
@@ -255,7 +258,6 @@ Las Skills operativas de este repositorio están en `.github/skills/<nombre>/SKI
 - Antes de modificar un estándar fuente, inspecciona las Skills que lo citan y actualízalas en el mismo cambio cuando corresponda. Si el estándar tiene versión o fecha, conserva sus datos reales; no inventes versiones. Mantén en cada Skill su fecha de revisión. El historial de PR conserva la trazabilidad; valida referencias y estructura mediante `python3 scripts/validate_engineering_skills.py`, sin tratarlo como gate de aceptación arquitectónica.
 - Las Skills deben identificar aplicabilidad, no imponer tecnologías a proyectos que no las usan ni generalizar obligaciones legales/jurisdiccionales de ENSAMBRIA. Si dos fuentes discrepan, detén solo el alcance afectado, registra las reglas en conflicto y solicita una resolución; no selecciones una por conveniencia.
 - Actualiza documentación y pruebas afectadas antes o junto con la implementación, ejecuta las validaciones aplicables y presenta evidencia verificable, resultados reales, N/A justificados y bloqueos pendientes. La presencia de una Skill, un test escrito o un comando configurado no prueba que la implementación o la validación hayan sido completadas.
-
 
 ## Regla obligatoria de fronteras modulares y cumplimiento arquitectónico
 

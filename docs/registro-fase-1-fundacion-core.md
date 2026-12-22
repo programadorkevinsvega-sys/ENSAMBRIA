@@ -2,9 +2,48 @@
 
 ## Estado de las fases
 
-- **Fase 1.2:** implementación integrada; pruebas y aceptación formal pendientes para una ejecución posterior.
-- **Fase 1.3:** implementación integrada y CI automatizado aprobado; la E2E local contra staging pasó en el source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. La aceptación formal de la subfase sigue pendiente.
+- **Fase 1.2:** implementación integrada; pruebas y aceptación formal pendientes para una ejecución posterior. El requisito RF-101 del [PRD](PRD.md) (membresía activa del creador y rol de sistema titular/administrador instanciado desde la plantilla versionada en la misma transacción del alta) tiene implementación preparada en la rama `fix/tenant-owner-system-role`: migraciones `20261220000012` (plantilla `system_roles`/`system_role_permissions`) y `20261221000013` (verificador `core_identity_auth.identity_is_active` concedido a `core_tenancy_runtime`), lógica en `tenant_lifecycle.rs` y prueba de integración `tests/tenant_owner_bootstrap.rs`. Pendiente de PR, CI y aceptación; no altera la aceptación vigente de 1.1/1.3.
+- **Fase 1.3:** implementación integrada, E2E local contra staging pasó y subfase aceptada formalmente por el propietario. Source commit probado: `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. PR #86 sigue abierto; su integración no es condición para la aceptación de la subfase, pero debe fusionarse antes de desplegar el código corregido del runner a producción. Ver sección "Fase 1.3 — aceptación formal" abajo.
 - **Fase 1.4:** autorizada para implementación en paralelo con esos pendientes. La autorización no los cierra ni declara aceptadas 1.2/1.3.
+
+## Fase 1.3 — aceptación formal
+
+**Estado: SUBFASE ACEPTADA FORMALMENTE POR EL PROPIETARIO.**
+
+### Alcance aceptado
+
+Alta operativa CORE→PLATFORM: Outbox atómica en la transacción CORE, relay JetStream, Inbox idempotente en PLATFORM y proyección `onboarding_pending`. Incluye recuperación ante cortes del relay tras PubAck, cortes del consumer antes y después de Inbox, redelivery y unicidad de la proyección.
+
+### Evidencia base de la aceptación
+
+| Criterio | Valor registrado |
+| --- | --- |
+| Source commit probado | `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea` |
+| Fecha de ejecución E2E | 2026-12-21 (reporte `staging-e2e-20261221T172759Z.txt`) |
+| Infraestructura de prueba | PostgreSQL de staging por túnel SSH; NATS JetStream de staging por TLS |
+| Worktree en ejecución | Limpio |
+| Tenant creado | `01a299a5-25e2-72b9-94f2-98187610b5f8` |
+| Evento creado | `01a299a5-25e2-72b9-94f2-981b2f123666` |
+| Estado final Outbox | `published` |
+| Estado final Inbox | `applied`, una sola fila |
+| Proyección final | `onboarding_pending`, única |
+| JetStream ACK floor | 4; cero ACK pendientes; cero mensajes pendientes |
+| CI PR #86 | Pasó en el último commit consultado |
+
+El reporte local `reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` no se versiona (`.gitignore`). La evidencia trazable es este registro y el SHA del commit probado.
+
+### Qué no cubre esta aceptación
+
+- No declara cerrada la Fase 1 completa. Las subfases 1.2, 1.4 y 1.5 siguen abiertas.
+- No certifica integraciones AWS posteriores ni revalida resultados de staging en SHAs distintos al probado.
+- No sustituye la aceptación de 1.2: identidad, autenticación, sesiones, recuperación, MFA, tenancy, RLS/RBAC y sus pruebas siguen pendientes.
+- No habilita lanzamiento comercial ni asigna suscripción, plan ni entitlement al tenant de prueba.
+
+### Pendiente técnico tras la aceptación
+
+PR #86 permanece abierto. Contiene las correcciones del runner E2E y su actualización documental. Debe fusionarse antes de que ese código se use en una ejecución futura o se despliegue a producción. No es necesario re-ejecutar la E2E para mantener válida esta aceptación, salvo que cambie el código del flujo probado o se requiera validar un SHA distinto.
+
+---
 
 ## Fase 1.4 — alcance y estado
 

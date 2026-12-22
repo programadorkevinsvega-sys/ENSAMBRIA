@@ -608,3 +608,28 @@ El repositorio debe permitir demostrar qué se cambió, quién o qué agente lo 
 ## Gate de cumplimiento arquitectónico ENSAMBRIA
 
 Los checks requeridos deben aplicar [ADR-0012](../adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) y [ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md](ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md). El validador de arquitectura tendrá un único punto de entrada `cargo xtask architecture`; los gates PR y release/staging se separan por sus dependencias. El job agregado falla ante cualquier control aplicable fallido, omitido o sin evidencia. El E2E de staging y el inventario runtime se vinculan al SHA exacto desplegado. No se modifica manualmente la evidencia generada por CI ni se rebajan checks para obtener verde.
+
+## Mandatory cross-cutting traceability and acceptance
+
+Every requirement, control, decision, implementation, test, and release
+claim governed by this standard MUST be mapped through the canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Identify the source requirement and this standard's exact section/control,
+the PRD requirement when the behavior is product functionality, the roadmap
+phase/subphase and owner, and the stable criterion ID in root `CRITERIOS.md`.
+Link the real implementation path and PR/commit, the applicable executed
+test/scenario, and reproducible evidence including exact SHA, workflow/run/job,
+environment, and result. A standard's control is normative; when it is not a
+product requirement, do not invent an RF. Map the source rule directly to
+the phase criterion and justify any N/A.
+
+Use the criterion states `PENDIENTE`, `IMPLEMENTADO`, and `VERIFICADO`
+without conflating them. A merged PR proves integration, not verification.
+A written or configured test is not evidence until executed. Verification
+covers only the exact criterion and scenarios tested. A verified criterion
+does not accept a subphase, and subphase acceptance does not accept the
+complete phase. Formal acceptance requires all mandatory criteria verified
+and the owner's explicit approval. Never claim compliance from the existence
+of this document, a control, script, workflow, or test alone.

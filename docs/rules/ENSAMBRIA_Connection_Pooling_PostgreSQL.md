@@ -482,3 +482,28 @@ Los roles de migración/DDL son separados de runtime. Un worker utiliza el rol r
 Las pruebas negativas PostgreSQL deben intentar acceso a tablas, secuencias, vistas y funciones ajenas y comprobar denegación real. RLS sigue siendo obligatoria donde aplica a filas tenant-scoped; no sustituye grants ni ownership. El análisis estático de SQL/migraciones es una segunda capa para validar inventario y detectar referencias sospechosas, no el mecanismo de seguridad primario. No se permiten FK, joins ni transacciones entre bounded contexts.
 
 Aplicar junto con [ADR-0001](../adr/ADR-0001-base-postgresql-compartida.md), [ADR-0012](../adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) y la [regla de fronteras modulares](ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md).
+
+## Mandatory cross-cutting traceability and acceptance
+
+Every requirement, control, decision, implementation, test, and release
+claim governed by this standard MUST be mapped through the canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Identify the source requirement and this standard's exact section/control,
+the PRD requirement when the behavior is product functionality, the roadmap
+phase/subphase and owner, and the stable criterion ID in root `CRITERIOS.md`.
+Link the real implementation path and PR/commit, the applicable executed
+test/scenario, and reproducible evidence including exact SHA, workflow/run/job,
+environment, and result. A standard's control is normative; when it is not a
+product requirement, do not invent an RF. Map the source rule directly to
+the phase criterion and justify any N/A.
+
+Use the criterion states `PENDIENTE`, `IMPLEMENTADO`, and `VERIFICADO`
+without conflating them. A merged PR proves integration, not verification.
+A written or configured test is not evidence until executed. Verification
+covers only the exact criterion and scenarios tested. A verified criterion
+does not accept a subphase, and subphase acceptance does not accept the
+complete phase. Formal acceptance requires all mandatory criteria verified
+and the owner's explicit approval. Never claim compliance from the existence
+of this document, a control, script, workflow, or test alone.

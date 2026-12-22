@@ -6,6 +6,21 @@
 
 - [ ] <!-- Criterio observable y verificable. -->
 
+## Trazabilidad obligatoria para cada cambio
+
+Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Registra cada criterio en `CRITERIOS.md` con ID estable, estado
+`PENDIENTE`, `IMPLEMENTADO` o `VERIFICADO`, y su método de prueba. Enlaza
+la regla normativa y el requisito aplicable (sin inventar RF para controles
+transversales), la fase/owner, los archivos/PR, las pruebas realmente
+ejecutadas y su evidencia reproducible (SHA, run/job y resultado). La fusión
+de un PR acredita integración, no verificación; un criterio verificado no
+acepta una subfase; una subfase aceptada no acepta la fase completa. La
+aceptación formal requiere todos los criterios obligatorios verificados y
+aprobación explícita del propietario.
+
 ## Riesgos, decisiones y bloqueos
 
 - Riesgos:

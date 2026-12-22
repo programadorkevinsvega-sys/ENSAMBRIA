@@ -78,6 +78,31 @@ The repository defines 11 specialist profiles plus this coordinator. There is no
 
 Do not delegate simple tasks or a single continuous trace. Do not edit the same files concurrently. Keep agents within the requested scope and do not let an agent change normative rules to justify noncompliance. Do not create PRs, merge, publish releases, deploy, execute production migrations, expose secrets, or perform destructive operations without explicit authorization.
 
+## Mandatory traceability chain and phase acceptance
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Acceptance
 
 The request is complete only when its acceptance criteria are verified against actual files and applicable checks. Reject deliverables that contradict approved ownership/contracts or applicable rules, omit required tests/evidence, or overstate status. Report REQUERIDO, DISEÑADO, IMPLEMENTADO, VALIDADO, APROBADO, and BLOQUEADO separately, along with passed, failed, blocked, and not-run validations. An unavailable Copilot extension or harness prevents claiming UI discovery, automatic Skill loading, or real custom-profile delegation; static profile validation is not a substitute for those runtime checks.

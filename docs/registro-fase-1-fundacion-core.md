@@ -1,5 +1,21 @@
 # Registro de implementación — Fundación CORE y PLATFORM
 
+## Trazabilidad obligatoria para cada cambio
+
+Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Registra cada criterio en `CRITERIOS.md` con ID estable, estado
+`PENDIENTE`, `IMPLEMENTADO` o `VERIFICADO`, y su método de prueba. Enlaza
+la regla normativa y el requisito aplicable (sin inventar RF para controles
+transversales), la fase/owner, los archivos/PR, las pruebas realmente
+ejecutadas y su evidencia reproducible (SHA, run/job y resultado). La fusión
+de un PR acredita integración, no verificación; un criterio verificado no
+acepta una subfase; una subfase aceptada no acepta la fase completa. La
+aceptación formal requiere todos los criterios obligatorios verificados y
+aprobación explícita del propietario.
+
+
 ## Estado de las fases
 
 - **Fase 1.2:** ABIERTA — NO ACEPTADA. RF-101 está implementado en `main` por [PR #90](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/pull/90), merge commit `b868177ffd313eb9a9cc1705ed4804f70982a4b5`: migración `20261220000012` con plantilla `system_roles`/`system_role_permissions`, bootstrap transaccional en `tenant_lifecycle.rs`, membresía activa del creador, rol `tenant_owner` con scope `tenant` y prueba `tests/tenant_owner_bootstrap.rs`. La ejecución `postgres-integration` pasó en PostgreSQL real en CI ([run 50961786053](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50961786053)); ese resultado verifica los escenarios automatizados de la prueba, no la E2E manual de staging. Esta última sigue pendiente y debe usar `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada para comprobar membresía, rol único y `has_permission('tenant.manage')`. La autenticidad del creador se obtiene del contrato de la superficie de entrada; el gate de aislamiento prohíbe EXECUTE cruzado de `core_tenancy_runtime` sobre `core_identity_auth`. La aceptación de toda 1.2 sigue pendiente; ver [`CRITERIOS.md`](../CRITERIOS.md).

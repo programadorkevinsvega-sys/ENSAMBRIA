@@ -31,6 +31,22 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 > **Nota:** este PRD es la fuente de requisitos de producto. El estado operativo de las subfases y los bloqueos está en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md); los criterios, sus estados y la evidencia se mantienen en [`CRITERIOS.md`](../CRITERIOS.md). La implementación, la verificación y la aceptación se registran por separado.
 
+## Trazabilidad obligatoria para cada cambio
+
+Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Registra cada criterio en `CRITERIOS.md` con ID estable, estado
+`PENDIENTE`, `IMPLEMENTADO` o `VERIFICADO`, y su método de prueba. Enlaza
+la regla normativa y el requisito aplicable (sin inventar RF para controles
+transversales), la fase/owner, los archivos/PR, las pruebas realmente
+ejecutadas y su evidencia reproducible (SHA, run/job y resultado). La fusión
+de un PR acredita integración, no verificación; un criterio verificado no
+acepta una subfase; una subfase aceptada no acepta la fase completa. La
+aceptación formal requiere todos los criterios obligatorios verificados y
+aprobación explícita del propietario.
+
+
 ---
 
 ### 3.1 Plataforma y arquitectura base (Fase 0–1.1)

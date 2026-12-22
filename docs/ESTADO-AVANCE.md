@@ -1,6 +1,6 @@
 # Estado de avance — ENSAMBRIA
 
-Este documento recoge el estado operativo de cada subfase y los bloqueos vigentes. Los criterios y su evidencia trazable se mantienen en [`CRITERIOS.md`](../CRITERIOS.md); las fuentes normativas siguen siendo `AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE_RULES.md` y `docs/requerimiento.md`.
+Este documento recoge el estado operativo de cada subfase y los bloqueos vigentes. La cadena de trazabilidad está normada por [ENSAMBRIA — Cadena de trazabilidad de requisito a aceptación](rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md). Los criterios y su evidencia trazable se mantienen en [`CRITERIOS.md`](../CRITERIOS.md); las fuentes normativas siguen siendo `AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE_RULES.md` y `docs/requerimiento.md`.
 
 ---
 

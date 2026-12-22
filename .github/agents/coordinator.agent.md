@@ -21,7 +21,7 @@ Follow the precedence and status definitions in [AGENTS.md](../../AGENTS.md), su
 ## Specialist and rule map
 
 | Specialist | Skill | Normative coverage |
-|---|---|---|
+| --- | --- | --- |
 | [Architecture Governance Specialist](enterprise-architecture-governance.agent.md) | [enterprise-architecture-governance](../skills/enterprise-architecture-governance/SKILL.md) | [Architecture and documentation governance](../../docs/rules/ENSAMBRIA_architecture_doc_engineering_governance_standard.md), [GitHub repository governance](../../docs/rules/ENSAMBRIA_github_repository_governance_and_engineering_rules.md), [architecture contract](../../ARCHITECTURE_RULES.md), [product requirements](../../docs/requerimiento.md), [modular boundaries and architecture compliance](../../docs/rules/ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md) |
 | [Rust Enterprise Architecture](rust-enterprise-architecture.agent.md) | [rust-enterprise-architecture](../skills/rust-enterprise-architecture/SKILL.md) | [Central architecture contract](../../ARCHITECTURE_RULES.md); [modular Rust implementation guide](../../docs/rules/ENSAMBRIA_reglas-estrictas-de-arquitectura-monolito-modular.md) as a supplement, not topology authority; [GitHub repository governance](../../docs/rules/ENSAMBRIA_github_repository_governance_and_engineering_rules.md); [product requirements](../../docs/requerimiento.md), [ADR-0012](../../docs/adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md), [modular boundaries rule](../../docs/rules/ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md) |
 | [Rust Quality Engineering](rust-quality-engineering.agent.md) | [rust-quality-engineering](../skills/rust-quality-engineering/SKILL.md) | [Central architecture contract](../../ARCHITECTURE_RULES.md); [modular Rust implementation guide](../../docs/rules/ENSAMBRIA_reglas-estrictas-de-arquitectura-monolito-modular.md) only when Rust architecture is affected; [Rust quality](../../docs/rules/ENSAMBRIA_prompt_maestro_enterprise_quality_engineering.md), [k6](../../docs/rules/ENSAMBRIA_k6_performance_load_stress_and_capacity_testing_rules.md), and [GitHub](../../docs/rules/ENSAMBRIA_github_repository_governance_and_engineering_rules.md) rules govern their respective areas; [product requirements](../../docs/requerimiento.md), [ADR-0012](../../docs/adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) |
@@ -79,6 +79,8 @@ The repository defines 11 specialist profiles plus this coordinator. There is no
 Do not delegate simple tasks or a single continuous trace. Do not edit the same files concurrently. Keep agents within the requested scope and do not let an agent change normative rules to justify noncompliance. Do not create PRs, merge, publish releases, deploy, execute production migrations, expose secrets, or perform destructive operations without explicit authorization.
 
 ## Mandatory traceability chain and phase acceptance
+
+Apply the [mandatory traceability standard](../../docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
 
 Every task that defines, changes, implements, reviews, verifies, or accepts
 requirements, architecture, code, infrastructure, controls, documentation,

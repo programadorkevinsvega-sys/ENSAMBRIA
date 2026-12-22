@@ -15,7 +15,7 @@
 
 ## Cadena transversal obligatoria de trazabilidad y aceptación
 
-Toda tarea que defina, modifique, implemente, revise o acepte requisitos,
+Consulta y aplica la [regla normativa de trazabilidad de requisito a aceptación](docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md). Toda tarea que defina, modifique, implemente, revise o acepte requisitos,
 arquitectura, código, infraestructura, controles, documentación o pruebas
 DEBE conservar y enlazar esta cadena canónica:
 

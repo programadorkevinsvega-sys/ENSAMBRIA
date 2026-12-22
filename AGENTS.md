@@ -160,7 +160,7 @@ Si una instrucción específica del propietario propone cambiar una decisión no
 
 ## Trazabilidad obligatoria para cada cambio
 
-Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+Consulta y aplica la [regla normativa de trazabilidad de requisito a aceptación](docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md). Antes de implementar o revisar, vincula el alcance a la cadena canónica:
 `REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
 
 Registra cada criterio en `CRITERIOS.md` con ID estable, estado

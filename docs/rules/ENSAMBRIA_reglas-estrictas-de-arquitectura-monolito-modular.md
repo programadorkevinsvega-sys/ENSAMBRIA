@@ -3237,28 +3237,3 @@ Desde Fase 0, GitHub es el centro de calidad, seguridad, colaboración, trazabil
 Usa ramas cortas por unidad coherente (`feat/`, `fix/`, `refactor/`, `test/`, `docs/`, `security/`, `infra/`), sin dividir por archivo ni mezclar objetivos ajenos. Cuando haya varios colaboradores, exige aprobación independiente; cambios críticos de seguridad, permisos, infraestructura o workflows requieren revisión de una persona distinta al autor. No simules revisión humana con aprobación automatizada.
 
 Todo check obligatorio de Actions se ejecuta localmente con el mismo comando, configuración y criterio; CI invoca el mismo punto de entrada versionado. No ocultes fallos ni omitas pruebas. La Fase 0 establece CODEOWNERS, plantillas, CI base, scripts reproducibles, mínimo privilegio de workflows, Actions fijadas a SHA, timeouts, concurrencia segura y separación de PR, `main`, escaneos programados, releases y despliegues. Un PR no despliega producción. La matriz de validaciones y comandos debe corresponder a manifests reales; una suite fallida, pendiente, cancelada, omitida o no ejecutada no es aprobación. Tras integrar, verifica CI en el commit exacto y exige evidencia requisito→caso→prueba→ejecución para cerrar una fase.
-
-## Mandatory cross-cutting traceability and acceptance
-
-Every requirement, control, decision, implementation, test, and release
-claim governed by this standard MUST be mapped through the canonical chain:
-
-`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
-
-Identify the source requirement and this standard's exact section/control,
-the PRD requirement when the behavior is product functionality, the roadmap
-phase/subphase and owner, and the stable criterion ID in root `CRITERIOS.md`.
-Link the real implementation path and PR/commit, the applicable executed
-test/scenario, and reproducible evidence including exact SHA, workflow/run/job,
-environment, and result. A standard's control is normative; when it is not a
-product requirement, do not invent an RF. Map the source rule directly to
-the phase criterion and justify any N/A.
-
-Use the criterion states `PENDIENTE`, `IMPLEMENTADO`, and `VERIFICADO`
-without conflating them. A merged PR proves integration, not verification.
-A written or configured test is not evidence until executed. Verification
-covers only the exact criterion and scenarios tested. A verified criterion
-does not accept a subphase, and subphase acceptance does not accept the
-complete phase. Formal acceptance requires all mandatory criteria verified
-and the owner's explicit approval. Never claim compliance from the existence
-of this document, a control, script, workflow, or test alone.

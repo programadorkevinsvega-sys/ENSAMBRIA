@@ -27,6 +27,8 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 ---
 
+Consulta también la [regla normativa de trazabilidad de requisito a aceptación](rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
+
 ## 3. Requisitos funcionales
 
 > **Nota:** este PRD es la fuente de requisitos de producto. El estado operativo de las subfases y los bloqueos está en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md); los criterios, sus estados y la evidencia se mantienen en [`CRITERIOS.md`](../CRITERIOS.md). La implementación, la verificación y la aceptación se registran por separado.
@@ -45,7 +47,6 @@ de un PR acredita integración, no verificación; un criterio verificado no
 acepta una subfase; una subfase aceptada no acepta la fase completa. La
 aceptación formal requiere todos los criterios obligatorios verificados y
 aprobación explícita del propietario.
-
 
 ---
 

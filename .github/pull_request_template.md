@@ -1,4 +1,4 @@
-## Alcance
+# Alcance
 
 <!-- Describe el problema y los cambios incluidos. -->
 
@@ -7,6 +7,8 @@
 - [ ] <!-- Criterio observable y verificable. -->
 
 ## Trazabilidad obligatoria para cada cambio
+
+Aplica la [regla normativa de trazabilidad](../docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
 
 Antes de implementar o revisar, vincula el alcance a la cadena canónica:
 `REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`

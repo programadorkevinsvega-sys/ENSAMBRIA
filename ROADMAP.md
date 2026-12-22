@@ -6,6 +6,8 @@ Este documento organiza la secuencia de fases y subfases. El alcance funcional d
 
 ## Reglas de secuencia y aceptación
 
+Aplica la [regla normativa de trazabilidad de requisito a aceptación](docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md) junto con [CRITERIOS.md](CRITERIOS.md).
+
 - Los IDs `Fase.Subfase` son referencias estables para planificación y trazabilidad. No eliminan requisitos ni reordenan las fases 0–11 del requerimiento.
 - Las subfases de Fase 0 son documentales. No crean runtime, esquemas activos, migraciones de producto, APIs ni eventos ejecutables.
 - Una subfase de implementación solo comienza cuando sus dependencias están aceptadas. **Excepción acotada del propietario (2026-11-18):** se autorizó iniciar 1.1 mientras Fase 0 permanece abierta; esto no cierra Fase 0 ni habilita 1.2. El 2026-11-19 el propietario autorizó configurar CD automático únicamente hacia staging para CORE, después de CI exitoso en `main`; no autoriza al agente a conectarse o modificar las VMs, tocar producción, migrar la base de datos ni alterar Nginx, Cloudflare Tunnel o reglas de red. No se inicia otra subfase mientras haya criterios pendientes de la fase actual; la investigación jurisdiccional exhaustiva y la revisión profesional pendientes no son bloqueos globales. Se mantienen los demás criterios aplicables.

@@ -1150,28 +1150,3 @@ Si descubres una decisión arquitectónica que impide cumplir un requisito, expl
 La estrategia de calidad aplica [ADR-0012](../adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) y [ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md](ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md). El punto único de entrada de validación es `cargo xtask architecture`; carga los inventarios YAML una vez y delega en cargo metadata, cargo-deny/cargo-modules, Buf y PostgreSQL según corresponda. No se mantienen listas duplicadas en scripts Bash.
 
 Los gates PR verifican crates/contracts, grafo Cargo, Buf lint/breaking, superficies BFF, Outbox/Inbox, topología de artefactos y tests PostgreSQL con roles runtime restringidos. El gate de release/staging verifica servicios activos/conectados y E2E real con SHA exacto. El mapa requisito→caso→prueba se versiona, pero SHA, run/job, resultados y artefactos los inyecta CI. No se acepta check omitido, mock sustitutivo de integración real ni resultado manual.
-
-## Mandatory cross-cutting traceability and acceptance
-
-Every requirement, control, decision, implementation, test, and release
-claim governed by this standard MUST be mapped through the canonical chain:
-
-`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
-
-Identify the source requirement and this standard's exact section/control,
-the PRD requirement when the behavior is product functionality, the roadmap
-phase/subphase and owner, and the stable criterion ID in root `CRITERIOS.md`.
-Link the real implementation path and PR/commit, the applicable executed
-test/scenario, and reproducible evidence including exact SHA, workflow/run/job,
-environment, and result. A standard's control is normative; when it is not a
-product requirement, do not invent an RF. Map the source rule directly to
-the phase criterion and justify any N/A.
-
-Use the criterion states `PENDIENTE`, `IMPLEMENTADO`, and `VERIFICADO`
-without conflating them. A merged PR proves integration, not verification.
-A written or configured test is not evidence until executed. Verification
-covers only the exact criterion and scenarios tested. A verified criterion
-does not accept a subphase, and subphase acceptance does not accept the
-complete phase. Formal acceptance requires all mandatory criteria verified
-and the owner's explicit approval. Never claim compliance from the existence
-of this document, a control, script, workflow, or test alone.

@@ -452,28 +452,3 @@ Este estándar entra en vigor desde la Fase 0 y aplica a todos los componentes a
 Ninguna fase, módulo, backend, frontend, integración o funcionalidad queda exenta de su cumplimiento.
 
 La existencia de un documento no demuestra cumplimiento: el cumplimiento debe verificarse mediante implementación, controles, pruebas y evidencia.
-
-## Mandatory cross-cutting traceability and acceptance
-
-Every requirement, control, decision, implementation, test, and release
-claim governed by this standard MUST be mapped through the canonical chain:
-
-`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
-
-Identify the source requirement and this standard's exact section/control,
-the PRD requirement when the behavior is product functionality, the roadmap
-phase/subphase and owner, and the stable criterion ID in root `CRITERIOS.md`.
-Link the real implementation path and PR/commit, the applicable executed
-test/scenario, and reproducible evidence including exact SHA, workflow/run/job,
-environment, and result. A standard's control is normative; when it is not a
-product requirement, do not invent an RF. Map the source rule directly to
-the phase criterion and justify any N/A.
-
-Use the criterion states `PENDIENTE`, `IMPLEMENTADO`, and `VERIFICADO`
-without conflating them. A merged PR proves integration, not verification.
-A written or configured test is not evidence until executed. Verification
-covers only the exact criterion and scenarios tested. A verified criterion
-does not accept a subphase, and subphase acceptance does not accept the
-complete phase. Formal acceptance requires all mandatory criteria verified
-and the owner's explicit approval. Never claim compliance from the existence
-of this document, a control, script, workflow, or test alone.

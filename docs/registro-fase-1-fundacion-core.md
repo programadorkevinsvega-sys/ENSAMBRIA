@@ -15,6 +15,7 @@ acepta una subfase; una subfase aceptada no acepta la fase completa. La
 aceptación formal requiere todos los criterios obligatorios verificados y
 aprobación explícita del propietario.
 
+Consulta y aplica la [regla normativa de trazabilidad de requisito a aceptación](rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
 
 ## Estado de las fases
 

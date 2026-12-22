@@ -1,6 +1,6 @@
 # Criterios de aceptación y evidencia — ENSAMBRIA
 
-Este archivo es el registro operativo de criterios numerados y sus estados. No sustituye las fuentes normativas ni crea requisitos de producto nuevos. Las reglas de alcance están en [`docs/requerimiento.md`](docs/requerimiento.md), los requisitos trazables en [`docs/PRD.md`](docs/PRD.md), y la secuencia y dependencias en [`ROADMAP.md`](ROADMAP.md).
+Este archivo es el registro operativo de criterios numerados y sus estados. Su aplicación transversal se rige por [ENSAMBRIA — Cadena de trazabilidad de requisito a aceptación](docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md). No sustituye las fuentes normativas ni crea requisitos de producto nuevos. Las reglas de alcance están en [`docs/requerimiento.md`](docs/requerimiento.md), los requisitos trazables en [`docs/PRD.md`](docs/PRD.md), y la secuencia y dependencias en [`ROADMAP.md`](ROADMAP.md).
 
 ## Cadena obligatoria
 

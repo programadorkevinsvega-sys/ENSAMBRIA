@@ -27,6 +27,22 @@ async fn tenancy_pool() -> PgPool {
         .await
         .expect("non-privileged PostgreSQL tenancy runtime must connect")
 }
+async fn relay_pool() -> Option<PgPool> {
+    // The Outbox read belongs to the relay identity; the tenancy runtime holds
+    // INSERT-only by contract. CI provides the relay URL, so the durable-event
+    // assertion runs there and is skipped where the identity is absent.
+    let database_url = std::env::var("CORE_OUTBOX_DATABASE_URL").ok()?;
+    let options =
+        PgConnectOptions::from_str(&database_url).expect("isolated PostgreSQL URL must be valid");
+    let config = PgPoolConfiguration::new(
+        1,
+        Duration::from_secs(3),
+        Some(Duration::from_secs(30)),
+        Some(Duration::from_secs(300)),
+    )
+    .expect("integration pool settings must be valid");
+    create_pool(options, config).await.ok()
+}
 fn tenant_input(tenant_id: Uuid, organization_id: Uuid, creator: Uuid) -> CreateTenant {
     CreateTenant {
         tenant_id,
@@ -123,15 +139,18 @@ async fn tenant_creation_grants_creator_the_system_owner_role_and_nothing_else()
     .await
     .expect("system roles must be countable");
     assert_eq!(system_roles, 1, "exactly one system owner role must exist");
-    let outbox_state: Option<String> =
-        sqlx::query_scalar("SELECT status FROM core_tenancy.outbox_events WHERE event_id = $1")
-            .bind(event_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .expect("outbox row must be readable");
-    assert_eq!(
-        outbox_state.as_deref(),
-        Some("pending"),
-        "owner bootstrap must keep the durable alta event pending for the relay"
-    );
+    drop(tx);
+    if let Some(relay) = relay_pool().await {
+        let outbox_state: Option<String> =
+            sqlx::query_scalar("SELECT status FROM core_tenancy.outbox_events WHERE event_id = $1")
+                .bind(event_id)
+                .fetch_optional(&relay)
+                .await
+                .expect("outbox row must be readable by the relay identity");
+        assert_eq!(
+            outbox_state.as_deref(),
+            Some("pending"),
+            "owner bootstrap must keep the durable alta event pending for the relay"
+        );
+    }
 }

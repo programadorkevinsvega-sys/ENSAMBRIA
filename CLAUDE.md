@@ -3,7 +3,7 @@
 1. Antes de programar una fase o subfase, escribe sus criterios de
    aceptación numerados (F2.1-C1, C2...) y cómo se comprueba cada uno.
    Espera mi aprobación. Después no se cambian sin mi permiso.
-2. Mantén CRITERIOS.md con cada criterio en: PENDIENTE, IMPLEMENTADO
+2. Mantén [CRITERIOS.md](CRITERIOS.md) con cada criterio en: PENDIENTE, IMPLEMENTADO
    o VERIFICADO.
 3. VERIFICADO exige evidencia: prueba ejecutada con su salida, o pasos
    que yo pueda repetir. Leer el código no basta.

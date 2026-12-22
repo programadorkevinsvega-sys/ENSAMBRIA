@@ -2,8 +2,8 @@
 
 ## Estado de las fases
 
-- **Fase 1.2:** implementación integrada; pruebas y aceptación formal pendientes para una ejecución posterior. El requisito RF-101 del [PRD](PRD.md) (membresía activa del creador, rol de sistema titular/administrador instanciado desde la plantilla versionada y tenant creado directamente en estado `active` — requisito para que `has_permission` evalúe los permisos del titular desde el commit del alta —, todo en la misma transacción del alta) tiene implementación preparada en la rama `fix/tenant-owner-system-role`: migración `20261220000012` (plantilla `system_roles`/`system_role_permissions`, registrada en `architecture/data-ownership.yaml`), lógica en `tenant_lifecycle.rs`, prueba de integración `tests/tenant_owner_bootstrap.rs` y extensión del runner manual de staging, que ahora exige `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` y verifica contra el PostgreSQL remoto la membresía activa, el rol `tenant_owner` único y `has_permission('tenant.manage')` del creador. La autenticidad del creador es contrato de la superficie de entrada (identidad autenticada del módulo de identidad): el gate de aislamiento prohíbe EXECUTE cruzado de `core_tenancy_runtime` sobre `core_identity_auth`, por lo que no existe verificador SQL entre módulos. Verificado localmente sin servicios: `cargo fmt`, `cargo clippy -p ensambria-core --all-targets -D warnings`, `cargo test --lib`, `python3 -m unittest discover -s scripts -p 'test_*.py'` y `bash -n` del runner. Las pruebas con PostgreSQL real se ejecutan en el job `postgres-integration` del PR y, para el flujo remoto, en la próxima E2E manual contra staging conforme al runbook; no se aplican migraciones ni se reinician servicios desde la estación. No altera la aceptación vigente de 1.1/1.3.
-- **Fase 1.3:** implementación integrada, E2E local contra staging pasó y subfase aceptada formalmente por el propietario. Source commit probado: `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. PR #86 sigue abierto; su integración no es condición para la aceptación de la subfase, pero debe fusionarse antes de desplegar el código corregido del runner a producción. Ver sección "Fase 1.3 — aceptación formal" abajo.
+- **Fase 1.2:** ABIERTA — NO ACEPTADA. RF-101 está implementado en `main` por [PR #90](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/pull/90), merge commit `b868177ffd313eb9a9cc1705ed4804f70982a4b5`: migración `20261220000012` con plantilla `system_roles`/`system_role_permissions`, bootstrap transaccional en `tenant_lifecycle.rs`, membresía activa del creador, rol `tenant_owner` con scope `tenant` y prueba `tests/tenant_owner_bootstrap.rs`. La ejecución `postgres-integration` pasó en PostgreSQL real en CI ([run 50961786053](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50961786053)); ese resultado verifica los escenarios automatizados de la prueba, no la E2E manual de staging. Esta última sigue pendiente y debe usar `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada para comprobar membresía, rol único y `has_permission('tenant.manage')`. La autenticidad del creador se obtiene del contrato de la superficie de entrada; el gate de aislamiento prohíbe EXECUTE cruzado de `core_tenancy_runtime` sobre `core_identity_auth`. La aceptación de toda 1.2 sigue pendiente; ver [`CRITERIOS.md`](../CRITERIOS.md).
+- **Fase 1.3:** implementación integrada; E2E local contra staging pasó y la subfase fue aceptada formalmente por el propietario sobre el source commit probado `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. PR #86 ya está fusionado en `6123a56cc89bc791a28d5295e4761df04fb4a11f`; el head `d6eed8baa5fd115ed7ffc0fe52b8e190457945e3` pasó los checks aplicables de CI en [run 50878091029](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50878091029). La fusión no cambia el SHA de la E2E usada para aceptar 1.3 ni cierra Fase 1. Ver sección "Fase 1.3 — aceptación formal" abajo.
 - **Fase 1.4:** autorizada para implementación en paralelo con esos pendientes. La autorización no los cierra ni declara aceptadas 1.2/1.3.
 
 ## Fase 1.3 — aceptación formal
@@ -28,7 +28,7 @@ Alta operativa CORE→PLATFORM: Outbox atómica en la transacción CORE, relay J
 | Estado final Inbox | `applied`, una sola fila |
 | Proyección final | `onboarding_pending`, única |
 | JetStream ACK floor | 4; cero ACK pendientes; cero mensajes pendientes |
-| CI PR #86 | Pasó en el último commit consultado |
+| CI PR #86 | Head `d6eed8baa5fd115ed7ffc0fe52b8e190457945e3`; checks aplicables PASS en [run 50878091029](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50878091029); fusionado en `6123a56cc89bc791a28d5295e4761df04fb4a11f` |
 
 El reporte local `reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` no se versiona (`.gitignore`). La evidencia trazable es este registro y el SHA del commit probado.
 
@@ -36,12 +36,12 @@ El reporte local `reports/manual-staging-e2e/staging-e2e-20261221T172759Z.txt` n
 
 - No declara cerrada la Fase 1 completa. Las subfases 1.2, 1.4 y 1.5 siguen abiertas.
 - No certifica integraciones AWS posteriores ni revalida resultados de staging en SHAs distintos al probado.
-- No sustituye la aceptación de 1.2: identidad, autenticación, sesiones, recuperación, MFA, tenancy, RLS/RBAC y sus pruebas siguen pendientes.
+- No sustituye la aceptación de 1.2: identidad, autenticación, sesiones, recuperación, MFA, tenancy, RLS/RBAC y su matriz de pruebas siguen pendientes. La prueba PostgreSQL de RF-101 tiene evidencia CI propia, pero no equivale a la aceptación integral de 1.2.
 - No habilita lanzamiento comercial ni asigna suscripción, plan ni entitlement al tenant de prueba.
 
 ### Pendiente técnico tras la aceptación
 
-PR #86 permanece abierto. Contiene las correcciones del runner E2E y su actualización documental. Debe fusionarse antes de que ese código se use en una ejecución futura o se despliegue a producción. No es necesario re-ejecutar la E2E para mantener válida esta aceptación, salvo que cambie el código del flujo probado o se requiera validar un SHA distinto.
+PR #86 fue fusionado el 2026-12-21 en `6123a56cc89bc791a28d5295e4761df04fb4a11f`; sus correcciones del runner y su actualización documental pasaron los checks aplicables de CI en [run 50878091029](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50878091029). La aceptación de 1.3 sigue anclada al source commit E2E `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`; el merge de PR #86 no se presenta como una nueva ejecución de staging. No es necesario re-ejecutar la E2E para mantener válida esta aceptación, salvo que cambie el código del flujo probado o se requiera validar un SHA distinto.
 
 ---
 

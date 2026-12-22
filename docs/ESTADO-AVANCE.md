@@ -31,7 +31,7 @@ Fuente de verdad del estado: `docs/registro-fase-1-fundacion-core.md` y `ROADMAP
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación establecimientos Fase 7 |
 | B-06 | Fase 0 no cerrada formalmente con acta y evidencia. | Cierre formal Fase 0 |
-| B-07 | RF-101: implementación preparada en rama `fix/tenant-owner-system-role` (migración de plantilla del rol de sistema registrada en el inventario de ownership, bootstrap transaccional en el alta, prueba `tenant_owner_bootstrap.rs`, y runner manual de staging extendido para exigir y verificar al creador contra el PostgreSQL remoto). Autenticidad del creador por contrato de la superficie de entrada; sin verificador SQL cruzado (el gate de aislamiento lo prohíbe). Bloquea el cierre de 1.2 hasta fusionar, ejecutar CI con PostgreSQL real y/o la E2E manual de staging, y registrar aceptación. | Cierre de Fase 1.2 |
+| B-07 | RF-101: implementación preparada en rama `fix/tenant-owner-system-role` (migración de plantilla del rol de sistema registrada en el inventario de ownership, bootstrap transaccional en el alta con tenant confirmado en estado `active` para que los permisos del titular sean evaluables desde el commit, prueba `tenant_owner_bootstrap.rs`, y runner manual de staging extendido para exigir y verificar al creador contra el PostgreSQL remoto). Autenticidad del creador por contrato de la superficie de entrada; sin verificador SQL cruzado (el gate de aislamiento lo prohíbe). Bloquea el cierre de 1.2 hasta fusionar, ejecutar CI con PostgreSQL real y/o la E2E manual de staging, y registrar aceptación. | Cierre de Fase 1.2 |
 
 ---
 

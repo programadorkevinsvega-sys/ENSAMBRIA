@@ -66,7 +66,7 @@ pub async fn create_tenant_with_outbox(
         .map_err(|_| TenantLifecycleError::Storage)?;
     sqlx::query(
         "INSERT INTO core_tenancy.tenants (id,status,country_code,currency_code,locale,time_zone)
-         VALUES ($1,'provisioning',$2,$3,$4,$5)",
+         VALUES ($1,'active',$2,$3,$4,$5)",
     )
     .bind(input.tenant_id)
     .bind(input.country_code.as_deref())

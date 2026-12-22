@@ -84,6 +84,8 @@ modules:
       - membership_role_assignments
       - tenant_products
       - outbox_events
+      - system_roles
+      - system_role_permissions
     functions:
       - has_permission
       - resolve_regional_context

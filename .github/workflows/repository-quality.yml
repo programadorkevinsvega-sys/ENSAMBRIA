@@ -541,6 +541,7 @@ jobs:
         env:
           ENSAMBRIA_NATS_URL: nats://127.0.0.1:4222
           ENSAMBRIA_E2E_PRODUCT_ID: 01a28854-224f-73e6-9638-9c3ccd7a3ec8
+          CORE_IDENTITY_DATABASE_URL: postgres://core_identity_auth_runtime@127.0.0.1:5432/ensambria_core_test
         run: bash scripts/ci/check-core-platform-tenant-onboarding.sh
       - name: Tear down end-to-end NATS cluster
         if: always()

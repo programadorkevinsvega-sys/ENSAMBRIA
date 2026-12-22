@@ -7,6 +7,7 @@ usage() {
 Usage:
   AWS_PROFILE=ensambria-staging-local-e2e \
   ENSAMBRIA_E2E_PRODUCT_ID=<active-staging-product-uuid> \
+  ENSAMBRIA_E2E_CREATOR_IDENTITY_ID=<active-verified-core-identity-uuid> \
     bash scripts/manual-staging-core-platform-e2e.sh
 
 The script builds and runs the E2E binaries locally. It uses a temporary SSH
@@ -38,6 +39,8 @@ readonly TLS_DIR="${ENSAMBRIA_E2E_TLS_DIR:-$HOME/.config/ensambria/staging-e2e}"
 [[ "$PG_LOCAL_PORT" =~ ^[0-9]+$ ]] && (( PG_LOCAL_PORT >= 1024 && PG_LOCAL_PORT <= 65535 )) || fail "ENSAMBRIA_STAGING_PG_LOCAL_PORT must be 1024-65535"
 : "${ENSAMBRIA_E2E_PRODUCT_ID:?Set ENSAMBRIA_E2E_PRODUCT_ID to an active staging product UUID}"
 [[ "$ENSAMBRIA_E2E_PRODUCT_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "ENSAMBRIA_E2E_PRODUCT_ID must be a UUID"
+: "${ENSAMBRIA_E2E_CREATOR_IDENTITY_ID:?Set ENSAMBRIA_E2E_CREATOR_IDENTITY_ID to an active, email-verified CORE identity UUID; tenant creation grants it the initial titular membership and system owner role}"
+[[ "$ENSAMBRIA_E2E_CREATOR_IDENTITY_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "ENSAMBRIA_E2E_CREATOR_IDENTITY_ID must be a UUID"
 for tool in cargo aws psql jq openssl ssh python3 tail sha256sum pgrep timeout stat; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required locally"
 done
@@ -243,6 +246,12 @@ tenant_sql_scalar() {
   sql_scalar platform-onboarding \
     "BEGIN; SET LOCAL app.tenant_id = '${tenant_id}'; ${query}; COMMIT"
 }
+core_owner_sql_scalar() {
+  local tenant_id="$1" query="$2"
+  [[ "$tenant_id" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "core owner verification requires a valid tenant UUID"
+  sql_scalar core-tenant \
+    "BEGIN; SET LOCAL app.tenant_id = '${tenant_id}'; SET LOCAL app.actor_id = '${ENSAMBRIA_E2E_CREATOR_IDENTITY_ID}'; ${query}; COMMIT"
+}
 
 printf 'This creates one real tenant and Outbox event in staging, publishes to the real JetStream, and writes PLATFORM Inbox/onboarding rows. It does not apply migrations or restart any remote service.\n'
 read -r -p 'Type RUN-STAGING-E2E to continue: ' confirmation
@@ -399,6 +408,7 @@ stop_pid() {
 
 e2e_output="$(CORE_TENANT_DATABASE_URL="$CORE_TENANT_DATABASE_URL" \
   ENSAMBRIA_E2E_PRODUCT_ID="$ENSAMBRIA_E2E_PRODUCT_ID" \
+  ENSAMBRIA_E2E_CREATOR_IDENTITY_ID="$ENSAMBRIA_E2E_CREATOR_IDENTITY_ID" \
   "$PWD/target/debug/core-tenant-onboarding-e2e")"
 printf '%s\n' "$e2e_output"
 event_id="$(sed -n 's/^EVENT_ID=//p' <<<"$e2e_output")"
@@ -409,6 +419,14 @@ printf 'CORRELATION_EVENT_ID=%s\nTENANT_ID=%s\n' "$event_id" "$tenant_id"
 
 outbox="SELECT status FROM core_tenancy.outbox_events WHERE event_id='${event_id}'"
 wait_value core-outbox "$outbox" pending outbox_initial_pending
+owner_permissions="$(core_owner_sql_scalar "$tenant_id" \
+  "SELECT core_tenancy.has_permission('${ENSAMBRIA_E2E_CREATOR_IDENTITY_ID}','${tenant_id}','tenant.manage',NULL,NULL)")"
+owner_role_count="$(core_owner_sql_scalar "$tenant_id" \
+  "SELECT count(*) FROM core_tenancy.tenant_roles WHERE tenant_id='${tenant_id}' AND is_system AND code='tenant_owner'")"
+owner_membership="$(core_owner_sql_scalar "$tenant_id" \
+  "SELECT count(*) FROM core_tenancy.tenant_memberships WHERE tenant_id='${tenant_id}' AND identity_id='${ENSAMBRIA_E2E_CREATOR_IDENTITY_ID}' AND status='active'")"
+[[ "$owner_permissions" == "t" && "$owner_role_count" == "1" && "$owner_membership" == "1" ]] ||
+  fail "creator did not receive the active membership and tenant_owner system role"
 
 ENSAMBRIA_NATS_TLS_CA_FILE="$CA_FILE" \
 ENSAMBRIA_NATS_TLS_CLIENT_CERT_FILE="$NATS_CORE_CERT" \

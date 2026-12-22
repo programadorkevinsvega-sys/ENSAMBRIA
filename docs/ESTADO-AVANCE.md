@@ -8,7 +8,7 @@ Es información operativa del proyecto; no es parte del PRD de producto.
 ## Estado vigente de fases
 
 | Fase | Estado |
-|---|---|
+| --- | --- |
 | **0** | Abierta. No aceptada como fase. 0.1 (inventario documental) completada. |
 | **1.1** | Aceptada por el propietario. Sin sección formal de cierre con SHA/evidencia en el registro. |
 | **1.2** | Implementada y mergeada. Aceptación pendiente: sin evidencia ejecutada de pruebas de identidad/MFA/RLS/RBAC. |
@@ -24,14 +24,14 @@ Fuente de verdad del estado: `docs/registro-fase-1-fundacion-core.md` y `ROADMAP
 ## Bloqueos activos
 
 | ID | Bloqueo | Fase afectada |
-|---|---|---|
+| --- | --- | --- |
 | B-01 | PR #86 abierto; correcciones del runner Fase 1.3 no mergeadas a `main`. | Cierre definitivo 1.3 |
 | B-02 | Sin evidencia ejecutada de pruebas de identidad/MFA/RLS/RBAC para Fase 1.2. | Cierre 1.2 |
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream de suscripciones pendiente; realtime/recovery pendiente. | Cierre 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación establecimientos Fase 7 |
 | B-06 | Fase 0 no cerrada formalmente con acta y evidencia. | Cierre formal Fase 0 |
-| B-07 | RF-101: implementación preparada en rama `fix/tenant-owner-system-role` (migraciones de plantilla de rol de sistema y verificador de identidad, bootstrap transaccional en el alta, prueba `tenant_owner_bootstrap.rs`, y runner manual de staging extendido para exigir y verificar al creador contra el PostgreSQL remoto). Bloquea el cierre de 1.2 hasta fusionar, ejecutar CI con PostgreSQL real y/o la E2E manual de staging, y registrar aceptación. | Cierre de Fase 1.2 |
+| B-07 | RF-101: implementación preparada en rama `fix/tenant-owner-system-role` (migración de plantilla del rol de sistema registrada en el inventario de ownership, bootstrap transaccional en el alta, prueba `tenant_owner_bootstrap.rs`, y runner manual de staging extendido para exigir y verificar al creador contra el PostgreSQL remoto). Autenticidad del creador por contrato de la superficie de entrada; sin verificador SQL cruzado (el gate de aislamiento lo prohíbe). Bloquea el cierre de 1.2 hasta fusionar, ejecutar CI con PostgreSQL real y/o la E2E manual de staging, y registrar aceptación. | Cierre de Fase 1.2 |
 
 ---
 

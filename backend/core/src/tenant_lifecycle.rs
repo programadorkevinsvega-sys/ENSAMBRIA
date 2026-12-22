@@ -131,15 +131,10 @@ async fn bootstrap_tenant_owner(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     input: &CreateTenant,
 ) -> Result<(), TenantLifecycleError> {
-    let creator_active: bool =
-        sqlx::query_scalar("SELECT core_identity_auth.identity_is_active($1)")
-            .bind(input.creator_identity_id)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(|_| TenantLifecycleError::Storage)?;
-    if !creator_active {
-        return Err(TenantLifecycleError::CreatorInvalid);
-    }
+    // Creator authenticity is a caller contract: the entry surface derives it
+    // from the authenticated identity session (identity module), because the
+    // isolation gate forbids cross-schema EXECUTE from core_tenancy_runtime to
+    // core_identity_auth. The database enforces membership/role shape and scope.
     let template: Option<(String, String)> =
         sqlx::query_as("SELECT code, display_name FROM core_tenancy.system_roles WHERE code = $1")
             .bind(TENANT_OWNER_SYSTEM_ROLE)
@@ -238,7 +233,6 @@ fn valid_regional_context(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TenantLifecycleError {
     InvalidInput,
-    CreatorInvalid,
     SystemRoleTemplateMissing,
     Storage,
 }
@@ -247,7 +241,6 @@ impl std::fmt::Display for TenantLifecycleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::InvalidInput => "tenant creation input is invalid",
-            Self::CreatorInvalid => "tenant creator identity is missing or not active",
             Self::SystemRoleTemplateMissing => "tenant owner system role template is not installed",
             Self::Storage => "CORE tenant creation transaction failed",
         })

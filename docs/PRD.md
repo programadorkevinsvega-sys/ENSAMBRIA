@@ -13,7 +13,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 ## 2. Usuarios y actores
 
 | Actor | Descripción | Backend propietario |
-|---|---|---|
+| --- | --- | --- |
 | **Propietario / Administrador de establecimiento** | Opera el panel BUSINESS; gestiona sucursales, empleados, servicios, reservas, pagos y analítica. | BUSINESS / BFF |
 | **Empleado / Profesional** | Agenda, atiende clientes, consulta su calendario y comisiones. | BUSINESS / BFF |
 | **Cliente final** | Reserva, paga, recibe notificaciones, acumula fidelización. | BUSINESS / PUBLIC / BFF público |
@@ -47,7 +47,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-06.** El sistema debe implementar observabilidad desde el primer corte ejecutable de Fase 1: logs estructurados, métricas, trazas distribuidas y correlación mediante `correlation_id` / `trace_id`. (requerimiento §17)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.1
 
 - El `compose.yaml` raíz es exclusivamente para infraestructura compartida de desarrollo (PostgreSQL, Redis, NATS, observabilidad); los procesos de los backends no se agregan a ese Compose para producción.
 - Una imagen o unidad de despliegue no puede arrancar más de un backend.
@@ -81,7 +81,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-19.** Ningún dato enviado por el cliente durante el onboarding demuestra titularidad ni concede acceso a recursos del tenant. (requerimiento §2.2)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.2
 
 - El contexto RLS debe establecerse por transacción y no puede filtrarse al reutilizar conexiones del pool.
 - MFA solo se activa una vez que el factor ha sido verificado; no se puede marcar MFA como activo con el setup incompleto.
@@ -105,6 +105,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 > Estos requisitos se derivan de las mismas fuentes que §3.2 y §3.5. Se agrupan aquí porque el PRD original los omitió pese a tener fuente directa.
 >
 > **Subfase asignada por RF:**
+>
 > - RF-92, RF-93, RF-94, RF-95 → **Fase 1.2** (identidad, tenancy, autorización). Código ya mergeado en `main`; la aceptación de 1.2 está pendiente. Estos RF cubren comportamiento que debe quedar verificado antes de cerrar esa subfase.
 > - RF-96, RF-97, RF-98 → **Fase 2** (catálogo operativo de servicios en BUSINESS). No implementados.
 > - RF-99, RF-100 → **Fase 1.5** (motor de reservas, abstracción de pagos). No implementados. El contrato contable del anticipo (ledger separado) requiere la abstracción de pagos de Fase 1.5 y el ledger de CORE.
@@ -127,7 +128,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-100.** Las políticas de anticipo (monto, momento de cobro, condiciones de devolución) son configurables por tenant en BUSINESS; CORE aplica la política vigente al momento de la operación sin modificarla. *(Fase 1.5)* (requerimiento §2.1)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.2b
 
 - Una sucursal puede tener permisos distintos a los de la organización que la contiene; la herencia de configuración desde organización a sucursal requiere una regla explícita, no se presume.
 - El catálogo de servicios de un tenant no es visible para otros tenants ni para PUBLIC salvo proyección explícitamente autorizada.
@@ -148,7 +149,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-24.** Cada evento del sistema debe preservar `event_id`, versión de agregado, timestamp y `correlation_id`; nunca debe contener PII ni secretos. (requerimiento §16, ENSAMBRIA_Transactional_Outbox_Inbox.md)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.3
 
 - Política de reintentos ya definida e implementada: reintento con backoff exponencial y jitter estable por evento hasta `MAX_ATTEMPTS = 12`; al agotarlos el evento pasa a estado `quarantined` (fila persistida, nunca descartada), se registran métricas de intentos y cuarentena, y la reposición requiere replay autorizado. Los umbrales de alerta y la retención en cuarentena se calibran por entorno conforme a la guía Outbox/Inbox. (código `outbox_relay.rs`; migración `20261122000011_core_tenant_created_outbox.sql`; `ENSAMBRIA_Transactional_Outbox_Inbox.md` §§cuarentena/DLQ/alertas)
 - El consumer de Inbox no emite ACK al broker hasta que la transacción local (Inbox + efecto) haya hecho commit.
@@ -169,7 +170,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-30.** PLATFORM no debe dar de alta tenants, operadores ni clientes finales manualmente desde su consola. (requerimiento §5)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.4
 
 - Un tenant en estado `onboarding_pending` no tiene plan asignado; PLATFORM debe gestionar explícitamente la transición a un plan activo.
 - Cambiar de plan no debe generar entitlements inconsistentes: la actualización de CORE debe ocurrir tras confirmación del evento de suscripción.
@@ -190,7 +191,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-35.** BUSINESS debe exponer contratos síncronos gRPC para consultar disponibilidad y crear/modificar reservas, delegando la lógica del motor a CORE. (requerimiento §22 Fase 1.5, ADR-0012)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.5
 
 - Una reserva no puede confirmarse si el slot ya está ocupado o el recurso está bloqueado; el sistema debe devolver un error tipado y diagnosticable, no silenciar el conflicto.
 - Las reprogramaciones respetan las mismas reglas de disponibilidad que una reserva nueva.
@@ -214,7 +215,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-42.** Cada módulo vertical debe ser instalable y activable por tenant de forma independiente, controlado por los entitlements evaluados en CORE. (requerimiento §3, §2.1)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.6
 
 - Un tenant puede tener activos múltiples módulos verticales simultáneamente si su plan lo permite.
 - La desactivación de un módulo no debe destruir los datos existentes; debe ocultarlos operativamente hasta reactivación o eliminación solicitada.
@@ -236,7 +237,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-48.** BUSINESS debe implementar gestión de membresías de cliente con ciclo de vida completo (activación, consumo, renovación, vencimiento y cancelación). (requerimiento §4)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.7
 
 - Los créditos y puntos no pueden transferirse entre clientes ni entre tenants sin una funcionalidad explícita de transferencia documentada.
 - El vencimiento de membresías/créditos debe ejecutarse por proceso automático, no solo en el momento de consulta.
@@ -261,7 +262,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-55.** CORE debe garantizar idempotencia en el registro de transacciones financieras; una misma operación no puede registrarse dos veces en el ledger. (requerimiento §11, §16)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.8
 
 - El Kardex debe reflejar el estado real del inventario en tiempo real; los ajustes manuales deben quedar auditados con actor y justificación.
 - Las comisiones de empleados no pueden calcularse sobre transacciones anuladas o reembolsadas sin política explícita.
@@ -285,7 +286,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-62.** Ningún frontend debe comunicarse directamente con gRPC, NATS, PostgreSQL ni acceder a repositorios internos; toda comunicación se realiza a través del BFF autorizado por REST/OpenAPI/WebSocket. (requerimiento §13, ADR-0006)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.9
 
 - Las páginas de panel de administración, borradores y datos de sesión son `noindex` y no se incluyen en sitemaps ni datos estructurados públicos.
 - El Tenant Portal y ENSAMBRIA Business consumen los mismos contratos empresariales del BFF.
@@ -305,7 +306,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-67.** El sistema debe gestionar webhooks entrantes de WhatsApp por tenant de forma aislada; un fallo en el procesamiento de un tenant no debe afectar a otros. (requerimiento §12)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.10
 
 - Las plantillas de WhatsApp deben estar aprobadas por Meta antes de usarse en producción; el sistema debe reflejar el estado de aprobación.
 - La venta cruzada automatizada requiere acción explícita del usuario (operador del establecimiento), no puede activarse por defecto. (requerimiento §4)
@@ -327,7 +328,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-73.** Los adapters de pago y facturación deben estar desacoplados del núcleo de dominio; agregar o retirar un proveedor no debe obligar a reescribir módulos de negocio. (requerimiento §4, AGENTS.md)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.11
 
 - Los cobros SaaS (PLATFORM) y los cobros de establecimientos (BUSINESS) nunca se mezclan en el mismo flujo de pago ni en el mismo contexto de facturación.
 - Las credenciales de Wompi y Factus se almacenan en AWS Secrets Manager, nunca en el repositorio ni en logs. (ADR-0013)
@@ -343,7 +344,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-76.** El módulo de BI no debe exponer acceso SQL directo al tenant; toda consulta se realiza mediante contratos autorizados. (requerimiento §4)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.12
 
 - Las exportaciones de datos de clientes están sujetas a PDLM y consentimientos vigentes; no se pueden exportar datos de clientes sin verificar derechos de portabilidad.
 - Ownership ya decidido: BI/analítica operativa es un módulo de BUSINESS (requerimiento §4 lo agrupa entre los módulos de ese backend, con dashboard ejecutivo e indicadores por tenant); su granularidad exacta de crate interno o separado se rige por ADR-0012 cuando el bounded context exista, sin crear crates ficticios anticipados. (requerimiento §4.6; ADR-0012; `docs/arquitectura-dominios.md`)
@@ -362,7 +363,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-81.** La atribución del canal de origen (Marketplace vs directo) debe registrarse por reserva/venta para efectos de comisión y analítica. (requerimiento §4)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.13
 
 - Un establecimiento que retire su perfil de PUBLIC no pierde sus datos operativos en BUSINESS; solo deja de ser visible en el directorio.
 - El BFF público que consume PUBLIC por gRPC es una aplicación independiente de los BFFs de BUSINESS y PLATFORM.
@@ -381,7 +382,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-86.** La internacionalización de interfaces debe soportar múltiples idiomas desde la arquitectura base; Colombia (español) es el idioma y mercado inicial. (requerimiento §13)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.14
 
 - Las reglas de regalías deben ser auditables y no modificables retroactivamente para períodos ya liquidados.
 - INFERRED: La habilitación de nuevos países/monedas puede requerir validación legal por jurisdicción; no se debe habilitar un mercado sin registro en la matriz de cumplimiento PDLM.
@@ -400,7 +401,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 **RF-91.** La API pública de Fase 7 debe evolucionar en Fase 11 hacia un ecosistema de extensiones con modelo de Marketplace de plugins con scopes, versionado y sandboxing. (requerimiento §4)
 
-#### Reglas y casos límite
+#### Reglas y casos límite — sección 3.15
 
 - Los sorteos están desactivados hasta que exista revisión y aprobación legal documentada. (requerimiento §19)
 - El módulo de IA no puede acceder a datos de otros tenants bajo ninguna circunstancia, ni siquiera en modo agregado sin anonimización verificada.
@@ -412,7 +413,7 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 Esta sección registra los casos donde una fase necesita una capacidad que solo se construye en una fase posterior. Solo se listan dependencias hacia fases posteriores (no dependencias internas de la misma fase). La columna "qué adelantar" indica el contrato mínimo que la fase receptora puede definir o reservar antes de que la fase proveedora esté lista.
 
 | Fase receptora | Capacidad necesaria | Fase proveedora | Consecuencia si llega sin la dependencia | Qué adelantar en la fase receptora |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **1.5** (reservas) | Perfiles operativos de empleados/profesionales y su disponibilidad en BUSINESS | **Fase 4** (workforce) | El motor de reservas de 1.5 solo valida disponibilidad de recursos físicos (sillas, cabinas). La asignación a un profesional específico con comprobación de turno queda pendiente. (requerimiento §22 Fase 1.5, §9.1) | Definir en 1.5 el contrato gRPC de consulta de disponibilidad de profesional con un campo opcional; el campo vacío indica "cualquier profesional disponible" hasta que Fase 4 lo popule. |
 | **1.5** (reservas) | Catálogo de servicios con duración, modalidades y recursos por servicio | **Fase 2** (verticales) | El motor de reservas necesita la duración del servicio para calcular disponibilidad de slot. Sin catálogo real, 1.5 no puede confirmar una reserva de servicio específico. (requerimiento §22 Fase 1.5) | Definir en 1.5 la interfaz de consulta de duración de servicio (gRPC o contrato interno) con un valor de duración fija configurable como placeholder; Fase 2 implementa el catálogo real que resuelve ese contrato. |
 | **1.5** (anticipos) | Abstracción de pagos y ledger de CORE operativos | **Fase 1.5** (misma fase, pero RF-99/RF-100 dependen de que el motor de reservas y la abstracción de pagos coexistan) | Sin la abstracción de pagos, el anticipo no puede registrarse en el ledger ni devolverse. El motor de reservas puede implementarse antes, pero la gestión de anticipos requiere la abstracción de pagos en el mismo corte. (RF-99, RF-100, requerimiento §2.1) | Separar la implementación de 1.5 en dos partes: (a) motor de disponibilidad/reservas sin pago, (b) políticas de anticipo y ledger. Parte (b) no se acepta hasta que la abstracción de pagos esté disponible en el mismo corte o en un corte previo dentro de 1.5. |
@@ -535,7 +536,7 @@ Los siguientes ítems están explícitamente excluidos según las fuentes:
 Las preguntas abiertas originales (Q-01 a Q-07) se resolvieron contra la documentación normativa, los ADR, las migraciones SQL y el código presente en `main`. Ninguna requiere una decisión nueva del propietario; quedan registradas aquí con su fuente para que el PRD no vuelva a plantearlas.
 
 | Ítem original | Resolución con fuente |
-|---|---|
+| --- | --- |
 | **Roles y permisos base** (era Q-01) | Modelo ya definido e implementado en schema: catálogo cerrado de permisos en `core_tenancy.permissions` (`tenant.read`, `tenant.manage`, `membership.read`, `membership.manage`, `organization.manage`, `branch.manage`, `product.association.read`), roles por tenant en `core_tenancy.tenant_roles` con `is_system`, asignación acotada por scope en `membership_role_assignments` y evaluación por `core_tenancy.has_permission` con validación de membresía activa y contexto transaccional. Actores semánticos (titular, representante, administrador, miembro) definidos en la matriz de dominios CORE. Ver detalle en §3.2. (migraciones `20261122000001` y `20261122000004`; `docs/arquitectura-dominios.md`; requerimiento §2.2) |
 | **Reglas de cancelación de reservas** (era Q-02) | BUSINESS posee la regla comercial del servicio y las políticas configurables de confirmación/cancelación/sobrecupo por tenant; CORE posee las transiciones autorizadas de la reserva, valida la política vigente en cada transición y registra los efectos financieros. Los valores concretos son configuración del tenant. Ver §3.5. (requerimiento §2.2) |
 | **Crate PUBLIC** (era Q-03) | No se crean crates ficticios; PUBLIC se materializa cuando exista su primer comportamiento propietario, que es la proyección base de 5.3 (Marketplace/Discovery llegan en 9 sobre esa proyección). Ver §3.1. (`docs/arquitectura-dominios.md`; requerimiento §22 Fases 5.3/9) |

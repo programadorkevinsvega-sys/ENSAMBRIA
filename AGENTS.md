@@ -141,6 +141,21 @@ Esta ruta de consulta no establece una precedencia global entre las fuentes. Se 
 
 Si una instrucción específica del propietario propone cambiar una decisión normativa, solo puede hacerlo cuando identifique explícitamente la decisión aprobada; esta debe registrarse y reflejarse, mediante el proceso de gobierno, en las fuentes afectadas antes de implementar el alcance dependiente. Una propuesta de ADR no equivale a aprobación. Si dos fuentes aplicables presentan una contradicción real que no pueda resolverse por sus ámbitos, el agente debe documentarla, detener únicamente el trabajo afectado y solicitar una decisión del propietario; luego se armonizan las fuentes correspondientes. No se descarta silenciosamente ninguna regla ni se presume que una fuente prevalece globalmente por su posición en el flujo de consulta. Ningún agente puede conceder aprobación legal o especializada en nombre de su responsable.
 
+## Cierre de fases
+
+1. Antes de programar una fase o subfase, escribe sus criterios de
+   aceptación numerados (F2.1-C1, C2...) y cómo se comprueba cada uno.
+   Espera mi aprobación. Después no se cambian sin mi permiso.
+2. Mantén CRITERIOS.md con cada criterio en: PENDIENTE, IMPLEMENTADO
+   o VERIFICADO.
+3. VERIFICADO exige evidencia: prueba ejecutada con su salida, o pasos
+   que yo pueda repetir. Leer el código no basta.
+4. Un mock, stub, TODO o función sin conectar cuenta como PENDIENTE.
+5. No puedes declarar una fase cerrada ni abrir la siguiente si queda
+   un criterio sin VERIFICAR, incluidas las fases anteriores.
+6. No muevas, borres ni aplaces criterios por tu cuenta. Si uno está
+   bloqueado, dímelo y la fase queda ABIERTA.
+
 ### Ciclo y estados de trabajo
 
 Todos los agentes siguen **CONSULTAR → INTERPRETAR → PLANIFICAR → IMPLEMENTAR → PROBAR → VALIDAR → DOCUMENTAR → REPORTAR** hasta donde lo permita su perfil y la tarea autorizada; un perfil de solo lectura no implementa ni edita. Deben identificar requisitos y reglas aplicables, owner, contratos/ADR y aceptación antes de actuar; convertirlos en cambios y pruebas verificables; y detener únicamente el trabajo afectado ante contradicciones o aprobaciones faltantes.

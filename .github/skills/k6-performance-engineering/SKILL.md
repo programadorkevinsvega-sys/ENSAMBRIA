@@ -74,6 +74,31 @@ El escenario representa el objetivo aprobado, se ejecutó únicamente en un dest
 
 Si faltan autorización, perfil de carga aprobado, thresholds, entorno seguro o señales para interpretar resultados, no ejecutes la prueba afectada ni declares capacidad validada. Expón el bloqueo y solicita la decisión requerida. Toda excepción debe seguir la aprobación y vigencia establecidas por la fuente normativa.
 
+## Mandatory traceability chain and phase acceptance
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Mantenimiento
 
 Revisada el 2026-11-24. Al cambiar las normas k6, la versión disponible o los pipelines, actualiza esta Skill y los perfiles asociados; ejecuta `python3 scripts/validate_engineering_skills.py`.

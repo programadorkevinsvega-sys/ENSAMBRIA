@@ -148,7 +148,7 @@ Si una instrucción específica del propietario propone cambiar una decisión no
 1. Antes de programar una fase o subfase, escribe sus criterios de
    aceptación numerados (F2.1-C1, C2...) y cómo se comprueba cada uno.
    Espera mi aprobación. Después no se cambian sin mi permiso.
-2. Mantén CRITERIOS.md con cada criterio en: PENDIENTE, IMPLEMENTADO
+2. Mantén [CRITERIOS.md](CRITERIOS.md) con cada criterio en: PENDIENTE, IMPLEMENTADO
    o VERIFICADO.
 3. VERIFICADO exige evidencia: prueba ejecutada con su salida, o pasos
    que yo pueda repetir. Leer el código no basta.
@@ -157,6 +157,21 @@ Si una instrucción específica del propietario propone cambiar una decisión no
    un criterio sin VERIFICAR, incluidas las fases anteriores.
 6. No muevas, borres ni aplaces criterios por tu cuenta. Si uno está
    bloqueado, dímelo y la fase queda ABIERTA.
+
+## Trazabilidad obligatoria para cada cambio
+
+Consulta y aplica la [regla normativa de trazabilidad de requisito a aceptación](docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md). Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Registra cada criterio en `CRITERIOS.md` con ID estable, estado
+`PENDIENTE`, `IMPLEMENTADO` o `VERIFICADO`, y su método de prueba. Enlaza
+la regla normativa y el requisito aplicable (sin inventar RF para controles
+transversales), la fase/owner, los archivos/PR, las pruebas realmente
+ejecutadas y su evidencia reproducible (SHA, run/job y resultado). La fusión
+de un PR acredita integración, no verificación; un criterio verificado no
+acepta una subfase; una subfase aceptada no acepta la fase completa. La
+aceptación formal requiere todos los criterios obligatorios verificados y
+aprobación explícita del propietario.
 
 ### Ciclo y estados de trabajo
 

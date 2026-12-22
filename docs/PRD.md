@@ -27,9 +27,26 @@ Los escenarios de escala (1.000 establecimientos, 10.000 empleados, 100.000 clie
 
 ---
 
+Consulta también la [regla normativa de trazabilidad de requisito a aceptación](rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
+
 ## 3. Requisitos funcionales
 
-> **Nota:** el estado real de cada subfase, los bloqueos activos y las reglas de CI/PR se encuentran en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md). Este PRD describe requisitos de producto, no el avance de implementación.
+> **Nota:** este PRD es la fuente de requisitos de producto. El estado operativo de las subfases y los bloqueos está en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md); los criterios, sus estados y la evidencia se mantienen en [`CRITERIOS.md`](../CRITERIOS.md). La implementación, la verificación y la aceptación se registran por separado.
+
+## Trazabilidad obligatoria para cada cambio
+
+Antes de implementar o revisar, vincula el alcance a la cadena canónica:
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Registra cada criterio en `CRITERIOS.md` con ID estable, estado
+`PENDIENTE`, `IMPLEMENTADO` o `VERIFICADO`, y su método de prueba. Enlaza
+la regla normativa y el requisito aplicable (sin inventar RF para controles
+transversales), la fase/owner, los archivos/PR, las pruebas realmente
+ejecutadas y su evidencia reproducible (SHA, run/job y resultado). La fusión
+de un PR acredita integración, no verificación; un criterio verificado no
+acepta una subfase; una subfase aceptada no acepta la fase completa. La
+aceptación formal requiere todos los criterios obligatorios verificados y
+aprobación explícita del propietario.
 
 ---
 
@@ -531,7 +548,7 @@ Los siguientes ítems están explícitamente excluidos según las fuentes:
 
 ---
 
-## 7. Decisiones ya tomadas en las fuentes y pendiente restante
+## 7. Decisiones de producto resueltas y trazabilidad de implementación
 
 Las preguntas abiertas originales (Q-01 a Q-07) se resolvieron contra la documentación normativa, los ADR, las migraciones SQL y el código presente en `main`. Ninguna requiere una decisión nueva del propietario; quedan registradas aquí con su fuente para que el PRD no vuelva a plantearlas.
 
@@ -545,8 +562,8 @@ Las preguntas abiertas originales (Q-01 a Q-07) se resolvieron contra la documen
 | **Ownership del módulo BI** (era Q-06) | BI/analítica operativa es módulo de BUSINESS; la granularidad de crate interno o separado se decide por ADR-0012 cuando exista el bounded context, sin crates anticipados. Ver §3.12. (requerimiento §4.6; ADR-0012) |
 | **Política de dead-letter del Outbox** (era Q-07) | Ya implementada: reintentos con backoff exponencial y jitter por evento hasta `MAX_ATTEMPTS = 12`; agotados los intentos el evento pasa a `quarantined` (fila persistida, nunca descartada), con métricas de intentos/cuarentena, alertas mínimas por eventos en cuarentena y reposición solo por replay autorizado. Ver §3.3. (`outbox_relay.rs`; migración `20261122000011`; `ENSAMBRIA_Transactional_Outbox_Inbox.md`) |
 
-### Pendiente real identificado
+### Trazabilidad de implementación de RF-101
 
-No queda ninguna pregunta abierta de producto. Lo que falta es un requisito de Fase 1.2 sin implementar, registrado como RF-101 (ver §3.2):
+RF-101 (ver §3.2) sigue siendo un requisito obligatorio de producto; su texto normativo no cambia. Su implementación ya está integrada en `main` mediante [PR #90](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/pull/90), merge commit `b868177ffd313eb9a9cc1705ed4804f70982a4b5`. El cambio incorpora la plantilla versionada `tenant_owner`, la membresía activa del creador y la asignación con scope `tenant` dentro de la transacción de alta.
 
-- **RF-101 — asignación del rol de sistema titular/administrador al crear el tenant.** El requerimiento la exige ("concede al actor creador la titularidad/administración inicial") y el schema ya la soporta (`tenant_roles.is_system`, `membership_role_assignments` con scope `tenant`), pero `tenant_lifecycle.rs` hoy inserta tenant, organización y asociación de producto sin crear la membresía del creador ni asignarle rol alguno. Es un hueco de implementación y de evidencia para el cierre de 1.2, no una decisión pendiente del propietario. Está registrado como bloqueo B-07 en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md).
+La ejecución `postgres-integration` del PR #90 pasó en PostgreSQL real ([run 50961786053](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50961786053)); la prueba específica está en `backend/core/tests/tenant_owner_bootstrap.rs`. Esto acredita los escenarios automatizados cubiertos por esa prueba, no una E2E manual de staging ni la aceptación de toda la subfase 1.2. La E2E manual de staging con una identidad creadora activa y verificada continúa pendiente. El detalle de los estados y la evidencia está en [`CRITERIOS.md`](../CRITERIOS.md) y [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md).

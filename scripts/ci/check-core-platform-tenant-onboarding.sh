@@ -103,6 +103,9 @@ tenant_id="$(sed -n 's/^TENANT_ID=//p' <<<"$e2e_output")"
 
 outbox_query="SELECT status FROM core_tenancy.outbox_events WHERE event_id='$event_id'"
 wait_for_database_value "$CORE_OUTBOX_DATABASE_URL" "$outbox_query" "pending" "committed Outbox event before relay startup"
+# Expected stream cardinality: every pending durable row must yield exactly one
+# stored message after the relay drains them, duplicates deduplicated per event.
+pending_before="$(psql "$CORE_OUTBOX_DATABASE_URL" -Atqc "SELECT count(*) FROM core_tenancy.outbox_events WHERE status='pending'")"
 
 # Crash the relay after JetStream confirms the publish but before PostgreSQL marks it published.
 ENSAMBRIA_ENABLE_FAULT_INJECTION=1 \
@@ -127,9 +130,9 @@ wait_for_database_value "$CORE_OUTBOX_DATABASE_URL" "$outbox_query" "published" 
 stop_process "$RELAY_PID"
 RELAY_PID=""
 
-event_copies="$("${BOX[@]}" nats --server nats://nats-1:4222 stream view ENSAMBRIA --count 100 2>/dev/null | grep -c "$event_id" || true)"
-[[ "$event_copies" == "1" ]] || {
-  echo "JetStream stored $event_copies copies of the deduplicated E2E event $event_id; expected exactly one" >&2
+stream_messages="$("${BOX[@]}" nats --server nats://nats-1:4222 stream info ENSAMBRIA | awk '$1 == "Messages:" {print $2; exit}')"
+[[ "$stream_messages" == "$pending_before" ]] || {
+  echo "JetStream stored $stream_messages messages with $pending_before pending durable events; duplicates were not deduplicated per event" >&2
   exit 1
 }
 

@@ -125,3 +125,14 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON TABLES TO PUBLIC;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON SEQUENCES TO PUBLIC;
+
+-- ---------------------------------------------------------------------------
+-- Membresías del migrador: en staging las otorga provision-module-ownership.sql
+-- (core_migrator es miembro de los cinco schema owners). Las migraciones CORE
+-- ejecutan SET ROLE <owner>; sin estas membresías core-migrate falla localmente.
+-- ---------------------------------------------------------------------------
+GRANT core_identity_auth_schema_owner TO core_migrator;
+GRANT core_tenancy_schema_owner TO core_migrator;
+GRANT business_establishment_catalog_schema_owner TO core_migrator;
+GRANT platform_product_catalog_schema_owner TO core_migrator;
+GRANT platform_tenant_onboarding_schema_owner TO core_migrator;

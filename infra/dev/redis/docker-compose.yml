@@ -2,10 +2,16 @@
 # Sin TLS ni ACL. Solo para desarrollo local.
 # NO usar en staging ni producción.
 #
+# Proyecto Compose con nombre único para no colisionar con otros stacks del
+# mismo host (p. ej. Restaurant OS) que también usan proyectos por defecto
+# llamados `redis`/`postgres`/`nats-jetstream` con los mismos puertos host.
+#
 # Uso:
 #   docker compose -f infra/dev/redis/docker-compose.yml up -d
 #   docker compose -f infra/dev/redis/docker-compose.yml down
 #   docker compose -f infra/dev/redis/docker-compose.yml down -v
+
+name: ensambria-dev-redis
 
 services:
   redis:

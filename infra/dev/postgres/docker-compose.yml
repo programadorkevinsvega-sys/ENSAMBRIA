@@ -2,9 +2,12 @@
 # Sin TLS ni mTLS. Solo para desarrollo local.
 # NO usar en staging ni producción.
 #
-# Proyecto Compose con nombre único para no colisionar con otros stacks del
-# mismo host (p. ej. Restaurant OS) que también usan proyectos por defecto
-# llamados `postgres`/`redis`/`nats-jetstream` con los mismos puertos host.
+# Proyecto Compose con nombre único y puertos host exclusivos para no colisionar
+# con otros stacks del mismo host (p. ej. Restaurant OS) que usan los puertos
+# estándar 5432/6379/4222. El puerto interno del contenedor sigue siendo 5432.
+#
+# Endpoint local: postgresql://<rol>:ensambria_dev@127.0.0.1:5433/ensambria_dev
+# Para las pruebas locales, exporta los CORE_*_DATABASE_URL con puerto 5433.
 #
 # Uso:
 #   docker compose -f infra/dev/postgres/docker-compose.yml up -d
@@ -23,7 +26,7 @@ services:
       POSTGRES_PASSWORD: ensambria_dev
       POSTGRES_DB: ensambria_dev
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_dev_data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro

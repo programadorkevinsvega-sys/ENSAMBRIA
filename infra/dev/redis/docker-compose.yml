@@ -2,9 +2,11 @@
 # Sin TLS ni ACL. Solo para desarrollo local.
 # NO usar en staging ni producción.
 #
-# Proyecto Compose con nombre único para no colisionar con otros stacks del
-# mismo host (p. ej. Restaurant OS) que también usan proyectos por defecto
-# llamados `redis`/`postgres`/`nats-jetstream` con los mismos puertos host.
+# Proyecto Compose con nombre único y puerto host exclusivo (6380) para no
+# colisionar con otros stacks del mismo host que usan el 6379 estándar. El
+# puerto interno del contenedor sigue siendo 6379.
+#
+# Endpoint local: redis://127.0.0.1:6380/0
 #
 # Uso:
 #   docker compose -f infra/dev/redis/docker-compose.yml up -d
@@ -20,7 +22,7 @@ services:
     restart: unless-stopped
     command: redis-server --save "" --appendonly no
     ports:
-      - "6379:6379"
+      - "6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

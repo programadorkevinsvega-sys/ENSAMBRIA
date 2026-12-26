@@ -135,12 +135,19 @@ fn dev_plaintext_endpoint_is_authorized(endpoint: &str) -> bool {
     let host_loopback = endpoint_host_is_loopback(endpoint);
     flag_enabled && host_loopback
 }
+/// Returns true only if the endpoint uses plain `http://` (never `https://`)
+/// with a loopback host. The function intentionally rejects `https://` even for
+/// loopback: a TLS endpoint uses the mutual-TLS path, not the plaintext dev mode.
 fn endpoint_host_is_loopback(endpoint: &str) -> bool {
-    let authority = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))
-        .unwrap_or(endpoint);
-    let host = authority.rsplit_once(':').map_or(authority, |pair| pair.0);
+    let Some(authority) = endpoint.strip_prefix("http://") else {
+        return false;
+    };
+    // Bracket-quoted IPv6 `[::1]:port` — extract host without brackets.
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split_once(']').map_or(authority, |pair| pair.0)
+    } else {
+        authority.rsplit_once(':').map_or(authority, |pair| pair.0)
+    };
     host == "localhost"
         || host
             .parse::<std::net::IpAddr>()

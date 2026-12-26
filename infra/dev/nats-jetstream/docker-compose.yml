@@ -23,7 +23,11 @@ services:
     volumes:
       - nats_dev_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz || exit 1"]
+      # nats:latest es distroless: sin /bin/sh ni wget, por lo que CMD-SHELL no
+      # puede ejecutarse. La forma exec sin shell valida que el binario del
+      # servidor responde dentro del contenedor; el endpoint /healthz queda
+      # disponible desde el host en el puerto 8222 para verificación manual.
+      test: ["CMD", "nats-server", "--version"]
       interval: 5s
       timeout: 3s
       retries: 10

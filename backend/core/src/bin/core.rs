@@ -1,4 +1,4 @@
-use std::{error::Error, io, path::PathBuf, time::Duration};
+use std::{error::Error, io, time::Duration};
 
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_core::{
@@ -124,9 +124,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         Some(grpc_configuration) => Some(tokio::spawn(run_core_grpc_server(
             pool.clone(),
             grpc_configuration.listen_address,
-            grpc_configuration.server_cert_file,
-            grpc_configuration.server_key_file,
-            grpc_configuration.client_ca_cert_file,
+            grpc_configuration.tls,
             grpc_shutdown_receiver,
         ))),
         None => None,
@@ -217,25 +215,33 @@ async fn run() -> Result<(), Box<dyn Error>> {
 async fn run_core_grpc_server(
     pool: PgPool,
     listen_address: std::net::SocketAddr,
-    server_cert_file: PathBuf,
-    server_key_file: PathBuf,
-    client_ca_cert_file: PathBuf,
+    tls_files: Option<ensambria_core::runtime_config::CoreGrpcTlsFiles>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let server_certificate = std::fs::read(server_cert_file)?;
-    let server_key = std::fs::read(server_key_file)?;
-    let client_ca_certificate = std::fs::read(client_ca_cert_file)?;
-    let tls = ServerTlsConfig::new()
-        .identity(Identity::from_pem(server_certificate, server_key))
-        .client_ca_root(Certificate::from_pem(client_ca_certificate))
-        .client_auth_optional(false);
-
     let identity = authentication_grpc_from_env(pool.clone())?;
     let tenancy = CoreTenancyAccessGrpc::new(CoreTenancyAccess::new(pool));
     let listener = TcpListener::bind(listen_address).await?;
     let incoming = TcpListenerStream::new(listener);
-    Server::builder()
-        .tls_config(tls)?
+    let mut server = Server::builder();
+    if let Some(files) = tls_files {
+        let server_certificate = std::fs::read(files.server_cert_file)?;
+        let server_key = std::fs::read(files.server_key_file)?;
+        let client_ca_certificate = std::fs::read(files.client_ca_cert_file)?;
+        let tls = ServerTlsConfig::new()
+            .identity(Identity::from_pem(server_certificate, server_key))
+            .client_ca_root(Certificate::from_pem(client_ca_certificate))
+            .client_auth_optional(false);
+        server = server.tls_config(tls)?;
+    } else {
+        tracing::warn!(
+            event = "core.grpc.dev_plaintext_listener_enabled",
+            component = "backend-core",
+            operation = "grpc.listen",
+            listen_address = %listen_address,
+            result = "development_only_plaintext"
+        );
+    }
+    server
         .add_service(IdentityAuthenticationServer::new(identity))
         .add_service(TenancyAccessServer::new(tenancy))
         .serve_with_incoming_shutdown(incoming, async {

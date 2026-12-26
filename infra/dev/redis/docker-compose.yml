@@ -1,0 +1,33 @@
+# Redis 7 — desarrollo local — ENSAMBRIA
+# Sin TLS ni ACL. Solo para desarrollo local.
+# NO usar en staging ni producción.
+#
+# Proyecto Compose con nombre único y puerto host exclusivo (6380) para no
+# colisionar con otros stacks del mismo host que usan el 6379 estándar. El
+# puerto interno del contenedor sigue siendo 6379.
+#
+# Endpoint local: redis://127.0.0.1:6380/0
+#
+# Uso:
+#   docker compose -f infra/dev/redis/docker-compose.yml up -d
+#   docker compose -f infra/dev/redis/docker-compose.yml down
+#   docker compose -f infra/dev/redis/docker-compose.yml down -v
+
+name: ensambria-dev-redis
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ensambria-redis-dev
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes: {}

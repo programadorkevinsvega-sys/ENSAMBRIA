@@ -12,6 +12,13 @@ pub struct CoreRuntimeConfiguration {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CoreGrpcRuntimeConfiguration {
     pub listen_address: SocketAddr,
+    /// `None` selects the development-only plaintext listener; it is only
+    /// accepted for a loopback address. Staging/production systemd units always
+    /// provide the three certificate paths and therefore keep mutual TLS.
+    pub tls: Option<CoreGrpcTlsFiles>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoreGrpcTlsFiles {
     pub server_cert_file: PathBuf,
     pub server_key_file: PathBuf,
     pub client_ca_cert_file: PathBuf,
@@ -136,6 +143,17 @@ fn build_grpc_configuration(
         client_ca_cert_file,
     ) {
         (None, None, None, None) => Ok(None),
+        (Some(listen_address), None, None, None) => {
+            if !listen_address.ip().is_loopback() {
+                return Err(CoreRuntimeConfigurationError::AddressMustBeLoopback(
+                    "CORE_GRPC_LISTEN_ADDRESS",
+                ));
+            }
+            Ok(Some(CoreGrpcRuntimeConfiguration {
+                listen_address,
+                tls: None,
+            }))
+        }
         (
             Some(listen_address),
             Some(server_cert_file),
@@ -143,9 +161,11 @@ fn build_grpc_configuration(
             Some(client_ca_cert_file),
         ) => Ok(Some(CoreGrpcRuntimeConfiguration {
             listen_address,
-            server_cert_file,
-            server_key_file,
-            client_ca_cert_file,
+            tls: Some(CoreGrpcTlsFiles {
+                server_cert_file,
+                server_key_file,
+                client_ca_cert_file,
+            }),
         })),
         _ => Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete),
     }
@@ -227,24 +247,38 @@ mod tests {
     }
 
     #[test]
-    fn optional_grpc_listener_requires_complete_mtls_configuration() {
+    fn optional_grpc_listener_keeps_mtls_complete_and_dev_plaintext_loopback_only() {
         assert_eq!(build_grpc_configuration(None, None, None, None), Ok(None));
         assert_eq!(
             build_grpc_configuration(Some("10.0.0.5:22081".parse().unwrap()), None, None, None),
-            Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete)
+            Err(CoreRuntimeConfigurationError::AddressMustBeLoopback(
+                "CORE_GRPC_LISTEN_ADDRESS"
+            ))
         );
         assert_eq!(
             build_grpc_configuration(
                 Some("10.0.0.5:22081".parse().unwrap()),
                 Some(PathBuf::from("/etc/ensambria/service.crt")),
                 Some(PathBuf::from("/etc/ensambria/service.key")),
-                Some(PathBuf::from("/etc/ensambria/ca.crt")),
-            )
-            .unwrap()
-            .unwrap()
-            .listen_address,
-            "10.0.0.5:22081".parse().unwrap()
+                None,
+            ),
+            Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete)
         );
+        let plaintext =
+            build_grpc_configuration(Some("127.0.0.1:22081".parse().unwrap()), None, None, None)
+                .expect("loopback-only listener selects the dev plaintext mode")
+                .expect("configuration is present");
+        assert_eq!(plaintext.tls, None);
+        let mtls = build_grpc_configuration(
+            Some("10.0.0.5:22081".parse().unwrap()),
+            Some(PathBuf::from("/etc/ensambria/service.crt")),
+            Some(PathBuf::from("/etc/ensambria/service.key")),
+            Some(PathBuf::from("/etc/ensambria/ca.crt")),
+        )
+        .expect("complete certificate set keeps the mutual-TLS listener")
+        .expect("configuration is present");
+        assert_eq!(mtls.listen_address, "10.0.0.5:22081".parse().unwrap());
+        assert!(mtls.tls.is_some());
     }
 
     #[test]

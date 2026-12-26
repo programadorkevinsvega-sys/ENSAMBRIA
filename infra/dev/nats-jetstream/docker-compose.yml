@@ -1,0 +1,47 @@
+# NATS con JetStream — desarrollo local — ENSAMBRIA
+# Sin TLS ni credenciales. Solo para desarrollo local.
+# NO usar en staging ni producción.
+#
+# Proyecto Compose con nombre único y puertos host exclusivos (4223 cliente y
+# 8223 monitoreo) para no colisionar con otros stacks del mismo host que usan
+# los 4222/8222 estándar. Los puertos internos del contenedor no cambian.
+#
+# Endpoints locales:
+#   Cliente:  nats://127.0.0.1:4223
+#   Monitor:  http://127.0.0.1:8223/healthz
+#
+# Uso:
+#   docker compose -f infra/dev/nats-jetstream/docker-compose.yml up -d
+#   docker compose -f infra/dev/nats-jetstream/docker-compose.yml down
+#   docker compose -f infra/dev/nats-jetstream/docker-compose.yml down -v
+
+name: ensambria-dev-nats
+
+services:
+  nats:
+    image: nats:latest
+    container_name: ensambria-nats-dev
+    restart: unless-stopped
+    command:
+      - "--name=ensambria-dev"
+      - "--jetstream"
+      - "--store_dir=/data"
+      - "--http_port=8222"
+    ports:
+      - "4223:4222"   # cliente
+      - "8223:8222"   # monitoreo HTTP
+    volumes:
+      - nats_dev_data:/data
+    healthcheck:
+      # nats:latest es distroless: sin /bin/sh ni wget, por lo que CMD-SHELL no
+      # puede ejecutarse. La forma exec sin shell valida que el binario del
+      # servidor responde dentro del contenedor; el endpoint /healthz queda
+      # disponible desde el host en el puerto 8222 para verificación manual.
+      test: ["CMD", "nats-server", "--version"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  nats_dev_data:

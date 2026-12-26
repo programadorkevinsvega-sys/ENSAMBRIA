@@ -1,0 +1,86 @@
+# Entorno de desarrollo local — ENSAMBRIA
+
+Este stack permite desarrollar y ejecutar los backends de ENSAMBRIA **sin AWS,
+sin step-ca, sin TLS y sin mTLS**. Cada exclusión es un modo explícito de
+desarrollo que queda fuera de staging/producción; las unidades systemd de esos
+entornos no definen las variables de bypass y por tanto siguen resolviendo
+secretos por Parameter Store/Secrets Manager y exigiendo TLS/mTLS.
+
+## Servicios
+
+| Servicio | Endpoint local | Puerto interno |
+| --- | --- | --- |
+| PostgreSQL | `postgresql://<rol>:ensambria_dev@127.0.0.1:5433/ensambria_dev` | 5432 |
+| Redis | `redis://127.0.0.1:6380/0` | 6379 |
+| NATS | `nats://127.0.0.1:4223` (monitor `http://127.0.0.1:8223/healthz`) | 4222/8222 |
+
+Los puertos host son exclusivos de ENSAMBRIA para poder correr a la vez otros
+stacks del mismo host (p. ej. Restaurant OS en 5432/6379/4222/8222).
+
+## Variables de entorno de desarrollo
+
+```bash
+ENSAMBRIA_ENV=development
+
+# PostgreSQL (todos los roles usan ensambria_dev/ensambria_dev en el puerto 5433)
+MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
+DATABASE_URL=postgres://core_identity_auth_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+CORE_TENANCY_DATABASE_URL=postgres://core_tenancy_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+CORE_OUTBOX_DATABASE_URL=postgres://core_outbox_relay:ensambria_dev@127.0.0.1:5433/ensambria_dev
+CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
+BUSINESS_DATABASE_URL=postgres://business_establishment_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+PLATFORM_PRODUCT_CATALOG_DATABASE_URL=postgres://platform_product_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+PLATFORM_DATABASE_URL=postgres://platform_product_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+
+# Health/metrics/gRPC de CORE en claro (listener solo acepta loopback sin certs)
+CORE_HEALTH_LISTEN_ADDRESS=127.0.0.1:22080
+CORE_HEALTH_CHECK_INTERVAL_MS=5000
+CORE_HEALTH_CHECK_TIMEOUT_MS=3000
+CORE_METRICS_LISTEN_ADDRESS=127.0.0.1:22082
+CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081   # sin CORE_GRPC_*_FILE => modo dev claro
+
+# PLATFORM -> CORE por gRPC en claro, solo con bandera explícita y endpoint loopback
+ENSAMBRIA_DEV_INSECURE_GRPC=1
+CORE_GRPC_ENDPOINT=http://127.0.0.1:22081
+
+# NATS claro (no definir ENSAMBRIA_NATS_TLS_*)
+ENSAMBRIA_NATS_URL=nats://127.0.0.1:4223
+
+# Redis claro (solo pruebas/smoke hoy)
+ENSAMBRIA_TEST_REDIS_URL=redis://127.0.0.1:6380/0
+
+# SMTP de desarrollo (solo surte efecto con CORE_EMAIL_WORKER_DATABASE_URL directa)
+CORE_SMTP_HOST=127.0.0.1
+CORE_SMTP_PORT=1025
+CORE_SMTP_USERNAME=dev-user
+CORE_SMTP_PASSWORD=dev-pass
+CORE_SMTP_FROM_ADDRESS=dev@example.test
+```
+
+## Qué cubre cada modo sin AWS/TLS
+
+- PostgreSQL: los binarios aceptan URLs directas por variable (misma ruta de
+  inyección que usa CI); sin ellas resuelven Parameter Store y exigen
+  `sslmode=verify-full` con certificados cliente. Las URLs directas conectan en
+  claro contra el compose de desarrollo.
+- NATS: `event-bus` aplica TLS solo con variables `ENSAMBRIA_NATS_TLS_*` o
+  URLs `tls://`; con `nats://` claro conecta sin TLS.
+- Redis: URL directa sin TLS/ACL; `business-runtime` además degrada a
+  PostgreSQL si Redis no está disponible.
+- gRPC CORE: sin variables `CORE_GRPC_*_FILE` el listener arranca en claro y
+  solo se admite en una dirección loopback; con el trío completo de
+  certificados mantiene mTLS (modo staging).
+- PLATFORM→CORE: un endpoint `http://` solo se acepta con
+  `ENSAMBRIA_DEV_INSECURE_GRPC=1` y host loopback; sin bandera o con host no
+  loopback la configuración se rechaza.
+- SMTP: `core-email-worker` usa las variables `CORE_SMTP_*` únicamente cuando
+  corre con URL directa de base; en staging sigue cargando el secreto por el
+  broker.
+
+## Qué sigue exigiendo AWS/step-ca/TLS
+
+Despliegues y credenciales de staging, TLS/mTLS de PostgreSQL vía step-ca,
+identidad Roles Anywhere, secreto SMTP por broker, E2E contra staging y la
+integración mTLS PLATFORM↔CORE de Fase 1.4. El modo desarrollo no sustituye la
+evidencia de aceptación exigida por ADR-0013 ni por los criterios de cierre de
+fase (§23 del requerimiento).

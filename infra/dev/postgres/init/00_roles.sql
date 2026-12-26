@@ -1,12 +1,33 @@
--- Roles de desarrollo para ENSAMBRIA
+-- Roles de desarrollo para ENSAMBRIA — catálogo completo y cerrado.
 -- Se ejecuta automáticamente al crear el contenedor por primera vez.
 -- Solo para desarrollo local.
--- En staging los roles se crean con backend/core/deployment/provision-module-ownership.sql
--- y backend/business/deployment/provision-business-roles.sql.
 --
--- En desarrollo todos los roles usan la contraseña 'ensambria_dev'
--- y tienen privilegios completos para facilitar migraciones y pruebas.
--- En staging y producción los grants son de mínimo privilegio por módulo.
+-- Los roles de ENSAMBRIA son exactamente estos trece, conforme a:
+--   backend/core/deployment/provision-module-ownership.sql
+--   backend/business/deployment/provision-business-roles.sql
+--   backend/core/deployment/verify-module-ownership.sql
+--   scripts/ci/check-core-module-isolation.sh
+--
+-- Owners de schema (NOLOGIN en staging; LOGIN aquí por simplicidad de desarrollo):
+--   core_identity_auth_schema_owner
+--   core_tenancy_schema_owner
+--   business_establishment_catalog_schema_owner
+--   platform_product_catalog_schema_owner
+--   platform_tenant_onboarding_schema_owner
+-- Roles de login/worker:
+--   core_migrator
+--   core_identity_auth_runtime
+--   core_tenancy_runtime
+--   core_email_worker
+--   core_outbox_relay
+--   business_establishment_catalog_runtime
+--   platform_product_catalog_runtime
+--   platform_tenant_onboarding_runtime
+--
+-- En staging/producción: contraseñas y grants mínimos desde los provisionadores
+-- de backend/*/deployment/ y credenciales en Parameter Store. `pgbouncer_admin`
+-- y los APP_USERS del instalador de infra de Postgres NO son roles de
+-- aplicación de ENSAMBRIA y no aplican al entorno de desarrollo (sin PgBouncer).
 
 -- ---------------------------------------------------------------------------
 -- Extensiones

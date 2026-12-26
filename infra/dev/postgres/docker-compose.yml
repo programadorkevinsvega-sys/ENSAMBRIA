@@ -1,0 +1,41 @@
+# PostgreSQL 17 — desarrollo local — ENSAMBRIA
+# Sin TLS ni mTLS. Solo para desarrollo local.
+# NO usar en staging ni producción.
+#
+# Proyecto Compose con nombre único y puertos host exclusivos para no colisionar
+# con otros stacks del mismo host (p. ej. Restaurant OS) que usan los puertos
+# estándar 5432/6379/4222. El puerto interno del contenedor sigue siendo 5432.
+#
+# Endpoint local: postgresql://<rol>:ensambria_dev@127.0.0.1:5433/ensambria_dev
+# Para las pruebas locales, exporta los CORE_*_DATABASE_URL con puerto 5433.
+#
+# Uso:
+#   docker compose -f infra/dev/postgres/docker-compose.yml up -d
+#   docker compose -f infra/dev/postgres/docker-compose.yml down
+#   docker compose -f infra/dev/postgres/docker-compose.yml down -v
+
+name: ensambria-dev-postgres
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ensambria-postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ensambria_dev
+      POSTGRES_PASSWORD: ensambria_dev
+      POSTGRES_DB: ensambria_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ensambria_dev -d ensambria_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres_dev_data:

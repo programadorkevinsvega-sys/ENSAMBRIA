@@ -41,6 +41,18 @@ impl CoreAuthenticationClient {
     pub async fn from_env() -> Result<Self, CoreAuthenticationError> {
         let endpoint = std::env::var("CORE_GRPC_ENDPOINT")
             .map_err(|_| CoreAuthenticationError::InvalidConfiguration)?;
+        if endpoint.starts_with("http://") {
+            if !dev_plaintext_endpoint_is_authorized(&endpoint) {
+                return Err(CoreAuthenticationError::InvalidConfiguration);
+            }
+            let identity = IdentityAuthenticationClient::connect(endpoint.clone())
+                .await
+                .map_err(|_| CoreAuthenticationError::Unavailable)?;
+            let tenancy = TenancyAccessClient::connect(endpoint)
+                .await
+                .map_err(|_| CoreAuthenticationError::Unavailable)?;
+            return Ok(Self { identity, tenancy });
+        }
         if !endpoint.starts_with("https://") {
             return Err(CoreAuthenticationError::InvalidConfiguration);
         }
@@ -111,5 +123,54 @@ fn map_status(status: tonic::Status) -> CoreAuthenticationError {
         Code::Unauthenticated => CoreAuthenticationError::InvalidCredential,
         Code::PermissionDenied => CoreAuthenticationError::Forbidden,
         _ => CoreAuthenticationError::Unavailable,
+    }
+}
+/// Development-only plaintext CORE transport guard.
+///
+/// A plain `http://` endpoint is accepted exclusively when the explicit
+/// development flag is set and the endpoint host is loopback. Staging and
+/// production never define the flag, so mutual TLS remains mandatory there.
+fn dev_plaintext_endpoint_is_authorized(endpoint: &str) -> bool {
+    let flag_enabled = std::env::var("ENSAMBRIA_DEV_INSECURE_GRPC").is_ok_and(|value| value == "1");
+    let host_loopback = endpoint_host_is_loopback(endpoint);
+    flag_enabled && host_loopback
+}
+/// Returns true only if the endpoint uses plain `http://` (never `https://`)
+/// with a loopback host. The function intentionally rejects `https://` even for
+/// loopback: a TLS endpoint uses the mutual-TLS path, not the plaintext dev mode.
+fn endpoint_host_is_loopback(endpoint: &str) -> bool {
+    let Some(authority) = endpoint.strip_prefix("http://") else {
+        return false;
+    };
+    // Bracket-quoted IPv6 `[::1]:port` — extract host without brackets.
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split_once(']').map_or(authority, |pair| pair.0)
+    } else {
+        authority.rsplit_once(':').map_or(authority, |pair| pair.0)
+    };
+    host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+#[cfg(test)]
+mod tests {
+    use super::endpoint_host_is_loopback;
+    #[test]
+    fn plaintext_endpoint_authorization_accepts_only_loopback_hosts() {
+        for accepted in [
+            "http://127.0.0.1:22081",
+            "http://localhost:22081",
+            "http://[::1]:22081",
+        ] {
+            assert!(endpoint_host_is_loopback(accepted), "{accepted}");
+        }
+        for rejected in [
+            "http://10.0.0.5:22081",
+            "http://postgres.tail4eafc5.ts.net:22081",
+            "https://127.0.0.1:22081",
+        ] {
+            assert!(!endpoint_host_is_loopback(rejected), "{rejected}");
+        }
     }
 }

@@ -163,6 +163,32 @@ pub struct AuthenticationService<D: EmailDelivery> {
     rate_limit_cache: Option<TtlCache>,
 }
 
+/// Staging/production links always use `https://`. The development-only
+/// exception is a plain `http://` base URL whose host is loopback; anything
+/// else (empty, other schemes, http on a non-loopback host) is rejected.
+fn public_base_url_is_valid(public_base_url: &str) -> bool {
+    let trimmed = public_base_url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        return !rest.trim().is_empty();
+    }
+    let Some(rest) = trimmed.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or(rest);
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split_once(']').map_or(authority, |pair| pair.0)
+    } else {
+        authority.rsplit_once(':').map_or(authority, |pair| pair.0)
+    };
+    host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 impl<D: EmailDelivery> AuthenticationService<D> {
     pub fn new(
         pool: PgPool,
@@ -171,10 +197,7 @@ impl<D: EmailDelivery> AuthenticationService<D> {
         rate_limit_secret: &[u8],
         public_base_url: String,
     ) -> Result<Self, AuthenticationError> {
-        if rate_limit_secret.len() < 32
-            || public_base_url.trim().is_empty()
-            || !public_base_url.starts_with("https://")
-        {
+        if rate_limit_secret.len() < 32 || !public_base_url_is_valid(&public_base_url) {
             return Err(AuthenticationError::InvalidConfiguration);
         }
         Ok(Self {
@@ -1398,6 +1421,32 @@ pub fn unix_time_now() -> Result<u64, AuthenticationError> {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .map_err(|_| AuthenticationError::Cryptography)
+}
+
+#[cfg(test)]
+mod public_base_url_tests {
+    use super::public_base_url_is_valid;
+    #[test]
+    fn public_base_url_accepts_https_and_dev_loopback_http_only() {
+        for accepted in [
+            "https://auth.ensambria.example",
+            "http://127.0.0.1:22080",
+            "http://localhost:22080/",
+            "http://[::1]:22080",
+        ] {
+            assert!(public_base_url_is_valid(accepted), "{accepted}");
+        }
+        for rejected in [
+            "",
+            "   ",
+            "ftp://127.0.0.1",
+            "http://10.0.0.5:22080",
+            "http://auth.ensambria.example",
+            "https://",
+        ] {
+            assert!(!public_base_url_is_valid(rejected), "{rejected}");
+        }
+    }
 }
 
 #[cfg(test)]

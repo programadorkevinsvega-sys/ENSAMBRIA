@@ -39,6 +39,20 @@ pub struct IdentityAuthenticationClient {
 }
 
 impl IdentityAuthenticationClient {
+    /// Development-only plaintext transport: connects without TLS. Production
+    /// callers keep using [`Self::connect_with_tls`].
+    pub async fn connect<D>(destination: D) -> Result<Self, tonic::transport::Error>
+    where
+        D: TryInto<tonic::transport::Endpoint>,
+        D::Error: Into<StdError>,
+    {
+        let channel = tonic::transport::Endpoint::new(destination)?
+            .connect()
+            .await?;
+        Ok(Self {
+            inner: tonic::client::Grpc::new(channel),
+        })
+    }
     pub async fn connect_with_tls<D>(
         destination: D,
         tls_config: tonic::transport::ClientTlsConfig,

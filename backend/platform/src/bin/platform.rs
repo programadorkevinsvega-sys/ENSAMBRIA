@@ -42,28 +42,54 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 .map_err(|_| io::Error::other("PLATFORM_DATABASE_URL is invalid"))?,
         )
         .await?;
-    let http_listen_address = env::var("PLATFORM_HTTP_LISTEN_ADDRESS")?.parse::<SocketAddr>()?;
+    let http_listen_address = env::var("PLATFORM_HTTP_LISTEN_ADDRESS")
+        .map_err(|_| io::Error::other("PLATFORM_HTTP_LISTEN_ADDRESS is required"))?
+        .parse::<SocketAddr>()?;
     let core_authentication = CoreAuthenticationClient::from_env().await?;
     let http_state =
         PlatformHttpState::new(SaaSSubscriptions::new(pool.clone()), core_authentication);
     let http_task = tokio::spawn(serve(http_listen_address, http_state));
 
-    let server_certificate = std::fs::read(
-        env::var("PLATFORM_GRPC_SERVER_CERT_FILE")
-            .map_err(|_| io::Error::other("PLATFORM_GRPC_SERVER_CERT_FILE is required"))?,
-    )?;
-    let server_key = std::fs::read(
-        env::var("PLATFORM_GRPC_SERVER_KEY_FILE")
-            .map_err(|_| io::Error::other("PLATFORM_GRPC_SERVER_KEY_FILE is required"))?,
-    )?;
-    let client_ca_certificate = std::fs::read(
-        env::var("PLATFORM_GRPC_CLIENT_CA_CERT_FILE")
-            .map_err(|_| io::Error::other("PLATFORM_GRPC_CLIENT_CA_CERT_FILE is required"))?,
-    )?;
-    let tls = ServerTlsConfig::new()
-        .identity(Identity::from_pem(server_certificate, server_key))
-        .client_ca_root(Certificate::from_pem(client_ca_certificate))
-        .client_auth_optional(false);
+    // gRPC server: mutual TLS when all three cert vars are present, dev plaintext
+    // on a loopback listener when none are set, error on any partial configuration.
+    let platform_grpc_tls = {
+        let cert_file = env::var("PLATFORM_GRPC_SERVER_CERT_FILE").ok();
+        let key_file = env::var("PLATFORM_GRPC_SERVER_KEY_FILE").ok();
+        let ca_file = env::var("PLATFORM_GRPC_CLIENT_CA_CERT_FILE").ok();
+        match (cert_file, key_file, ca_file) {
+            (None, None, None) => {
+                if !listen_address.ip().is_loopback() {
+                    return Err(io::Error::other(
+                        "PLATFORM_GRPC_LISTEN_ADDRESS must be a loopback address when no TLS certificates are configured",
+                    ).into());
+                }
+                tracing::warn!(
+                    event = "platform.grpc.dev_plaintext_listener_enabled",
+                    component = "backend-platform",
+                    operation = "grpc.listen",
+                    listen_address = %listen_address,
+                    result = "development_only_plaintext"
+                );
+                None
+            }
+            (Some(cert), Some(key), Some(ca)) => {
+                let server_certificate = std::fs::read(cert)?;
+                let server_key = std::fs::read(key)?;
+                let client_ca_certificate = std::fs::read(ca)?;
+                Some(
+                    ServerTlsConfig::new()
+                        .identity(Identity::from_pem(server_certificate, server_key))
+                        .client_ca_root(Certificate::from_pem(client_ca_certificate))
+                        .client_auth_optional(false),
+                )
+            }
+            _ => {
+                return Err(io::Error::other(
+                    "PLATFORM gRPC TLS requires all three: PLATFORM_GRPC_SERVER_CERT_FILE, PLATFORM_GRPC_SERVER_KEY_FILE and PLATFORM_GRPC_CLIENT_CA_CERT_FILE",
+                ).into());
+            }
+        }
+    };
     let catalog = if env::var("PLATFORM_REDIS_URL").is_ok() {
         match TtlCache::connect_from_env("platform").await {
             Ok(cache) => ProductCatalog::with_cache(pool, cache),
@@ -79,8 +105,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let listener = TcpListener::bind(listen_address).await?;
     let bound_address = listener.local_addr()?;
     eprintln!("event=platform.product_catalog.started address={bound_address}");
-    let grpc = Server::builder()
-        .tls_config(tls)?
+    let mut server = Server::builder();
+    if let Some(tls) = platform_grpc_tls {
+        server = server.tls_config(tls)?;
+    }
+    let grpc = server
         .add_service(ProductCatalogServer::new(ProductCatalogRpc::new(catalog)))
         .serve_with_incoming_shutdown(TcpListenerStream::new(listener), shutdown_signal());
 

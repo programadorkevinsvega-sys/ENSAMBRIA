@@ -7,6 +7,11 @@ modules:
     schema: core_identity_auth
     schema_owner_role: core_identity_auth_schema_owner
     runtime_role: core_identity_auth_runtime
+    contract_package: ensambria-core-identity-auth-contracts
+    contract_manifest: backend/core-identity-auth-contracts
+    contract_proto: contracts/protobuf/ensambria/core/identity_authentication/v1/identity_authentication.proto
+    contract_implementation_file: backend/core/src/identity_authentication/service.rs
+    contract_implementation: "impl<D: EmailDelivery> IdentityAuthentication for AuthenticationService<D>"
     sequences:
     tables:
       - identities
@@ -72,6 +77,11 @@ modules:
     schema: core_tenancy
     schema_owner_role: core_tenancy_schema_owner
     runtime_role: core_tenancy_runtime
+    contract_package: ensambria-core-tenancy-contracts
+    contract_manifest: backend/core-tenancy-contracts
+    contract_proto: contracts/protobuf/ensambria/core/tenancy/v1/tenancy.proto
+    contract_implementation_file: backend/core/src/tenancy_access.rs
+    contract_implementation: "impl TenancyAccess for CoreTenancyAccess"
     sequences:
     tables:
       - tenants
@@ -118,6 +128,11 @@ modules:
     schema: business_establishment_catalog
     schema_owner_role: business_establishment_catalog_schema_owner
     runtime_role: business_establishment_catalog_runtime
+    contract_package: ensambria-business-establishment-catalog-contracts
+    contract_manifest: backend/business-establishment-catalog-contracts
+    contract_proto: contracts/protobuf/ensambria/business/establishment_catalog/v1/establishment_catalog.proto
+    contract_implementation_file: backend/business/src/service.rs
+    contract_implementation: "impl EstablishmentCatalog for BusinessService"
     sequences:
     tables:
       - establishments
@@ -132,6 +147,11 @@ modules:
     schema: platform_product_catalog
     schema_owner_role: platform_product_catalog_schema_owner
     runtime_role: platform_product_catalog_runtime
+    contract_package: ensambria-platform-product-catalog-contracts
+    contract_manifest: backend/platform-product-catalog-contracts
+    contract_proto: contracts/protobuf/platform/product_catalog/v1/product_catalog.proto
+    contract_implementation_file: backend/platform/src/product_catalog.rs
+    contract_implementation: "impl ProductCatalogPort for ProductCatalog"
     sequences:
     tables:
       - products
@@ -185,6 +205,11 @@ modules:
     schema: platform_tenant_onboarding
     schema_owner_role: platform_tenant_onboarding_schema_owner
     runtime_role: platform_tenant_onboarding_runtime
+    contract_package: ensambria-platform-tenant-onboarding-contracts
+    contract_manifest: backend/platform-tenant-onboarding-contracts
+    contract_proto: contracts/protobuf/ensambria/platform/tenant_onboarding/v1/tenant_onboarding.proto
+    contract_implementation_file: backend/platform/src/tenant_onboarding.rs
+    contract_implementation: "impl TenantOnboarding for PlatformTenantOnboarding"
     sequences:
     tables:
       - inbox_messages

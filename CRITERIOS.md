@@ -24,7 +24,7 @@ Un PR fusionado no se marca automáticamente como VERIFICADO. Un criterio verifi
 
 | ID | Criterio | Estado | Evidencia / faltante |
 | --- | --- | --- | --- |
-| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | La historia confirma aceptación de diseños/subfases, pero los PR #43, #44, #46 y #92 mantienen Fase 0 abierta. Evidencia exacta CI/PostgreSQL de `main` ahora está registrada en §13. Las brechas residuales son el guardrail modular de ADR-0012 y la revisión técnica/documental PDLM; después se requiere aceptación explícita de la fase. Ver [reconciliación §13](docs/registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) y [B-06](docs/ESTADO-AVANCE.md). |
+| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | La historia confirma aceptación de diseños/subfases, pero los PR #43, #44, #46 y #92 mantienen Fase 0 abierta. Evidencia exacta CI/PostgreSQL de `main` está registrada en §13. PR #96 aborda el loader del inventario ADR-0012; faltan checks/revisión/integración y la cobertura de otros inventarios enumerados por la ADR. La revisión técnica/documental PDLM está registrada para concurrencia de los responsables, no aceptada en su nombre. Luego se requiere aceptación explícita de la fase. Ver [reconciliación §13](docs/registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) y [B-06](docs/ESTADO-AVANCE.md). |
 
 ## Fase 1.2 — CORE / RF-101
 

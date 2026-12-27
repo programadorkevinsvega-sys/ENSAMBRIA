@@ -26,7 +26,7 @@ services:
       POSTGRES_PASSWORD: ensambria_dev
       POSTGRES_DB: ensambria_dev
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_dev_data:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro

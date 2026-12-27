@@ -113,8 +113,8 @@ BEGIN
 END;
 $$;
 
--- Runtime roles: CONNECT + uso de schema public (suficiente; el migrador crea
--- los schemas con sus grants reales cuando aplica las migraciones).
+-- Runtime roles: solo CONNECT inicial. Las migraciones de cada módulo otorgan
+-- los privilegios exactos de schema/objeto que necesita su identidad runtime.
 DO $$
 DECLARE
   runtimes text[] := ARRAY[
@@ -130,7 +130,6 @@ DECLARE
 BEGIN
   FOREACH r IN ARRAY runtimes LOOP
     EXECUTE format('GRANT CONNECT ON DATABASE ensambria_dev TO %I', r);
-    EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
   END LOOP;
 END;
 $$;
@@ -146,34 +145,26 @@ GRANT platform_product_catalog_schema_owner   TO core_migrator;
 GRANT platform_tenant_onboarding_schema_owner TO core_migrator;
 
 -- ---------------------------------------------------------------------------
--- Schemas de módulo: en staging los crea provision-module-ownership.sql con
--- CREATE SCHEMA … AUTHORIZATION <owner>. El bootstrap de las migraciones
--- verifica que existan antes de aplicar cualquier migración.
+-- Schemas de módulo: se crean como el administrador del contenedor y se
+-- asignan a sus owners NOLOGIN. El bootstrap de las migraciones verifica que
+-- existan antes de aplicar cualquier migración.
 -- ---------------------------------------------------------------------------
-SET LOCAL ROLE core_identity_auth_schema_owner;
 CREATE SCHEMA IF NOT EXISTS core_identity_auth
     AUTHORIZATION core_identity_auth_schema_owner;
 REVOKE ALL ON SCHEMA core_identity_auth FROM PUBLIC;
 
-SET LOCAL ROLE core_tenancy_schema_owner;
 CREATE SCHEMA IF NOT EXISTS core_tenancy
     AUTHORIZATION core_tenancy_schema_owner;
 REVOKE ALL ON SCHEMA core_tenancy FROM PUBLIC;
 
-SET LOCAL ROLE business_establishment_catalog_schema_owner;
 CREATE SCHEMA IF NOT EXISTS business_establishment_catalog
     AUTHORIZATION business_establishment_catalog_schema_owner;
 REVOKE ALL ON SCHEMA business_establishment_catalog FROM PUBLIC;
 
-SET LOCAL ROLE platform_product_catalog_schema_owner;
 CREATE SCHEMA IF NOT EXISTS platform_product_catalog
     AUTHORIZATION platform_product_catalog_schema_owner;
 REVOKE ALL ON SCHEMA platform_product_catalog FROM PUBLIC;
 
-SET LOCAL ROLE platform_tenant_onboarding_schema_owner;
 CREATE SCHEMA IF NOT EXISTS platform_tenant_onboarding
     AUTHORIZATION platform_tenant_onboarding_schema_owner;
 REVOKE ALL ON SCHEMA platform_tenant_onboarding FROM PUBLIC;
-
--- Volver al superusuario de la sesión de init.
-RESET ROLE;

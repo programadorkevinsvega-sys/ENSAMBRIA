@@ -166,7 +166,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
             reporter.set_service_status("", ServingStatus::NotServing).await;
             monitor_shutdown_sender.send(true)?;
             if grpc.is_some() {
-                grpc_shutdown_sender.send(true)?;
+                if grpc_shutdown_sender.send(true).is_err() {
+                    tracing::warn!(
+                        event = "service.grpc_shutdown_channel.closed",
+                        component = "backend-core",
+                        operation = "grpc_server.shutdown",
+                        result = "grpc_task_already_finished"
+                    );
+                }
             }
             shutdown_sender.send(()).map_err(|_| io::Error::other("health server shutdown channel closed"))?;
             server.await?;
@@ -187,7 +194,17 @@ async fn run() -> Result<(), Box<dyn Error>> {
     if let Some(grpc) = grpc {
         match grpc.await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => return Err(error),
+            Ok(Err(error)) => {
+                tracing::error!(
+                    event = "service.grpc_server.failed",
+                    component = "backend-core",
+                    operation = "grpc.server.run",
+                    result = "failure",
+                    failure_class = "grpc_runtime",
+                    detail = %error
+                );
+                return Err(error);
+            }
             Err(error) => {
                 tracing::error!(
                     event = "service.grpc_server.join_failed",

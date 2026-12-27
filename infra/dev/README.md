@@ -39,6 +39,17 @@ CORE_HEALTH_CHECK_TIMEOUT_MS=3000
 CORE_METRICS_LISTEN_ADDRESS=127.0.0.1:22082
 CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081   # sin CORE_GRPC_*_FILE => modo dev claro
 
+# Servicio de identidad de CORE (requerido por el listener gRPC)
+# Genera claves hex de 32 bytes para desarrollo; NO las uses fuera de dev.
+CORE_MFA_ENCRYPTION_KEY_VERSION=dev-key-1
+CORE_MFA_ENCRYPTION_KEY_HEX=1111111111111111111111111111111111111111111111111111111111111111
+CORE_AUTH_RATE_LIMIT_SECRET_HEX=2222222222222222222222222222222222222222222222222222222222222222
+CORE_PUBLIC_BASE_URL=http://127.0.0.1:22080   # http loopback permitido solo en dev
+
+# PLATFORM: listeners propios (gRPC en claro sin PLATFORM_GRPC_*_FILE y loopback)
+PLATFORM_GRPC_LISTEN_ADDRESS=127.0.0.1:22090
+PLATFORM_HTTP_LISTEN_ADDRESS=127.0.0.1:22190
+
 # PLATFORM -> CORE por gRPC en claro, solo con bandera explícita y endpoint loopback
 ENSAMBRIA_DEV_INSECURE_GRPC=1
 CORE_GRPC_ENDPOINT=http://127.0.0.1:22081
@@ -69,7 +80,14 @@ CORE_SMTP_FROM_ADDRESS=dev@example.test
   PostgreSQL si Redis no está disponible.
 - gRPC CORE: sin variables `CORE_GRPC_*_FILE` el listener arranca en claro y
   solo se admite en una dirección loopback; con el trío completo de
-  certificados mantiene mTLS (modo staging).
+  certificados mantiene mTLS (modo staging). El listener requiere además la
+  configuración del servicio de identidad (`CORE_MFA_ENCRYPTION_KEY_*`,
+  `CORE_AUTH_RATE_LIMIT_SECRET_HEX`, `CORE_PUBLIC_BASE_URL`); en desarrollo la
+  base pública acepta `http://` únicamente con host loopback.
+- PLATFORM: expone `PLATFORM_GRPC_LISTEN_ADDRESS` y
+  `PLATFORM_HTTP_LISTEN_ADDRESS`; sin `PLATFORM_GRPC_*_FILE` el listener gRPC
+  arranca en claro y solo se admite en loopback. Con el trío completo de
+  certificados mantiene mTLS.
 - PLATFORM→CORE: un endpoint `http://` solo se acepta con
   `ENSAMBRIA_DEV_INSECURE_GRPC=1` y host loopback; sin bandera o con host no
   loopback la configuración se rechaza.

@@ -24,7 +24,7 @@ Un PR fusionado no se marca automáticamente como VERIFICADO. Un criterio verifi
 
 | ID | Criterio | Estado | Evidencia / faltante |
 | --- | --- | --- | --- |
-| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | 0.1 tiene inventario documental registrado. La fase continúa abierta; falta el cierre formal y la evidencia de salida de 0.2–0.10. Ver [registro de Fase 0](docs/registro-fase-0-descubrimiento-arquitectura.md) y [B-06](docs/ESTADO-AVANCE.md). |
+| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | El corte del 2026-12-27 ya registra evidencia local, estado, owner y faltantes de 0.1–0.10 y una propuesta de acta; 0.2–0.9 conservan brechas y la aceptación explícita del propietario sigue pendiente. No está verificado el cierre. Ver [reconciliación §13](docs/registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) y [B-06](docs/ESTADO-AVANCE.md). |
 
 ## Fase 1.2 — CORE / RF-101
 

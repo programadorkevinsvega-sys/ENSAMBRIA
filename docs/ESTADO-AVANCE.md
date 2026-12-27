@@ -28,7 +28,7 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream durable de suscripciones pendiente; realtime y recuperación pendiente. | Cierre de 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
-| B-06 | Fase 0 no cerrada formalmente con acta y evidencia de salida. | Cierre formal de Fase 0 |
+| B-06 | El registro ahora incluye corte de evidencia y acta propuesta del 2026-12-27; 0.2–0.9 conservan pendientes y F0-CIERRE-01 continúa PENDIENTE hasta resolverlos y recibir aceptación explícita del propietario. | Cierre formal de Fase 0; detalle en [§13 del registro](registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) |
 | B-07 | RF-101: la E2E manual de staging aún no está ejecutada/registrada con `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada. El runner comprueba la membresía activa, el único rol `tenant_owner` y `has_permission('tenant.manage')`; hasta ejecutar y conservar su salida, ese escenario permanece PENDIENTE. La prueba de integración PostgreSQL del PR #90 ya pasó en CI. | Verificación de staging de RF-101 y cierre de 1.2 |
 
 ## Bloqueos resueltos

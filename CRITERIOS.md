@@ -24,7 +24,7 @@ Un PR fusionado no se marca automáticamente como VERIFICADO. Un criterio verifi
 
 | ID | Criterio | Estado | Evidencia / faltante |
 | --- | --- | --- | --- |
-| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | El corte del 2026-12-27 ya registra evidencia local, estado, owner y faltantes de 0.1–0.10 y una propuesta de acta; 0.2–0.9 conservan brechas y la aceptación explícita del propietario sigue pendiente. No está verificado el cierre. Ver [reconciliación §13](docs/registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) y [B-06](docs/ESTADO-AVANCE.md). |
+| **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | La historia confirma aceptación de diseños/subfases, pero los PR #43, #44, #46 y #92 mantienen Fase 0 abierta. Evidencia exacta CI/PostgreSQL de `main` ahora está registrada en §13. Las brechas residuales son el guardrail modular de ADR-0012 y la revisión técnica/documental PDLM; después se requiere aceptación explícita de la fase. Ver [reconciliación §13](docs/registro-fase-0-descubrimiento-arquitectura.md#13-reconciliaci%C3%B3n-y-acta-de-salida--2026-12-27) y [B-06](docs/ESTADO-AVANCE.md). |
 
 ## Fase 1.2 — CORE / RF-101
 

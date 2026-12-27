@@ -35,6 +35,7 @@ Emisión de certificados de workload con step-ca, configuración de `aws_signing
 Esta skill aplica desde la primera fase que conecte un servicio a AWS. Consulta [AGENTS.md](../../../AGENTS.md) y [ARCHITECTURE_RULES.md](../../../ARCHITECTURE_RULES.md) antes de actuar.
 
 Para cada enrolamiento, distinguir:
+
 - **REQUERIDO**: certificado mTLS, perfil AWS, rol IAM con mínimo privilegio
 - **DISEÑADO**: Trust Anchor y profile de Roles Anywhere verificados o creados
 - **IMPLEMENTADO**: certificado instalado, perfil configurado, timer activo
@@ -43,6 +44,7 @@ Para cada enrolamiento, distinguir:
 - **BLOQUEADO**: documentar el bloqueo exacto si falta algún prerequisito
 
 Revisar los ADR aplicables antes de crear recursos AWS:
+
 - ADR ratificados: [ADR-0013](../../../docs/adr/ADR-0013-aws-configuration-secrets-mtls.md)
 
 Registrar evidencia de cada paso: salida de `sts get-caller-identity`, resultado de `openssl verify`, estado del timer.
@@ -60,7 +62,7 @@ Registrar evidencia de cada paso: salida de `sts get-caller-identity`, resultado
 ### Recursos existentes en aws-stack-2 (cuenta 939529920494)
 
 | Recurso | ARN |
-|---|---|
+| --- | --- |
 | Trust Anchor | `arn:aws:rolesanywhere:us-east-1:939529920494:trust-anchor/882f10e2-5c66-4c17-b8f2-d812436aed34` |
 | Profile step-ca VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/c8b15e33-7041-4527-8803-851794fe8501` |
 | Profile postgres VM | `arn:aws:rolesanywhere:us-east-1:939529920494:profile/3117ccac-d51d-48c5-a011-cd76abf5c37d` |
@@ -118,7 +120,7 @@ sin imprimir su valor. La autorización PostgreSQL sigue aplicándose con el log
 ### Errores comunes y solución
 
 | Error | Causa | Solución |
-|---|---|---|
+| --- | --- | --- |
 | `Untrusted signing certificate` | El Trust Anchor no tiene root + intermediate | Actualizar bundle del Trust Anchor |
 | `AccessDeniedException` | Política IAM insuficiente o perfil incorrecto | Revisar rol y profile ARNs |
 | `a sleep impl must be provided` | AWS SDK sin `rt-tokio` | Agregar `aws-smithy-async` con feature `rt-tokio` |
@@ -147,6 +149,7 @@ Antes de declarar un enrolamiento completo:
 ## Criterios de finalización
 
 La skill se considera aplicada correctamente cuando:
+
 - El servicio tiene certificado mTLS emitido por `ENSAMBRIA Staging Intermediate CA`
 - El perfil `ensambria-staging` en la VM devuelve identidad en cuenta `939529920494`
 - El servicio puede leer los secretos de su alcance según el almacén aprobado; PostgreSQL staging usa el SSM broker descrito arriba
@@ -158,9 +161,37 @@ La skill se considera aplicada correctamente cuando:
 - En CI de integración (GitHub Actions), los servicios usan `DATABASE_URL` directamente — no hay certificados mTLS en el runner. El código debe hacer fallback a variables de entorno directas cuando están presentes.
 - Si el Trust Anchor necesita actualizarse, el tiempo de propagación en AWS es de ~5 segundos.
 
+## Mandatory traceability chain and phase acceptance
+
+Apply the [mandatory traceability standard](../../../docs/rules/ENSAMBRIA_Requirement_to_Acceptance_Traceability.md).
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Mantenimiento
 
 Actualizar esta skill cuando:
+
 - Se agregue una VM nueva al tailnet y se enrole
 - Se creen nuevos roles IAM o profiles de Roles Anywhere
 - Cambien los ARNs de los recursos AWS existentes

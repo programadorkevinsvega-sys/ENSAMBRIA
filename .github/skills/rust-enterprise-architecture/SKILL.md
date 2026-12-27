@@ -68,6 +68,31 @@ El diseño y el código respetan límites aprobados; los contratos y decisiones 
 
 La topología ENSAMBRIA de cuatro backends, el workspace único y el ownership se establecen en [ARCHITECTURE_RULES.md](../../../ARCHITECTURE_RULES.md). La guía estricta aporta detalle técnico Rust sin ser una segunda autoridad de arquitectura de producto. Si fuentes vigentes divergen más allá de esa delimitación, detén únicamente el alcance afectado y solicita una resolución documental explícita antes de implementarlo.
 
+## Mandatory traceability chain and phase acceptance
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Mantenimiento
 
 Revisada el 2026-11-24. Actualizada junto con la guía estricta el 2026-11-10 para reflejar los cuatro backends. Revisa esta Skill junto con cambios a las fuentes enlazadas; conserva únicamente metadatos de versión/fecha presentes en la fuente.

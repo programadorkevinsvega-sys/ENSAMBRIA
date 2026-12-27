@@ -69,6 +69,31 @@ El cambio mantiene ownership y aislamiento, el presupuesto/configuración es jus
 
 Si el entorno o versión real no está disponible, registra el bloqueo y limita las afirmaciones a lo validado. Cualquier alternativa o N/A debe tener justificación documentada y aprobada conforme a las fuentes del proyecto.
 
+## Mandatory traceability chain and phase acceptance
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Mantenimiento
 
 Revisada el 2026-11-25. Actualiza esta Skill junto con cambios a las fuentes citadas. Conserva los metadatos fuente disponibles; no inventes una versión.

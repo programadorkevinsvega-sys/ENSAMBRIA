@@ -70,6 +70,31 @@ El cambio tiene alcance y evidencia claros, las políticas y documentación perm
 
 Si una regla general contradice una decisión de arquitectura o una política específica de ENSAMBRIA, identifica las fuentes y el impacto, detén solo el alcance afectado y solicita resolución al responsable. Las excepciones deben seguir el procedimiento de justificación, aprobación, mitigación, vigencia y revisión de la fuente normativa; no las concedas implícitamente.
 
+## Mandatory traceability chain and phase acceptance
+
+Every task that defines, changes, implements, reviews, verifies, or accepts
+requirements, architecture, code, infrastructure, controls, documentation,
+or tests MUST preserve and link this canonical chain:
+
+`REQUERIMIENTO → PRD → ROADMAP → CRITERIOS → IMPLEMENTACIÓN → PRUEBAS → EVIDENCIA → ACEPTACIÓN`
+
+Map each deliverable to the approved source requirement and normative
+rule/section, PRD requirement (when it is a product requirement), roadmap
+phase/subphase and owner, stable criterion ID in root `CRITERIOS.md`,
+implementation path and PR/commit, executed test/scenario, and reproducible
+evidence with exact SHA, workflow/run/job, environment, and result. For a
+cross-cutting engineering or domain rule that is not a product requirement,
+do not invent an RF: cite the normative source and map it directly to the
+applicable phase criterion; justify any N/A.
+
+Keep the criterion states distinct: `PENDIENTE`, `IMPLEMENTADO`, and
+`VERIFICADO`. A merged PR proves integration, not verification. A written
+test is not evidence until executed. Verification applies only to the
+criterion and scenarios actually covered. A verified criterion does not
+accept a whole subphase, and subphase acceptance does not accept the phase.
+Formal acceptance requires all mandatory criteria verified and the owner's
+explicit approval. Never skip a stage or overstate status.
+
 ## Mantenimiento
 
 Revisada el 2026-11-24. Cuando cambie el estándar de gobierno GitHub o las obligaciones aplicables de ENSAMBRIA, revisa esta Skill y su registro en el mismo cambio. Conserva únicamente fechas y decisiones verificables.

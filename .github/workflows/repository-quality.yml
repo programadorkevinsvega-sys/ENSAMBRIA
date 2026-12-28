@@ -106,7 +106,7 @@ jobs:
           persist-credentials: false
       - name: Lint changed Markdown files
         if: needs.changes.outputs.markdown_files != ''
-        uses: DavidAnson/markdownlint-cli2-action@1db934b1a771020019d9373ab1c3b69f24fe5cc9
+        uses: DavidAnson/markdownlint-cli2-action@411df41c97c6d7f8936bbdd3dd4704d0bb61105c
         with:
           globs: ${{ needs.changes.outputs.markdown_files }}
       - name: Validate changed documentation files

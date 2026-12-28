@@ -9,6 +9,7 @@ ARRAY literals instead of being silently exempted.
 from __future__ import annotations
 
 import re
+import json
 import sys
 from pathlib import Path
 from typing import Iterable
@@ -206,6 +207,13 @@ def validate_inventory(
     sources: Iterable[tuple[str, str]],
 ) -> list[str]:
     inventory = parse_inventory(inventory_text)
+    return validate_inventory_data(inventory, sources)
+
+
+def validate_inventory_data(
+    inventory: dict[str, dict[str, set[str]]],
+    sources: Iterable[tuple[str, str]],
+) -> list[str]:
     discovered = {schema: {section: set() for section in SECTIONS} for schema in inventory}
     errors: list[str] = []
 
@@ -238,7 +246,27 @@ def validate_inventory(
 
 def main() -> int:
     try:
-        inventory_text = INVENTORY.read_text(encoding="utf-8")
+        inventory_data = json.load(sys.stdin)
+        modules = inventory_data.get("modules")
+        if not isinstance(modules, list) or not modules:
+            raise ValueError("loaded ownership inventory contains no modules")
+        inventory: dict[str, dict[str, set[str]]] = {}
+        for module in modules:
+            if not isinstance(module, dict):
+                raise ValueError("loaded ownership inventory contains an invalid module")
+            schema = module.get("schema")
+            if not isinstance(schema, str) or not schema:
+                raise ValueError("loaded ownership inventory contains a module without schema")
+            if schema in inventory:
+                raise ValueError(f"duplicate schema ownership declaration: {schema}")
+            inventory[schema] = {}
+            for section in SECTIONS:
+                values = module.get(section) or []
+                if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+                    raise ValueError(f"{schema}.{section}: expected a string list")
+                if len(values) != len(set(values)):
+                    raise ValueError(f"{schema}.{section}: duplicate inventory item")
+                inventory[schema][section] = set(values)
         migration_files = sorted((ROOT / "backend").glob("*/migrations/**/*.sql"))
         migration_files += sorted((ROOT / "backend").glob("*/migrations/*.sql"))
         migration_files = sorted(set(migration_files))
@@ -248,7 +276,7 @@ def main() -> int:
             (str(path.relative_to(ROOT)), path.read_text(encoding="utf-8"))
             for path in migration_files
         ]
-        errors = validate_inventory(inventory_text, sources)
+        errors = validate_inventory_data(inventory, sources)
     except (OSError, ValueError) as error:
         print(f"sql-ownership-inventory: {error}", file=sys.stderr)
         return 1

@@ -1004,6 +1004,7 @@ name = "ensambria-business"
 version = "0.1.0"
 dependencies = [
  "ensambria-aws-runtime-config",
+ "ensambria-business-establishment-catalog",
  "ensambria-business-establishment-catalog-contracts",
  "ensambria-core-tenancy-contracts",
  "ensambria-shared-cache",
@@ -1013,6 +1014,20 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-business-establishment-catalog"
+version = "0.1.0"
+dependencies = [
+ "ensambria-business-establishment-catalog-contracts",
+ "ensambria-core-tenancy-contracts",
+ "ensambria-shared-cache",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
  "uuid",
 ]
 
@@ -1031,12 +1046,14 @@ dependencies = [
  "axum",
  "ensambria-aws-runtime-config",
  "ensambria-business",
- "ensambria-core",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy-contracts",
  "ensambria-shared-cache",
  "serde",
  "serde_json",
  "sqlx",
  "tokio",
+ "tonic",
  "tracing",
  "uuid",
 ]
@@ -1048,16 +1065,44 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "ensambria-aws-runtime-config",
+ "ensambria-core-identity-auth",
  "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy",
  "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
  "ensambria-platform-contract",
  "ensambria-platform-product-catalog-contracts",
+ "ensambria-postgres-context",
  "ensambria-shared-cache",
  "http 1.6.0",
  "lettre",
  "metrics",
  "metrics-exporter-prometheus",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "ensambria-core-identity-auth"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "base64 0.23.1",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-postgres-context",
+ "ensambria-shared-cache",
+ "lettre",
  "ring",
  "serde",
  "serde_json",
@@ -1081,6 +1126,22 @@ dependencies = [
  "serde",
  "tonic",
  "tonic-prost",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-core-tenancy"
+version = "0.1.0"
+dependencies = [
+ "ensambria-core-tenancy-contracts",
+ "ensambria-event-bus",
+ "ensambria-platform-product-catalog-contracts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tonic",
+ "tracing",
  "uuid",
 ]
 
@@ -1113,8 +1174,14 @@ dependencies = [
  "ensambria-core-identity-auth-contracts",
  "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
+ "ensambria-platform-commercial-policies",
+ "ensambria-platform-commercial-policies-contracts",
  "ensambria-platform-contract",
+ "ensambria-platform-product-catalog",
  "ensambria-platform-product-catalog-contracts",
+ "ensambria-platform-saas-subscriptions",
+ "ensambria-platform-saas-subscriptions-contracts",
+ "ensambria-platform-tenant-onboarding",
  "ensambria-platform-tenant-onboarding-contracts",
  "ensambria-shared-cache",
  "futures-util",
@@ -1132,12 +1199,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensambria-platform-commercial-policies"
+version = "0.1.0"
+dependencies = [
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-product-catalog-contracts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-commercial-policies-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "ensambria-platform-contract"
 version = "0.1.0"
 dependencies = [
  "prost",
  "tonic",
  "tonic-prost",
+]
+
+[[package]]
+name = "ensambria-platform-product-catalog"
+version = "0.1.0"
+dependencies = [
+ "ensambria-platform-contract",
+ "ensambria-platform-product-catalog-contracts",
+ "ensambria-shared-cache",
+ "http 1.6.0",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tonic",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -1150,10 +1255,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensambria-platform-saas-subscriptions"
+version = "0.1.0"
+dependencies = [
+ "ensambria-event-bus",
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-saas-subscriptions-contracts",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-saas-subscriptions-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-tenant-onboarding"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ensambria-event-bus",
+ "ensambria-platform-product-catalog-contracts",
+ "ensambria-platform-tenant-onboarding-contracts",
+ "futures-util",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "ensambria-platform-tenant-onboarding-contracts"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-postgres-context"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
  "uuid",
 ]
 
@@ -1938,6 +2094,12 @@ dependencies = [
  "pkg-config",
  "vcpkg",
 ]
+
+[[package]]
+name = "libyaml-rs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e126dda6f34391ab7b444f9922055facc83c07a910da3eb16f1e4d9c45dc777"
 
 [[package]]
 name = "litemap"
@@ -3906,12 +4068,29 @@ checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 [[package]]
 name = "xtask"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "yaml_serde",
+]
 
 [[package]]
 name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
+
+[[package]]
+name = "yaml_serde"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33b729a08a9a6be689bbad3e2bf8015926db54b6622cc89c3a5f7dc174b9e918"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "libyaml-rs",
+ "ryu",
+ "serde",
+]
 
 [[package]]
 name = "yoke"

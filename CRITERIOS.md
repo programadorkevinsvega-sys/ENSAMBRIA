@@ -26,6 +26,8 @@ Un PR fusionado no se marca automáticamente como VERIFICADO. Un criterio verifi
 | --- | --- | --- | --- |
 | **F0-CIERRE-01** | Cerrar Fase 0 solo después de reconciliar y evidenciar todos los criterios aplicables de 0.1–0.10, registrar acta y obtener aceptación explícita. | **PENDIENTE** | 0.1 tiene inventario documental registrado. La fase continúa abierta; falta el cierre formal y la evidencia de salida de 0.2–0.10. Ver [registro de Fase 0](docs/registro-fase-0-descubrimiento-arquitectura.md) y [B-06](docs/ESTADO-AVANCE.md). |
 
+Seguimiento de los gates documentales F0.2-ARCH-GATE-01/02/03, conservando su redacción aprobada: ver [trazabilidad canónica](architecture/traceability.yaml) y [estado vigente de Fase 0](docs/ESTADO-AVANCE.md#bloqueos-activos). Al 2026-12-28, 01/02 están VERIFICADOS por CI de PR #96 en su head registrado; 03 sigue PENDIENTE. La separación PLATFORM y la frontera BUSINESS→CORE con contratos/adapters tipados pasan localmente `cargo check`, Clippy, `cargo xtask architecture`, `cargo test --locked --workspace`, Buf lint/breaking y los checks PostgreSQL/RLS sobre el volumen limpio de `infra/dev`; véase el registro de Fase 0 para comandos y límites de evidencia. Faltan integración y CI verde del SHA exacto. La Fase 0 continúa ABIERTA — NO ACEPTADA.
+
 ## Fase 1.2 — CORE / RF-101
 
 | ID | Criterio | Estado | Evidencia / faltante |

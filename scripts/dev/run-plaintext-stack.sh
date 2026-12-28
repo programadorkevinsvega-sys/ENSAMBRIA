@@ -44,7 +44,9 @@ readonly DATABASE_URL="$(printf "$PG_BASE" core_identity_auth_runtime)"
 readonly TENANCY_URL="$(printf "$PG_BASE" core_tenancy_runtime)"
 readonly OUTBOX_URL="$(printf "$PG_BASE" core_outbox_relay)"
 readonly EMAIL_URL="$(printf "$PG_BASE" core_email_worker)"
-readonly PLATFORM_URL="$(printf "$PG_BASE" platform_product_catalog_runtime)"
+readonly PLATFORM_PRODUCT_URL="$(printf "$PG_BASE" platform_product_catalog_runtime)"
+readonly PLATFORM_COMMERCIAL_URL="$(printf "$PG_BASE" platform_commercial_policies_runtime)"
+readonly PLATFORM_SUBSCRIPTIONS_URL="$(printf "$PG_BASE" platform_saas_subscriptions_runtime)"
 readonly MFA_KEY_HEX="$(printf '11%.0s' {1..32})"
 readonly RATE_LIMIT_HEX="$(printf '22%.0s' {1..32})"
 
@@ -73,9 +75,11 @@ docker exec "$PG_CONTAINER" psql -U ensambria_dev -d ensambria_dev -tAc \
      'core_migrator','core_identity_auth_runtime','core_tenancy_runtime',
      'core_email_worker','core_outbox_relay','business_establishment_catalog_runtime',
      'platform_product_catalog_runtime','platform_tenant_onboarding_runtime',
+     'platform_commercial_policies_runtime','platform_saas_subscriptions_runtime',
      'core_identity_auth_schema_owner','core_tenancy_schema_owner',
      'business_establishment_catalog_schema_owner','platform_product_catalog_schema_owner',
-     'platform_tenant_onboarding_schema_owner');"
+     'platform_tenant_onboarding_schema_owner',
+     'platform_commercial_policies_schema_owner','platform_saas_subscriptions_schema_owner');"
 
 step 'CORE (plaintext gRPC, loopback listener)'
 env \
@@ -98,8 +102,9 @@ wait_for_listener 127.0.0.1:22080 CORE-health
 
 step 'PLATFORM (plaintext CORE client and loopback listeners)'
 env \
-  PLATFORM_PRODUCT_CATALOG_DATABASE_URL="$PLATFORM_URL" \
-  PLATFORM_DATABASE_URL="$PLATFORM_URL" \
+  PLATFORM_PRODUCT_CATALOG_DATABASE_URL="$PLATFORM_PRODUCT_URL" \
+  PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL="$PLATFORM_COMMERCIAL_URL" \
+  PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL="$PLATFORM_SUBSCRIPTIONS_URL" \
   PLATFORM_GRPC_LISTEN_ADDRESS=127.0.0.1:22090 \
   PLATFORM_HTTP_LISTEN_ADDRESS=127.0.0.1:22190 \
   ENSAMBRIA_NATS_URL=nats://127.0.0.1:4223 \

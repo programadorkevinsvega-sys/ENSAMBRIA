@@ -101,8 +101,26 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .await?;
     let database_configuration =
         PgDatabaseConfiguration::from_url_with_max_connections(&database_url, max_connections)?;
+    let tenancy_database_url = resolve_postgres_url_for_role(
+        "core_tenancy_runtime",
+        "CORE_TENANCY_DATABASE_URL",
+        "backend-core",
+    )
+    .await?;
+    let tenancy_max_connections = resolve_postgres_pool_limit(
+        "client-pool-max",
+        "CORE_TENANCY_DATABASE_MAX_CONNECTIONS",
+        "CORE_TENANCY_DATABASE_URL",
+        10,
+    )
+    .await?;
+    let tenancy_database_configuration = PgDatabaseConfiguration::from_url_with_max_connections(
+        &tenancy_database_url,
+        tenancy_max_connections,
+    )?;
     let runtime_configuration = CoreRuntimeConfiguration::from_env()?;
     let pool = database_configuration.connect_lazy();
+    let tenancy_pool = tenancy_database_configuration.connect_lazy();
     install_metrics_exporter(runtime_configuration.metrics_listen_address)?;
 
     let (reporter, health_service) = health_reporter();
@@ -123,6 +141,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let grpc = match runtime_configuration.grpc {
         Some(grpc_configuration) => Some(tokio::spawn(run_core_grpc_server(
             pool.clone(),
+            tenancy_pool.clone(),
             grpc_configuration.listen_address,
             grpc_configuration.tls,
             grpc_shutdown_receiver,
@@ -217,6 +236,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     }
 
     pool.close().await;
+    tenancy_pool.close().await;
     tracing::info!(
         event = "service.stopped",
         component = "backend-core",
@@ -228,13 +248,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
 }
 
 async fn run_core_grpc_server(
-    pool: PgPool,
+    identity_pool: PgPool,
+    tenancy_pool: PgPool,
     listen_address: std::net::SocketAddr,
     tls_files: Option<ensambria_core::runtime_config::CoreGrpcTlsFiles>,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let identity = authentication_grpc_from_env(pool.clone())?;
-    let tenancy = CoreTenancyAccessGrpc::new(CoreTenancyAccess::new(pool));
+    let identity = authentication_grpc_from_env(identity_pool)?;
+    let tenancy = CoreTenancyAccessGrpc::new(CoreTenancyAccess::new(tenancy_pool));
     let listener = TcpListener::bind(listen_address).await?;
     let incoming = TcpListenerStream::new(listener);
     let mut server = Server::builder();

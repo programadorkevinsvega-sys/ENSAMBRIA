@@ -1,7 +1,8 @@
 use std::{
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{Command, ExitCode, Stdio},
 };
 
 fn main() -> ExitCode {
@@ -31,54 +32,91 @@ fn architecture() -> Result<(), Vec<String>> {
         .parent()
         .expect("xtask must be directly under workspace root");
     let mut errors = Vec::new();
-
-    match Command::new("python3")
-        .arg("scripts/ci/check-sql-ownership-inventory.py")
-        .current_dir(root)
-        .status()
-    {
-        Ok(status) if status.success() => {}
-        Ok(status) => errors.push(format!(
-            "SQL ownership inventory validation failed with status {status}"
-        )),
-        Err(error) => errors.push(format!(
-            "cannot execute SQL ownership inventory validator: {error}"
-        )),
+    let ownership = load_ownership_inventory(root, &mut errors);
+    if let Some(inventory) = ownership.as_ref() {
+        validate_sql_ownership_inventory(root, inventory, &mut errors);
     }
+    let surfaces = load_inventory(root, "architecture/surfaces.yaml", "surfaces", &mut errors);
+    let events = load_inventory(root, "architecture/events.yaml", "events", &mut errors);
+    let runtime = load_inventory(root, "architecture/runtime.yaml", "artifacts", &mut errors);
+    let traceability = load_inventory(
+        root,
+        "architecture/traceability.yaml",
+        "traces",
+        &mut errors,
+    );
+    validate_canonical_inventories(
+        root,
+        ownership.as_ref(),
+        surfaces.as_ref(),
+        events.as_ref(),
+        runtime.as_ref(),
+        traceability.as_ref(),
+        &mut errors,
+    );
 
     let workspace = read(root.join("Cargo.toml"), &mut errors);
-    let contracts = [
-        (
-            "ensambria-core-identity-auth-contracts",
-            "backend/core-identity-auth-contracts",
-        ),
-        (
-            "ensambria-core-tenancy-contracts",
-            "backend/core-tenancy-contracts",
-        ),
-        (
-            "ensambria-business-establishment-catalog-contracts",
-            "backend/business-establishment-catalog-contracts",
-        ),
-        (
-            "ensambria-platform-product-catalog-contracts",
-            "backend/platform-product-catalog-contracts",
-        ),
-        (
-            "ensambria-platform-tenant-onboarding-contracts",
-            "backend/platform-tenant-onboarding-contracts",
-        ),
-    ];
-    for (package_name, path) in contracts {
+    for module in ownership_modules(ownership.as_ref()) {
+        let Some(module_id) = inventory_string(module, "id") else {
+            continue;
+        };
+        let Some(package_name) = inventory_string(module, "contract_package") else {
+            errors.push(format!("{module_id} is missing canonical contract_package"));
+            continue;
+        };
+        let Some(path) = inventory_string(module, "contract_manifest") else {
+            errors.push(format!(
+                "{module_id} is missing canonical contract_manifest"
+            ));
+            continue;
+        };
         if !workspace.contains(path) {
             errors.push(format!("{package_name} is not a workspace member"));
         }
         require_file(root, format!("{path}/Cargo.toml"), &mut errors);
         require_file(root, format!("{path}/src/lib.rs"), &mut errors);
+        if let Some(proto) = inventory_string(module, "contract_proto") {
+            require_file(root, proto, &mut errors);
+        } else {
+            errors.push(format!("{module_id} is missing canonical contract_proto"));
+        }
+        let (Some(source), Some(implementation)) = (
+            inventory_string(module, "contract_implementation_file"),
+            inventory_string(module, "contract_implementation"),
+        ) else {
+            errors.push(format!(
+                "{module_id} is missing canonical contract implementation evidence"
+            ));
+            continue;
+        };
+        let content = read(root.join(source), &mut errors);
+        if !content.contains(implementation) {
+            errors.push(format!(
+                "{source} does not implement its declared public contract"
+            ));
+        }
+        if let (Some(contract_package), Some(manifest)) = (
+            inventory_string(module, "contract_package"),
+            inventory_string(module, "implementation_manifest"),
+        ) {
+            let implementation_manifest = read(root.join(manifest), &mut errors);
+            if !implementation_manifest.lines().any(|line| {
+                line.trim_start()
+                    .starts_with(&format!("{contract_package} ="))
+            }) {
+                errors.push(format!(
+                    "{} implementation crate does not depend on its published contract {contract_package}",
+                    inventory_string(module, "id").unwrap_or_default()
+                ));
+            }
+        }
     }
 
     let forbidden = [
         ("backend/business/Cargo.toml", "ensambria-core ="),
+        // The independently deployed BUSINESS runtime is also a composition
+        // root. It must consume CORE through published contracts/adapters.
+        ("backend/business-runtime/Cargo.toml", "ensambria-core ="),
         ("backend/business/Cargo.toml", "ensambria-platform ="),
         ("backend/platform/Cargo.toml", "ensambria-core ="),
         ("backend/platform/Cargo.toml", "ensambria-business ="),
@@ -125,6 +163,14 @@ fn architecture() -> Result<(), Vec<String>> {
             "backend/platform/Cargo.toml",
             "ensambria-platform-tenant-onboarding-contracts =",
         ),
+        (
+            "backend/platform/Cargo.toml",
+            "ensambria-platform-commercial-policies-contracts =",
+        ),
+        (
+            "backend/platform/Cargo.toml",
+            "ensambria-platform-saas-subscriptions-contracts =",
+        ),
     ];
     for (manifest, dependency) in required_contract_dependencies {
         let content = read(root.join(manifest), &mut errors);
@@ -138,39 +184,14 @@ fn architecture() -> Result<(), Vec<String>> {
         }
     }
 
-    let contract_implementations = [
-        (
-            "backend/core/src/identity_authentication/service.rs",
-            "impl<D: EmailDelivery> IdentityAuthentication for AuthenticationService<D>",
-        ),
-        (
-            "backend/core/src/tenancy_access.rs",
-            "impl TenancyAccess for CoreTenancyAccess",
-        ),
-        (
-            "backend/core/src/platform_product_catalog_grpc.rs",
-            "impl ProductCatalogPort for GrpcPlatformProductCatalog",
-        ),
-        (
-            "backend/business/src/service.rs",
-            "impl EstablishmentCatalog for BusinessService",
-        ),
-        (
-            "backend/platform/src/product_catalog.rs",
-            "impl ProductCatalogPort for ProductCatalog",
-        ),
-        (
-            "backend/platform/src/tenant_onboarding.rs",
-            "impl TenantOnboarding for PlatformTenantOnboarding",
-        ),
-    ];
-    for (source, implementation) in contract_implementations {
-        let content = read(root.join(source), &mut errors);
-        if !content.contains(implementation) {
-            errors.push(format!(
-                "{source} does not implement its declared public contract"
-            ));
-        }
+    validate_business_core_boundary(root, surfaces.as_ref(), &mut errors);
+
+    let grpc_adapter = read(
+        root.join("backend/core/src/platform_product_catalog_grpc.rs"),
+        &mut errors,
+    );
+    if !grpc_adapter.contains("impl ProductCatalogPort for GrpcPlatformProductCatalog") {
+        errors.push("CORE gRPC adapter does not implement its declared public contract".to_owned());
     }
 
     require_file(
@@ -324,31 +345,8 @@ fn architecture() -> Result<(), Vec<String>> {
         }
     }
 
-    let ownership = read(root.join("architecture/data-ownership.yaml"), &mut errors);
-    for schema in [
-        "core_identity_auth",
-        "core_tenancy",
-        "business_establishment_catalog",
-        "platform_product_catalog",
-        "platform_tenant_onboarding",
-    ] {
-        if !ownership.contains(&format!("schema: {schema}")) {
-            errors.push(format!("ownership inventory is missing schema {schema}"));
-        }
-    }
-
     require_file(root, "buf.yaml", &mut errors);
     require_file(root, "buf.gen.yaml", &mut errors);
-    for proto in [
-        "contracts/protobuf/ensambria/core/identity_authentication/v1/identity_authentication.proto",
-        "contracts/protobuf/ensambria/core/tenancy/v1/tenancy.proto",
-        "contracts/protobuf/ensambria/business/establishment_catalog/v1/establishment_catalog.proto",
-        "contracts/protobuf/platform/product_catalog/v1/product_catalog.proto",
-        "contracts/protobuf/ensambria/platform/tenant_onboarding/v1/tenant_onboarding.proto",
-    ] {
-        require_file(root, proto, &mut errors);
-    }
-
     let outbox = read(
         root.join("backend/core/migrations/20261122000011_core_tenant_created_outbox.sql"),
         &mut errors,
@@ -400,7 +398,10 @@ fn architecture() -> Result<(), Vec<String>> {
         );
     }
 
-    let business_service = read(root.join("backend/business/src/service.rs"), &mut errors);
+    let business_service = read(
+        root.join("backend/business-establishment-catalog/src/lib.rs"),
+        &mut errors,
+    );
     if business_service.contains("core.") || business_service.contains("platform.") {
         errors.push(
             "BUSINESS implementation contains a direct cross-owner schema reference".to_owned(),
@@ -476,7 +477,7 @@ fn architecture() -> Result<(), Vec<String>> {
             .push("PLATFORM onboarding is not isolated from the product catalog schema".to_owned());
     }
     let onboarding_service = read(
-        root.join("backend/platform/src/tenant_onboarding.rs"),
+        root.join("backend/platform-tenant-onboarding/src/tenant_onboarding.rs"),
         &mut errors,
     );
     if onboarding_service.contains("platform_product_catalog.") {
@@ -514,6 +515,245 @@ fn architecture() -> Result<(), Vec<String>> {
     }
 }
 
+fn validate_business_core_boundary(
+    root: &Path,
+    surfaces: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let manifest = read(root.join("backend/business-runtime/Cargo.toml"), errors);
+    for required in [
+        "ensambria-core-identity-auth-contracts =",
+        "ensambria-core-tenancy-contracts =",
+    ] {
+        if !manifest
+            .lines()
+            .any(|line| line.trim_start().starts_with(required))
+        {
+            errors.push(format!(
+                "backend/business-runtime/Cargo.toml must depend on CORE contract {required}"
+            ));
+        }
+    }
+    if manifest
+        .lines()
+        .any(|line| line.trim_start().starts_with("ensambria-core ="))
+    {
+        errors
+            .push("backend/business-runtime/Cargo.toml depends on CORE implementation".to_owned());
+    }
+
+    let routes = read(root.join("backend/business-runtime/src/http.rs"), errors);
+    for operation in [
+        "register",
+        "login",
+        "verify_email",
+        "request_recovery",
+        "complete_recovery",
+        "refresh_session",
+        "verify_mfa_challenge",
+        "resend_verification",
+        "begin_totp_enrollment",
+        "confirm_totp_enrollment",
+        "disable_totp",
+        "logout",
+        "logout_all",
+        "authenticate_bearer",
+    ] {
+        if !routes.contains(&format!(".{operation}(")) {
+            errors.push(format!(
+                "BUSINESS authentication route is missing CORE contract operation {operation}"
+            ));
+        }
+    }
+    let identity_proto = read(root.join("contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto"), errors);
+    let identity_adapter = read(
+        root.join("backend/core-identity-auth/src/identity_authentication/grpc.rs"),
+        errors,
+    );
+    let identity_contract = read(
+        root.join("backend/contracts/core-identity-auth-contracts/src/lib.rs"),
+        errors,
+    );
+    let platform_core_consumer = read(
+        root.join("backend/platform/src/core_authentication.rs"),
+        errors,
+    );
+    for current_contract_type in ["IdentityAuthentication", "TenancyAccess"] {
+        if !platform_core_consumer.contains(current_contract_type) {
+            errors.push(format!(
+                "PLATFORM CORE adapter does not consume the current typed {current_contract_type} contract"
+            ));
+        }
+    }
+    for obsolete_type in [
+        "AuthenticatedIdentityResponse",
+        "ActiveTenantMembershipResponse",
+        "ActiveOrganizationResponse",
+        "ActiveBranchResponse",
+    ] {
+        if backend_source_contains(root, obsolete_type, errors) {
+            errors.push(format!(
+                "obsolete CORE transport type {obsolete_type} remains in backend Rust sources"
+            ));
+        }
+    }
+    let identity_operations =
+        inventory_surface_operations(root, surfaces, "core.identity-auth.grpc", errors);
+    for operation in identity_operations {
+        if !identity_proto.contains(&operation)
+            || !identity_adapter.contains(&format!("Operation::{operation}"))
+            || !identity_contract.contains(&format!("fn {}<'a>", to_snake_case(&operation)))
+        {
+            errors.push(format!("CORE identity operation {operation} is missing a versioned protobuf or server transport adapter"));
+        }
+    }
+    let tenancy_proto = read(
+        root.join("contracts/protobuf/ensambria/core/tenancy/v2/tenancy.proto"),
+        errors,
+    );
+    let tenancy_adapter = read(
+        root.join("backend/core-tenancy/src/tenancy_grpc.rs"),
+        errors,
+    );
+    let tenancy_contract = read(
+        root.join("backend/contracts/core-tenancy-contracts/src/lib.rs"),
+        errors,
+    );
+    for operation in inventory_surface_operations(root, surfaces, "core.tenancy.grpc", errors) {
+        let wire_name = to_pascal_case(&operation);
+        if !tenancy_contract.contains(&format!("fn {operation}<'a>"))
+            || !tenancy_adapter.contains(&operation)
+            || !tenancy_proto.contains(&wire_name)
+        {
+            errors.push(format!("CORE tenancy operation {operation} is missing a contract, protobuf or server adapter"));
+        }
+    }
+    for surface_id in [
+        "business.core-identity-auth.grpc-client",
+        "business.core-tenancy.grpc-client",
+    ] {
+        let Some(surface) = surfaces
+            .and_then(|inventory| inventory.get("surfaces"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| inventory_string(item, "id") == Some(surface_id))
+            })
+        else {
+            errors.push(format!(
+                "canonical surfaces inventory is missing {surface_id}"
+            ));
+            continue;
+        };
+        let Some(source) = inventory_string(surface, "source") else {
+            errors.push(format!("{surface_id} is missing source"));
+            continue;
+        };
+        let adapter = read(root.join(source), errors);
+        let expected_adapter = if surface_id.contains("identity-auth") {
+            "GrpcIdentityAuthentication"
+        } else {
+            "GrpcTenancyAccess"
+        };
+        if !adapter.contains(expected_adapter) {
+            errors.push(format!(
+                "{surface_id} has no CORE transport adapter in {source}"
+            ));
+        }
+        let Some(contract_source) = inventory_string(surface, "contract_source") else {
+            errors.push(format!("{surface_id} is missing contract_source"));
+            continue;
+        };
+        let contract = read(root.join(contract_source), errors);
+        for operation in surface_operations(surface, errors) {
+            let contract_file = inventory_string(surface, "contract_proto").unwrap_or_default();
+            let proto = read(root.join(contract_file), errors);
+            let method = to_snake_case(&operation);
+            if !proto.contains(&to_pascal_case(&operation))
+                || !contract.contains(&format!("fn {method}<'a>"))
+            {
+                errors.push(format!("{surface_id} operation {operation} is missing from its adapter or versioned protobuf"));
+            }
+        }
+    }
+}
+
+fn backend_source_contains(root: &Path, needle: &str, errors: &mut Vec<String>) -> bool {
+    rust_files(root.join("backend"), errors)
+        .into_iter()
+        .any(|path| read(path, errors).contains(needle))
+}
+
+fn inventory_surface_operations(
+    root: &Path,
+    surfaces: Option<&serde_json::Value>,
+    id: &str,
+    errors: &mut Vec<String>,
+) -> Vec<String> {
+    let Some(surface) = surfaces
+        .and_then(|inventory| inventory.get("surfaces"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| inventory_string(item, "id") == Some(id))
+        })
+    else {
+        errors.push(format!("canonical surfaces inventory is missing {id}"));
+        return Vec::new();
+    };
+    let Some(adapter_source) = inventory_string(surface, "adapter_source") else {
+        errors.push(format!("{id} is missing adapter_source"));
+        return Vec::new();
+    };
+    if !root.join(adapter_source).is_file() {
+        errors.push(format!("{id} adapter source is missing: {adapter_source}"));
+    }
+    surface_operations(surface, errors)
+}
+
+fn surface_operations(surface: &serde_json::Value, errors: &mut Vec<String>) -> Vec<String> {
+    let Some(operations) = surface
+        .get("operations")
+        .and_then(serde_json::Value::as_array)
+    else {
+        errors.push(format!(
+            "{} is missing its canonical operations list",
+            inventory_string(surface, "id").unwrap_or("surface")
+        ));
+        return Vec::new();
+    };
+    operations
+        .iter()
+        .filter_map(|operation| operation.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn to_snake_case(value: &str) -> String {
+    let mut result = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if character.is_uppercase() && index > 0 {
+            result.push('_');
+        }
+        result.extend(character.to_lowercase());
+    }
+    result
+}
+
+fn to_pascal_case(value: &str) -> String {
+    value
+        .split('_')
+        .map(|part| {
+            let mut characters = part.chars();
+            characters
+                .next()
+                .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
 fn require_file(root: &Path, relative: impl AsRef<Path>, errors: &mut Vec<String>) {
     let path = root.join(relative.as_ref());
     if !path.is_file() {
@@ -521,6 +761,469 @@ fn require_file(root: &Path, relative: impl AsRef<Path>, errors: &mut Vec<String
             "required file is missing: {}",
             relative.as_ref().display()
         ));
+    }
+}
+
+fn load_ownership_inventory(root: &Path, errors: &mut Vec<String>) -> Option<serde_json::Value> {
+    let path = root.join("architecture/data-ownership.yaml");
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) => {
+            errors.push(format!("cannot read {}: {error}", path.display()));
+            return None;
+        }
+    };
+    let inventory = match yaml_serde::from_str::<serde_json::Value>(&content) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            errors.push(format!("cannot parse {}: {error}", path.display()));
+            return None;
+        }
+    };
+    validate_ownership_inventory(&inventory, errors);
+    Some(inventory)
+}
+
+fn load_inventory(
+    root: &Path,
+    relative: &str,
+    entries_key: &str,
+    errors: &mut Vec<String>,
+) -> Option<serde_json::Value> {
+    let path = root.join(relative);
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) => {
+            errors.push(format!("cannot read {}: {error}", path.display()));
+            return None;
+        }
+    };
+    let inventory = match yaml_serde::from_str::<serde_json::Value>(&content) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            errors.push(format!("cannot parse {}: {error}", path.display()));
+            return None;
+        }
+    };
+    if inventory.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+        errors.push(format!("{relative} must declare version: 1"));
+    }
+    if !inventory
+        .get(entries_key)
+        .is_some_and(serde_json::Value::is_array)
+    {
+        errors.push(format!("{relative} must contain a {entries_key} list"));
+    }
+    Some(inventory)
+}
+
+fn validate_canonical_inventories(
+    root: &Path,
+    ownership: Option<&serde_json::Value>,
+    surfaces: Option<&serde_json::Value>,
+    events: Option<&serde_json::Value>,
+    runtime: Option<&serde_json::Value>,
+    traceability: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let module_ids: std::collections::BTreeSet<_> = ownership_modules(ownership)
+        .into_iter()
+        .filter_map(|module| inventory_string(module, "id"))
+        .collect();
+    if let Some(platform) = runtime
+        .and_then(|inventory| inventory.get("artifacts"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|artifacts| {
+            artifacts
+                .iter()
+                .find(|artifact| inventory_string(artifact, "id") == Some("platform"))
+        })
+    {
+        let pools = platform
+            .get("module_pools")
+            .and_then(serde_json::Value::as_array);
+        let mut pool_modules = std::collections::BTreeSet::new();
+        if let Some(pools) = pools {
+            for pool in pools {
+                let module = inventory_string(pool, "module").unwrap_or_default();
+                if !module_ids.contains(module) {
+                    errors.push(format!(
+                        "PLATFORM runtime pool references unknown owner module {module}"
+                    ));
+                }
+                if !pool_modules.insert(module) {
+                    errors.push(format!(
+                        "PLATFORM runtime declares duplicate pool for {module}"
+                    ));
+                }
+                for field in ["runtime_role", "database_url_env", "max_connections_env"] {
+                    if inventory_string(pool, field).is_none() {
+                        errors.push(format!(
+                            "PLATFORM runtime pool for {module} is missing {field}"
+                        ));
+                    }
+                }
+                if let Some(owner) = ownership_modules(ownership)
+                    .into_iter()
+                    .find(|owner| inventory_string(owner, "id") == Some(module))
+                    && inventory_string(owner, "runtime_role")
+                        != inventory_string(pool, "runtime_role")
+                {
+                    errors.push(format!(
+                        "PLATFORM runtime pool for {module} uses a role different from canonical SQL ownership"
+                    ));
+                }
+            }
+        } else {
+            errors.push("PLATFORM runtime is missing its module_pools inventory".to_owned());
+        }
+        for module in [
+            "platform.product-catalog",
+            "platform.commercial-policies-monetization",
+            "platform.saas-subscriptions",
+        ] {
+            if !pool_modules.contains(module) {
+                errors.push(format!(
+                    "PLATFORM runtime is missing the dedicated pool for {module}"
+                ));
+            }
+        }
+    }
+    for module in ownership_modules(ownership) {
+        let Some(id) = inventory_string(module, "id") else {
+            continue;
+        };
+        for field in [
+            "implementation_package",
+            "implementation_manifest",
+            "implementation_entry",
+        ] {
+            if inventory_string(module, field).is_none() {
+                errors.push(format!("{id} is missing canonical {field}"));
+            }
+        }
+        if let (Some(package), Some(manifest), Some(entry)) = (
+            inventory_string(module, "implementation_package"),
+            inventory_string(module, "implementation_manifest"),
+            inventory_string(module, "implementation_entry"),
+        ) {
+            let manifest_text = read(root.join(manifest), errors);
+            if !manifest_text
+                .lines()
+                .any(|line| line.trim() == format!("name = \"{package}\""))
+            {
+                errors.push(format!(
+                    "{id} implementation manifest does not declare {package}"
+                ));
+            }
+            require_file(root, entry, errors);
+            if !read(root.join("Cargo.toml"), errors)
+                .contains(manifest.trim_end_matches("/Cargo.toml"))
+            {
+                errors.push(format!("{id} owner crate is not a workspace member"));
+            }
+        }
+    }
+
+    for (relative, inventory, key) in [
+        ("architecture/surfaces.yaml", surfaces, "surfaces"),
+        ("architecture/events.yaml", events, "events"),
+        ("architecture/runtime.yaml", runtime, "artifacts"),
+        ("architecture/traceability.yaml", traceability, "traces"),
+    ] {
+        let Some(entries) = inventory
+            .and_then(|value| value.get(key))
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        let mut ids = std::collections::BTreeSet::new();
+        for entry in entries {
+            let Some(id) = inventory_string(entry, "id") else {
+                errors.push(format!("{relative} entries require id"));
+                continue;
+            };
+            if !ids.insert(id) {
+                errors.push(format!("{relative} contains duplicate id {id}"));
+            }
+            match key {
+                "surfaces" => {
+                    let module = inventory_string(entry, "module").unwrap_or_default();
+                    if !module_ids.contains(module)
+                        && inventory_string(entry, "status") != Some("not_implemented")
+                    {
+                        errors.push(format!(
+                            "surface {id} references unknown owner module {module}"
+                        ));
+                    }
+                    if let Some(source) = inventory_string(entry, "source") {
+                        require_file(root, source, errors);
+                        let source_text = read(root.join(source), errors);
+                        if let Some(routes) =
+                            entry.get("routes").and_then(serde_json::Value::as_array)
+                        {
+                            for route in routes.iter().filter_map(serde_json::Value::as_str) {
+                                let path = route.split_whitespace().last().unwrap_or(route);
+                                if !source_text.contains(path) {
+                                    errors.push(format!(
+                                        "surface {id} route {route} is absent from {source}"
+                                    ));
+                                }
+                            }
+                        }
+                    } else if inventory_string(entry, "status") != Some("not_implemented") {
+                        errors.push(format!("implemented surface {id} has no source"));
+                    }
+                    if let Some(proto) = inventory_string(entry, "contract_proto") {
+                        require_file(root, proto, errors);
+                    }
+                }
+                "events" => {
+                    let owner = inventory_string(entry, "owner_module").unwrap_or_default();
+                    if !module_ids.contains(owner) {
+                        errors.push(format!("event {id} has unknown owner {owner}"));
+                    }
+                    for field in ["producer", "relay"] {
+                        if let Some(path) = inventory_string(entry, field) {
+                            require_file(root, path, errors);
+                        }
+                    }
+                    if let Some(consumer) = inventory_string(entry, "consumer") {
+                        require_file(root, consumer, errors);
+                    }
+                    let status = inventory_string(entry, "status").unwrap_or_default();
+                    if status == "implemented"
+                        && ["outbox", "subject", "consumer_module", "consumer", "inbox"]
+                            .iter()
+                            .any(|field| entry.get(field).is_none_or(serde_json::Value::is_null))
+                    {
+                        errors.push(format!("implemented event {id} lacks its durable chain"));
+                    }
+                }
+                "artifacts" => {
+                    for field in ["manifest", "source"] {
+                        if let Some(path) = inventory_string(entry, field) {
+                            require_file(root, path, errors);
+                        }
+                    }
+                    if let Some(unit) = inventory_string(entry, "unit") {
+                        require_file(root, unit, errors);
+                    }
+                    if inventory_string(entry, "status") == Some("active") {
+                        errors.push(format!("runtime artifact {id} cannot claim active without SHA-bound release evidence"));
+                    }
+                }
+                "traces" => {
+                    for field in ["requirement", "owner", "evidence", "status"] {
+                        if inventory_string(entry, field).is_none() {
+                            errors.push(format!("trace {id} is missing {field}"));
+                        }
+                    }
+                    for field in ["cases", "tests"] {
+                        if !entry.get(field).is_some_and(serde_json::Value::is_array) {
+                            errors.push(format!("trace {id} is missing {field} list"));
+                        }
+                    }
+                    if inventory_string(entry, "status") == Some("verified") {
+                        let evidence = inventory_string(entry, "evidence").unwrap_or_default();
+                        let has_sha = evidence.split_whitespace().any(|part| {
+                            part.len() == 40 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        });
+                        let has_run = evidence.split_whitespace().any(|part| {
+                            part.len() >= 8 && part.bytes().all(|byte| byte.is_ascii_digit())
+                        });
+                        if !has_sha || !has_run {
+                            errors.push(format!(
+                                "trace {id} is verified without a CI run number and exact SHA"
+                            ));
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+}
+
+fn ownership_modules(inventory: Option<&serde_json::Value>) -> Vec<&serde_json::Value> {
+    inventory
+        .and_then(|value| value.get("modules"))
+        .and_then(serde_json::Value::as_array)
+        .map(|modules| modules.iter().collect())
+        .unwrap_or_default()
+}
+
+fn inventory_string<'a>(value: &'a serde_json::Value, field: &str) -> Option<&'a str> {
+    value.get(field).and_then(serde_json::Value::as_str)
+}
+
+fn validate_ownership_inventory(inventory: &serde_json::Value, errors: &mut Vec<String>) {
+    if inventory.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+        errors.push("ownership inventory must declare version: 1".to_owned());
+    }
+    let Some(modules) = inventory
+        .get("modules")
+        .and_then(serde_json::Value::as_array)
+    else {
+        errors.push("ownership inventory must declare a modules list".to_owned());
+        return;
+    };
+    if modules.is_empty() {
+        errors.push("ownership inventory contains no modules".to_owned());
+        return;
+    }
+
+    let mut ids = std::collections::BTreeSet::new();
+    let mut schemas = std::collections::BTreeSet::new();
+    let mut module_ids = std::collections::BTreeSet::new();
+    for (index, module) in modules.iter().enumerate() {
+        let label = format!("ownership inventory module[{}]", index + 1);
+        let Some(module) = module.as_object() else {
+            errors.push(format!("{label} must be a mapping"));
+            continue;
+        };
+        for field in [
+            "id",
+            "backend",
+            "context",
+            "schema",
+            "schema_owner_role",
+            "runtime_role",
+            "contract_package",
+            "contract_manifest",
+            "contract_proto",
+            "contract_implementation_file",
+            "contract_implementation",
+        ] {
+            if !module
+                .get(field)
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|v| !v.trim().is_empty())
+            {
+                errors.push(format!("{label} is missing non-empty {field}"));
+            }
+        }
+        if let Some(id) = module.get("id").and_then(serde_json::Value::as_str) {
+            if !ids.insert(id) {
+                errors.push(format!("ownership inventory has duplicate module id {id}"));
+            }
+            module_ids.insert(id.to_owned());
+        }
+        if let Some(schema) = module.get("schema").and_then(serde_json::Value::as_str)
+            && !schemas.insert(schema)
+        {
+            errors.push(format!("ownership inventory has duplicate schema {schema}"));
+        }
+        for section in [
+            "tables",
+            "views",
+            "sequences",
+            "functions",
+            "triggers",
+            "policies",
+        ] {
+            let Some(items) = module.get(section) else {
+                continue;
+            };
+            if items.is_null() {
+                continue;
+            }
+            let Some(items) = items.as_array() else {
+                errors.push(format!("{label}.{section} must be a list"));
+                continue;
+            };
+            let mut unique = std::collections::BTreeSet::new();
+            for item in items {
+                let Some(name) = item.as_str() else {
+                    errors.push(format!("{label}.{section} entries must be strings"));
+                    continue;
+                };
+                if !unique.insert(name) {
+                    errors.push(format!("{label}.{section} contains duplicate {name}"));
+                }
+            }
+        }
+    }
+
+    for module in modules {
+        let Some(id) = module.get("id").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(dependencies) = module.get("contract_dependencies") else {
+            continue;
+        };
+        let Some(dependencies) = dependencies.as_array() else {
+            errors.push(format!("{id}.contract_dependencies must be a list"));
+            continue;
+        };
+        let mut unique = std::collections::BTreeSet::new();
+        for dependency in dependencies {
+            let Some(dependency) = dependency.as_str() else {
+                errors.push(format!(
+                    "{id}.contract_dependencies entries must be strings"
+                ));
+                continue;
+            };
+            if !unique.insert(dependency) {
+                errors.push(format!(
+                    "{id}.contract_dependencies contains duplicate {dependency}"
+                ));
+            }
+            if !module_ids.contains(dependency) {
+                errors.push(format!(
+                    "{id} depends on unknown module contract {dependency}"
+                ));
+            }
+        }
+    }
+}
+
+fn validate_sql_ownership_inventory(
+    root: &Path,
+    inventory: &serde_json::Value,
+    errors: &mut Vec<String>,
+) {
+    let serialized = match serde_json::to_vec(inventory) {
+        Ok(serialized) => serialized,
+        Err(error) => {
+            errors.push(format!(
+                "cannot serialize loaded ownership inventory: {error}"
+            ));
+            return;
+        }
+    };
+    let mut child = match Command::new("python3")
+        .arg("scripts/ci/check-sql-ownership-inventory.py")
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            errors.push(format!(
+                "cannot execute SQL ownership inventory validator: {error}"
+            ));
+            return;
+        }
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && let Err(error) = stdin.write_all(&serialized)
+    {
+        errors.push(format!(
+            "cannot pass loaded ownership inventory to SQL validator: {error}"
+        ));
+        let _ = child.kill();
+        let _ = child.wait();
+        return;
+    }
+    match child.wait() {
+        Ok(status) if status.success() => {}
+        Ok(status) => errors.push(format!(
+            "SQL ownership inventory validation failed with status {status}"
+        )),
+        Err(error) => errors.push(format!(
+            "cannot wait for SQL ownership inventory validator: {error}"
+        )),
     }
 }
 
@@ -552,4 +1255,75 @@ fn rust_files(path: PathBuf, errors: &mut Vec<String>) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate_business_core_boundary, validate_ownership_inventory};
+    use std::path::Path;
+
+    #[test]
+    fn business_runtime_uses_all_core_contract_adapters_and_preserves_routes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root");
+        let surfaces_content = std::fs::read_to_string(root.join("architecture/surfaces.yaml"))
+            .expect("canonical surfaces inventory");
+        let surfaces = yaml_serde::from_str::<serde_json::Value>(&surfaces_content)
+            .expect("valid canonical surfaces inventory");
+        let mut errors = Vec::new();
+        validate_business_core_boundary(root, Some(&surfaces), &mut errors);
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn ownership_inventory_rejects_unknown_contract_dependencies() {
+        let inventory = serde_json::json!({
+            "version": 1,
+            "modules": [{
+                "id": "core.identity-authentication",
+                "backend": "CORE",
+                "context": "identity-authentication",
+                "schema": "core_identity_auth",
+                "schema_owner_role": "core_identity_auth_schema_owner",
+                "runtime_role": "core_identity_auth_runtime",
+                "contract_package": "ensambria-core-identity-auth-contracts",
+                "contract_manifest": "backend/contracts/core-identity-auth-contracts",
+                "contract_proto": "contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto",
+                "contract_implementation_file": "backend/core-identity-auth/src/identity_authentication/service.rs",
+                "contract_implementation": "IdentityAuthentication for AuthenticationService",
+                "implementation_manifest": "backend/core-identity-auth/Cargo.toml",
+                "contract_dependencies": ["missing.module"]
+            }]
+        });
+        let mut errors = Vec::new();
+
+        validate_ownership_inventory(&inventory, &mut errors);
+
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("unknown module contract missing.module"))
+        );
+    }
+
+    #[test]
+    fn ownership_inventory_rejects_duplicate_schema_owners() {
+        let inventory = serde_json::json!({
+            "version": 1,
+            "modules": [
+                {"id": "core.first", "schema": "shared"},
+                {"id": "core.second", "schema": "shared"}
+            ]
+        });
+        let mut errors = Vec::new();
+
+        validate_ownership_inventory(&inventory, &mut errors);
+
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("duplicate schema shared"))
+        );
+    }
 }

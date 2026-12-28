@@ -2,7 +2,7 @@
 -- Se ejecuta automáticamente al crear el contenedor por primera vez.
 -- Solo para desarrollo local.
 --
--- Los roles de ENSAMBRIA son exactamente estos trece, conforme a:
+-- Los roles de ENSAMBRIA se declaran explícitamente por backend/módulo, conforme a:
 --   backend/core/deployment/provision-module-ownership.sql
 --   backend/business/deployment/provision-business-roles.sql
 --   backend/core/deployment/verify-module-ownership.sql
@@ -15,6 +15,8 @@
 --   business_establishment_catalog_schema_owner
 --   platform_product_catalog_schema_owner
 --   platform_tenant_onboarding_schema_owner
+--   platform_commercial_policies_schema_owner
+--   platform_saas_subscriptions_schema_owner
 --
 -- Roles de login/worker:
 --   core_migrator
@@ -25,6 +27,8 @@
 --   business_establishment_catalog_runtime
 --   platform_product_catalog_runtime
 --   platform_tenant_onboarding_runtime
+--   platform_commercial_policies_runtime
+--   platform_saas_subscriptions_runtime
 --
 -- IMPORTANTE — atributos del migrador:
 --   El código de core_migrations.rs verifica que core_migrator NO tenga
@@ -53,7 +57,9 @@ DECLARE
     'core_tenancy_schema_owner',
     'business_establishment_catalog_schema_owner',
     'platform_product_catalog_schema_owner',
-    'platform_tenant_onboarding_schema_owner'
+    'platform_tenant_onboarding_schema_owner',
+    'platform_commercial_policies_schema_owner',
+    'platform_saas_subscriptions_schema_owner'
   ];
   r text;
 BEGIN
@@ -81,7 +87,9 @@ BEGIN
   END IF;
 END;
 $$;
--- Solo CONNECT + TEMP; sin CREATE en la base para satisfacer la guarda del migrador.
+-- El migrador conserva TEMP por requerimiento de la herramienta; los roles
+-- runtime no heredan TEMP de PUBLIC.
+REVOKE TEMP ON DATABASE ensambria_dev FROM PUBLIC;
 GRANT CONNECT ON DATABASE ensambria_dev TO core_migrator;
 GRANT TEMP ON DATABASE ensambria_dev TO core_migrator;
 
@@ -98,7 +106,9 @@ DECLARE
     'core_outbox_relay',
     'business_establishment_catalog_runtime',
     'platform_product_catalog_runtime',
-    'platform_tenant_onboarding_runtime'
+    'platform_tenant_onboarding_runtime',
+    'platform_commercial_policies_runtime',
+    'platform_saas_subscriptions_runtime'
   ];
   r text;
 BEGIN
@@ -124,7 +134,9 @@ DECLARE
     'core_outbox_relay',
     'business_establishment_catalog_runtime',
     'platform_product_catalog_runtime',
-    'platform_tenant_onboarding_runtime'
+    'platform_tenant_onboarding_runtime',
+    'platform_commercial_policies_runtime',
+    'platform_saas_subscriptions_runtime'
   ];
   r text;
 BEGIN
@@ -143,6 +155,8 @@ GRANT core_tenancy_schema_owner               TO core_migrator;
 GRANT business_establishment_catalog_schema_owner TO core_migrator;
 GRANT platform_product_catalog_schema_owner   TO core_migrator;
 GRANT platform_tenant_onboarding_schema_owner TO core_migrator;
+GRANT platform_commercial_policies_schema_owner TO core_migrator;
+GRANT platform_saas_subscriptions_schema_owner TO core_migrator;
 
 -- ---------------------------------------------------------------------------
 -- Schemas de módulo: se crean como el administrador del contenedor y se
@@ -168,3 +182,8 @@ REVOKE ALL ON SCHEMA platform_product_catalog FROM PUBLIC;
 CREATE SCHEMA IF NOT EXISTS platform_tenant_onboarding
     AUTHORIZATION platform_tenant_onboarding_schema_owner;
 REVOKE ALL ON SCHEMA platform_tenant_onboarding FROM PUBLIC;
+
+CREATE SCHEMA IF NOT EXISTS platform_commercial_policies AUTHORIZATION platform_commercial_policies_schema_owner;
+REVOKE ALL ON SCHEMA platform_commercial_policies FROM PUBLIC;
+CREATE SCHEMA IF NOT EXISTS platform_saas_subscriptions AUTHORIZATION platform_saas_subscriptions_schema_owner;
+REVOKE ALL ON SCHEMA platform_saas_subscriptions FROM PUBLIC;

@@ -1,6 +1,6 @@
 # PostgreSQL desde cero: propiedad modular y bootstrap reproducible
 
-**Decisión:** ADR-0012 y confirmación del propietario el 2026-11-24.
+**Decisión:** ADR-0012 y confirmaciones del propietario del 2026-11-24 y 2026-12-28.
 **Estado:** diseño de destino aprobado; implementación completa y pruebas de aislamiento pendientes.
 **Alcance:** crear una base nueva y vacía. No existe cutover de datos históricos.
 
@@ -8,21 +8,23 @@ Este documento sustituye cualquier procedimiento anterior de traslado, reconcili
 
 ## 1. Propietarios canónicos
 
-La única fuente de verdad para la asignación de tablas es `architecture/data-ownership.yaml`. Los cinco bounded contexts y sus identidades destino son:
+La única fuente de verdad para la asignación de tablas es `architecture/data-ownership.yaml`. Los bounded contexts implementados y sus identidades destino son:
 
 | Bounded context | Backend | Schema | Rol propietario | Rol runtime |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | identity-authentication | CORE | `core_identity_auth` | `core_identity_auth_schema_owner` | `core_identity_auth_runtime` |
 | tenancy-membership-organization-branch-product | CORE | `core_tenancy` | `core_tenancy_schema_owner` | `core_tenancy_runtime` |
 | establishment-catalog-verticals | BUSINESS | `business_establishment_catalog` | `business_establishment_catalog_schema_owner` | `business_establishment_catalog_runtime` |
 | product-catalog-configuration | PLATFORM | `platform_product_catalog` | `platform_product_catalog_schema_owner` | `platform_product_catalog_runtime` |
 | commercial-account-onboarding | PLATFORM | `platform_tenant_onboarding` | `platform_tenant_onboarding_schema_owner` | `platform_tenant_onboarding_runtime` |
+| commercial-policies-monetization | PLATFORM | `platform_commercial_policies` | `platform_commercial_policies_schema_owner` | `platform_commercial_policies_runtime` |
+| saas-subscriptions | PLATFORM | `platform_saas_subscriptions` | `platform_saas_subscriptions_schema_owner` | `platform_saas_subscriptions_runtime` |
 
 No se permite doble propiedad, FK entre propietarios, consultas SQL a tablas privadas ajenas, vistas puente, funciones SECURITY DEFINER para ocultar acceso, triggers puente ni transacciones PostgreSQL entre propietarios. Las referencias entre módulos son IDs opacos y se resuelven mediante contratos públicos autorizados.
 
 ## 2. Identidades y privilegios
 
-Cada módulo tendrá un rol propietario NOLOGIN y un rol runtime LOGIN, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE y NOBYPASSRLS. Los roles propietarios no son credenciales de aplicación.
+Cada módulo tendrá un rol propietario NOLOGIN, un rol runtime LOGIN con un pool propio, NOINHERIT, NOSUPERUSER, NOCREATEDB, NOCREATEROLE y NOBYPASSRLS. Los roles propietarios no son credenciales de aplicación. Los usernames son exclusivos por módulo; las contraseñas pueden coincidir entre usuarios de módulos, pero eso no comparte identidad ni grants. No se comparten contraseñas entre entornos ni con migradores/workers.
 
 El migrador es una identidad separada. `core_migrator` puede recibir membresía explícita en los roles propietarios únicamente para ejecutar migraciones controladas mediante `SET ROLE`; ningún runtime ni worker puede asumir roles propietarios o migradores. La configuración debe eliminar membresías heredadas o grants previos que contradigan esta política y comprobarlos en CI.
 
@@ -36,7 +38,7 @@ El procedimiento reproducible deberá ejecutar, en este orden:
 
 1. Crear la base vacía y las identidades administrativas/migradoras mediante el mecanismo operativo autorizado.
 2. Ejecutar `backend/core/deployment/provision-module-ownership.sql` con la identidad administrativa de bootstrap.
-3. Verificar los diez roles, sus flags, membresías, schemas y ACLs antes de aplicar migraciones.
+3. Verificar todos los roles declarados, sus flags, membresías, schemas y ACLs antes de aplicar migraciones.
 4. Ejecutar las migraciones de cada módulo con el migrador autorizado y `SET ROLE` al propietario correspondiente.
 5. Crear tablas, secuencias, índices, constraints, vistas, funciones, triggers y políticas RLS dentro del schema de su propietario.
 6. Aplicar grants runtime mínimos y explícitos para tablas, secuencias y funciones requeridas.
@@ -85,7 +87,7 @@ La llamada síncrona in-process implementa el mismo trait que podrá adaptar a T
 
 A la fecha de esta revisión, el repositorio contiene un provisionamiento inicial de roles/schemas y un test preliminar de ACLs. Eso no demuestra todavía:
 
-- que todas las migraciones creen objetos en los cinco schemas;
+- que todas las migraciones creen objetos en los siete schemas;
 - que todos los objetos estén inventariados;
 - que las membresías de roles estén cerradas;
 - que existan grants runtime mínimos y positivos;

@@ -4,6 +4,8 @@ set -euo pipefail
 : "${PLATFORM_VERIFY_DATABASE_URL:?PLATFORM_VERIFY_DATABASE_URL is required}"
 : "${PLATFORM_PRODUCT_CATALOG_DATABASE_URL:?PLATFORM_PRODUCT_CATALOG_DATABASE_URL is required}"
 : "${PLATFORM_TENANT_ONBOARDING_DATABASE_URL:?PLATFORM_TENANT_ONBOARDING_DATABASE_URL is required}"
+: "${PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL:?PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL is required}"
+: "${PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL:?PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL is required}"
 
 psql "$PLATFORM_VERIFY_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $body$
@@ -14,7 +16,9 @@ BEGIN
     FOR pair IN
         SELECT * FROM (VALUES
             ('platform_product_catalog_runtime', 'platform_product_catalog', 'platform_product_catalog_schema_owner'),
-            ('platform_tenant_onboarding_runtime', 'platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner')
+            ('platform_tenant_onboarding_runtime', 'platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner'),
+            ('platform_commercial_policies_runtime', 'platform_commercial_policies', 'platform_commercial_policies_schema_owner'),
+            ('platform_saas_subscriptions_runtime', 'platform_saas_subscriptions', 'platform_saas_subscriptions_schema_owner')
         ) AS expected(runtime_role, schema_name, owner_role)
     LOOP
         IF NOT has_schema_privilege(pair.runtime_role, pair.schema_name, 'USAGE') THEN
@@ -54,7 +58,9 @@ BEGIN
             'core_tenancy',
             'business_establishment_catalog',
             'platform_product_catalog',
-            'platform_tenant_onboarding'
+            'platform_tenant_onboarding',
+            'platform_commercial_policies',
+            'platform_saas_subscriptions'
         ] LOOP
             IF other_schema <> pair.schema_name
                AND has_schema_privilege(pair.runtime_role, other_schema, 'USAGE') THEN
@@ -72,7 +78,9 @@ BEGIN
                  'core_tenancy',
                  'business_establishment_catalog',
                  'platform_product_catalog',
-                 'platform_tenant_onboarding'
+                 'platform_tenant_onboarding',
+            'platform_commercial_policies',
+            'platform_saas_subscriptions'
              )
                AND n.nspname <> pair.schema_name
                AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -99,7 +107,9 @@ BEGIN
                  'core_tenancy',
                  'business_establishment_catalog',
                  'platform_product_catalog',
-                 'platform_tenant_onboarding'
+                 'platform_tenant_onboarding',
+            'platform_commercial_policies',
+            'platform_saas_subscriptions'
              )
                AND n.nspname <> pair.schema_name
                AND c.relkind = 'S'
@@ -122,7 +132,9 @@ BEGIN
                  'core_tenancy',
                  'business_establishment_catalog',
                  'platform_product_catalog',
-                 'platform_tenant_onboarding'
+                 'platform_tenant_onboarding',
+            'platform_commercial_policies',
+            'platform_saas_subscriptions'
              )
                AND n.nspname <> pair.schema_name
                AND has_function_privilege(pair.runtime_role, p.oid, 'EXECUTE')
@@ -141,7 +153,9 @@ BEGIN
              'core_tenancy',
              'business_establishment_catalog',
              'platform_product_catalog',
-             'platform_tenant_onboarding'
+             'platform_tenant_onboarding',
+            'platform_commercial_policies',
+            'platform_saas_subscriptions'
          )
            AND acl.grantee = 0
            AND acl.privilege_type IN ('USAGE', 'CREATE')
@@ -208,6 +222,8 @@ SQL
 psql "$PLATFORM_PRODUCT_CATALOG_DATABASE_URL" -v ON_ERROR_STOP=1 -c   "SELECT count(*) FROM platform_product_catalog.active_product_catalog" >/dev/null
 psql "$PLATFORM_TENANT_ONBOARDING_DATABASE_URL" -v ON_ERROR_STOP=1 -c   "SELECT count(*) FROM platform_tenant_onboarding.inbox_messages" >/dev/null
 psql "$PLATFORM_TENANT_ONBOARDING_DATABASE_URL" -v ON_ERROR_STOP=1 -c   "SELECT count(*) FROM platform_tenant_onboarding.tenant_onboardings" >/dev/null
+psql "$PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL" -v ON_ERROR_STOP=1 -c   "SELECT count(*) FROM platform_commercial_policies.commercial_offers" >/dev/null
+psql "$PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL" -v ON_ERROR_STOP=1 -c   "SELECT count(*) FROM platform_saas_subscriptions.saas_subscriptions" >/dev/null
 
 expect_denied() {
     local database_url="$1"
@@ -224,11 +240,17 @@ expect_denied "$PLATFORM_PRODUCT_CATALOG_DATABASE_URL" "insert into product cata
 expect_denied "$PLATFORM_TENANT_ONBOARDING_DATABASE_URL" "read product catalog"   "SELECT * FROM platform_product_catalog.products LIMIT 1"
 expect_denied "$PLATFORM_TENANT_ONBOARDING_DATABASE_URL" "delete onboarding history"   "DELETE FROM platform_tenant_onboarding.tenant_onboardings WHERE false"
 expect_denied "$PLATFORM_TENANT_ONBOARDING_DATABASE_URL" "assume onboarding schema owner"   "SET ROLE platform_tenant_onboarding_schema_owner"
+expect_denied "$PLATFORM_PRODUCT_CATALOG_DATABASE_URL" "read commercial offers" "SELECT * FROM platform_commercial_policies.commercial_offers LIMIT 1"
+expect_denied "$PLATFORM_PRODUCT_CATALOG_DATABASE_URL" "read SaaS subscriptions" "SELECT * FROM platform_saas_subscriptions.saas_subscriptions LIMIT 1"
+expect_denied "$PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL" "read product catalog tables" "SELECT * FROM platform_product_catalog.products LIMIT 1"
+expect_denied "$PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL" "read SaaS subscriptions" "SELECT * FROM platform_saas_subscriptions.saas_subscriptions LIMIT 1"
+expect_denied "$PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL" "read product catalog tables" "SELECT * FROM platform_product_catalog.products LIMIT 1"
+expect_denied "$PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL" "read commercial offer tables" "SELECT * FROM platform_commercial_policies.commercial_offers LIMIT 1"
 
 
 # Verify tenant-scoped SaaS subscription tables enforce RLS at runtime, not only
 # by inspecting catalog flags. Seed two tenants as the verifier, then execute
-# reads/writes as the real PLATFORM product-catalog runtime identity.
+# reads/writes as the real PLATFORM subscription runtime identity.
 psql "$PLATFORM_VERIFY_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
 DO $rls_catalog$
 DECLARE
@@ -244,7 +266,7 @@ BEGIN
             SELECT 1
               FROM pg_class c
               JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE n.nspname = 'platform_product_catalog'
+             WHERE n.nspname = 'platform_saas_subscriptions'
                AND c.relname = table_name
                AND c.relrowsecurity
                AND c.relforcerowsecurity
@@ -254,7 +276,7 @@ BEGIN
         END IF;
         IF NOT EXISTS (
             SELECT 1 FROM pg_policies
-             WHERE schemaname = 'platform_product_catalog'
+             WHERE schemaname = 'platform_saas_subscriptions'
                AND tablename = table_name
                AND policyname = 'tenant_scope'
                AND cmd = 'ALL'
@@ -267,13 +289,13 @@ END
 $rls_catalog$;
 
 BEGIN;
-INSERT INTO platform_product_catalog.saas_subscription_commands
+INSERT INTO platform_saas_subscriptions.saas_subscription_commands
     (tenant_id, idempotency_key, request_hash, response)
 VALUES
     ('018f0f2a-7b3c-7abc-8def-0123456789ae', 'rls-tenant-a-key', decode(repeat('11', 32), 'hex'), '{"tenant":"a"}'),
     ('018f0f2a-7b3c-7abc-8def-0123456789af', 'rls-tenant-b-key', decode(repeat('22', 32), 'hex'), '{"tenant":"b"}');
 
-SET LOCAL ROLE platform_product_catalog_runtime;
+SET LOCAL ROLE platform_saas_subscriptions_runtime;
 SELECT set_config('app.tenant_id', '018f0f2a-7b3c-7abc-8def-0123456789ae', true);
 DO $rls_runtime$
 DECLARE
@@ -282,19 +304,19 @@ DECLARE
     spoof_rejected boolean := false;
 BEGIN
     SELECT count(*) INTO visible_rows
-      FROM platform_product_catalog.saas_subscription_commands;
+      FROM platform_saas_subscriptions.saas_subscription_commands;
     IF visible_rows <> 1 THEN
         RAISE EXCEPTION 'tenant A must see exactly its own command, saw %', visible_rows;
     END IF;
 
     SELECT count(*) INTO visible_rows
-      FROM platform_product_catalog.saas_subscription_commands
+      FROM platform_saas_subscriptions.saas_subscription_commands
      WHERE tenant_id = '018f0f2a-7b3c-7abc-8def-0123456789af';
     IF visible_rows <> 0 THEN
         RAISE EXCEPTION 'tenant A can read tenant B command';
     END IF;
 
-    UPDATE platform_product_catalog.saas_subscription_commands
+    UPDATE platform_saas_subscriptions.saas_subscription_commands
        SET response = '{"tampered":true}'
      WHERE tenant_id = '018f0f2a-7b3c-7abc-8def-0123456789af';
     GET DIAGNOSTICS affected_rows = ROW_COUNT;
@@ -303,7 +325,7 @@ BEGIN
     END IF;
 
     BEGIN
-        INSERT INTO platform_product_catalog.saas_subscription_commands
+        INSERT INTO platform_saas_subscriptions.saas_subscription_commands
             (tenant_id, idempotency_key, request_hash)
         VALUES
             ('018f0f2a-7b3c-7abc-8def-0123456789af',
@@ -317,7 +339,7 @@ BEGIN
 
     PERFORM set_config('app.tenant_id', '', true);
     SELECT count(*) INTO visible_rows
-      FROM platform_product_catalog.saas_subscription_commands;
+      FROM platform_saas_subscriptions.saas_subscription_commands;
     IF visible_rows <> 0 THEN
         RAISE EXCEPTION 'missing tenant context must fail closed';
     END IF;
@@ -328,4 +350,4 @@ SQL
 
 echo "PASS: PLATFORM SaaS tenant tables ENABLE/FORCE RLS; tenant A cannot read, update or insert tenant B data, and missing tenant context fails closed."
 
-echo "PASS: PLATFORM product catalog and tenant onboarding runtime identities have positive own-object access and real PostgreSQL denial across schemas, tables, functions, sequences, DDL and owner/migrator memberships."
+echo "PASS: PLATFORM product catalog, onboarding, commercial policies and subscription runtime identities have positive own-object access and real PostgreSQL denial across context schemas."

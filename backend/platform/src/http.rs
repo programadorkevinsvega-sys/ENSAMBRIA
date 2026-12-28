@@ -10,22 +10,24 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{
-    core_authentication::{CoreAuthenticationClient, CoreAuthenticationError},
-    saas_subscriptions::{
-        ChangeSubscription, CreateSubscription, SaaSSubscriptions, SubscriptionAction,
-        SubscriptionError,
-    },
+use ensambria_platform_saas_subscriptions_contracts::{
+    ChangeSubscription, CreateSubscription, SaaSSubscriptionPort, SubscriptionAction,
+    SubscriptionError,
 };
+
+use crate::core_authentication::{CoreAuthenticationClient, CoreAuthenticationError};
 
 #[derive(Clone)]
 pub struct PlatformHttpState {
-    subscriptions: SaaSSubscriptions,
+    subscriptions: Arc<dyn SaaSSubscriptionPort>,
     core: CoreAuthenticationClient,
 }
 
 impl PlatformHttpState {
-    pub fn new(subscriptions: SaaSSubscriptions, core: CoreAuthenticationClient) -> Self {
+    pub fn new(
+        subscriptions: Arc<dyn SaaSSubscriptionPort>,
+        core: CoreAuthenticationClient,
+    ) -> Self {
         Self {
             subscriptions,
             core,
@@ -155,7 +157,7 @@ async fn authorize(
         .authenticate_bearer(bearer)
         .await
         .map_err(map_core_auth_error)?;
-    let identity_id = Uuid::parse_str(&identity.identity_id).map_err(|_| HttpError::Unavailable)?;
+    let identity_id = identity.identity_id;
     let membership = core
         .require_active_membership(identity_id, tenant_id)
         .await

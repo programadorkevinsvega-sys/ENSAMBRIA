@@ -1,20 +1,20 @@
 # ENSAMBRIA — Estrategia de Connection Pooling y Gestión de Conexiones PostgreSQL
 
-**Estado:** Topología compartida definida para ENSAMBRIA; requiere dimensionamiento y revisión formal antes de implementar<br>
-**Stack principal:** Rust, Tokio, SQLx y PostgreSQL<br>
-**Ámbito:** CORE, BUSINESS, PLATFORM, PUBLIC y procesos worker<br>
-**Objetivo:** Controlar el consumo de conexiones, mantener aislamiento entre backends, proteger PostgreSQL bajo concurrencia y permitir escalar horizontalmente sin crear una conexión nueva por petición.
+- **Estado:** Topología compartida definida para ENSAMBRIA; requiere dimensionamiento y revisión formal antes de implementar.
+- **Stack principal:** Rust, Tokio, SQLx y PostgreSQL.
+- **Ámbito:** CORE, BUSINESS, PLATFORM, PUBLIC y procesos worker.
+- **Objetivo:** Controlar el consumo de conexiones, mantener aislamiento entre backends, proteger PostgreSQL bajo concurrencia y permitir escalar horizontalmente sin crear una conexión nueva por petición.
 
 ---
 
 ## 1. Objetivo y principios
 
-ENSAMBRIA debe utilizar connection pooling desde el inicio. Una petición HTTP no debe abrir una conexión TCP/PostgreSQL nueva y cerrarla al terminar. Cada proceso mantiene un pool acotado de conexiones reutilizables.
+ENSAMBRIA debe utilizar connection pooling desde el inicio. Una petición HTTP no debe abrir una conexión TCP/PostgreSQL nueva y cerrarla al terminar. Cada módulo propietario mantiene un pool acotado de conexiones reutilizables.
 
 Principios obligatorios:
 
 1. Ningún backend abre una conexión nueva por petición.
-2. Cada backend administra su propio pool lógico y sus propias credenciales.
+2. Cada módulo propietario de datos administra su pool acotado con su usuario PostgreSQL exclusivo.
 3. Los workers tienen pools y límites de concurrencia independientes.
 4. Los límites se calculan considerando todas las réplicas y procesos, no sólo una instancia.
 5. Las conexiones se adquieren con timeout; nunca se espera indefinidamente.
@@ -28,21 +28,25 @@ El pooling reutiliza conexiones; no convierte automáticamente varias consultas 
 
 ## 2. Topología lógica de pools
 
-Se definen pools independientes por backend:
+Se definen pools independientes por módulo propietario de datos. Los módulos co-residentes no comparten un pool SQL, porque cada uno autentica con su rol de runtime limitado:
 
 | Proceso | Pool lógico | Responsabilidad |
-|---|---|---|
-| CORE Backend | `core_db_pool` | Identidad, tenancy, organizaciones, sucursales, entitlements, reservas comunes y operaciones financieras centrales |
-| BUSINESS Backend | `business_db_pool` | Operaciones de establecimientos, profesionales, servicios, clientes, CRM, membresías, inventario y comercio |
-| PLATFORM Backend | `platform_db_pool` | Administración SaaS, planes, suscripciones, facturación SaaS y políticas comerciales |
-| PUBLIC Backend | `public_db_pool` | Directorio, perfiles públicos, discovery, marketplace, reseñas y proyecciones públicas |
+| --- | --- | --- |
+| CORE identity-authentication | `core_identity_auth_pool` | Identidad y autenticación |
+| CORE tenancy | `core_tenancy_pool` | Tenancy, organizaciones, sucursales y membresías |
+| BUSINESS establishment-catalog-verticals | `business_establishment_catalog_pool` | Catálogo operativo de establecimientos y verticales |
+| PLATFORM product-catalog-configuration | `platform_product_catalog_pool` | Productos y configuración comercial global |
+| PLATFORM commercial-policies-monetization | `platform_commercial_policies_pool` | Ofertas y políticas comerciales |
+| PLATFORM saas-subscriptions | `platform_saas_subscriptions_pool` | Contratos y ciclo de vida de suscripciones |
+| PLATFORM commercial-account-onboarding | `platform_tenant_onboarding_pool` | Onboarding comercial de tenant |
+| PUBLIC bounded contexts | Pool por owner cuando incorporen persistencia | Directorio, marketplace y proyecciones públicas |
 | Workers | Pools específicos por workload | Exportaciones, privacidad/eliminación, conciliación, outbox, tareas programadas y procesamiento asíncrono |
 
-No se debe crear un pool por tenant. Los tenants comparten la infraestructura de conexión del backend propietario, mientras que el aislamiento se aplica mediante autorización, consultas, roles, políticas y RLS cuando corresponda.
+No se debe crear un pool por tenant, petición o caso de uso. Un módulo comparte su propio pool entre sus operaciones autorizadas; los módulos del mismo backend no comparten conexiones SQL.
 
 ### 2.1 Aislamiento de credenciales y permisos
 
-Cada backend debe utilizar una identidad PostgreSQL propia, con permisos mínimos sobre los objetos que posee.
+Cada módulo debe utilizar un usuario/rol PostgreSQL propio, con permisos mínimos sobre los objetos que posee. El propietario permite que la contraseña coincida entre usuarios de módulos, pero no se comparte nombre de usuario/rol, pool ni grants. Los parámetros de secretos permanecen asociados a cada usuario y entorno.
 
 - CORE no debe escribir directamente las tablas propiedad de BUSINESS, PLATFORM o PUBLIC.
 - BUSINESS no debe escribir directamente las tablas propiedad de CORE, PLATFORM o PUBLIC.
@@ -50,11 +54,11 @@ Cada backend debe utilizar una identidad PostgreSQL propia, con permisos mínimo
 - PUBLIC debe acceder sólo a los datos y proyecciones que tiene autorizados.
 - Los workers deben usar identidades y permisos específicos para el trabajo que ejecutan; no deben recibir automáticamente permisos de superusuario ni credenciales de todos los backends.
 
-Los cuatro backends y sus módulos utilizan **una única base de datos PostgreSQL compartida**; no se crean bases independientes por backend o módulo. La infraestructura que aloja esa base (servidor, servicio administrado o clúster) se dimensiona según capacidad y requisitos operativos, pero no cambia la decisión de una sola base lógica compartida. La separación de seguridad es obligatoria: schemas, roles, grants, migraciones y ownership por módulo/backend, sin acceso cruzado a tablas. Esta topología no significa que los procesos compartan pools o credenciales.
+Los cuatro backends y sus módulos utilizan **una única base de datos PostgreSQL compartida**; no se crean bases independientes por backend o módulo. La infraestructura que aloja esa base se dimensiona según capacidad y requisitos operativos. La separación de seguridad es obligatoria: schemas, roles, grants, migraciones, pools y ownership por módulo, sin acceso cruzado a tablas. Los procesos no comparten pools ni usuarios; una coincidencia de contraseña entre usuarios no concede permisos cruzados.
 
 ## 3. SQLx en Rust
 
-SQLx proporciona un pool asíncrono para PostgreSQL. Cada proceso crea su pool durante el arranque y lo comparte mediante el estado de la aplicación.
+SQLx proporciona pools asíncronos para PostgreSQL. El composition root crea un pool durante el arranque para cada módulo propietario de datos y lo inyecta solo en ese módulo. Cada pool usa el usuario runtime del módulo.
 
 Ejemplo ilustrativo:
 
@@ -94,9 +98,9 @@ Cada proceso debe permitir configurar, como mínimo:
 
 Los secretos no deben quedar en el repositorio, archivos versionados, imágenes frontend ni logs. Conforme a ADR-0013, el patrón general de ENSAMBRIA usa AWS Secrets Manager; **PostgreSQL de staging es la excepción aprobada por instrucción expresa del propietario**: almacena sus secretos en AWS Parameter Store como `SecureString` con KMS, bajo paths IAM mínimos, y el instalador gestiona las credenciales generadas/rotadas. Otro proveedor o una excepción para otro workload requiere decisión aprobada y registrada.
 
-### 3.2 Compartir el pool dentro del proceso
+### 3.2 Compartir el pool dentro del módulo
 
-El pool se crea una vez durante el arranque y se inyecta en el estado de la aplicación. Los handlers y casos de uso reciben acceso al pool mediante las dependencias de infraestructura definidas por la arquitectura.
+El pool se crea una vez durante el arranque para cada módulo y se inyecta en sus repositorios/casos de uso. Otros módulos co-residentes no reciben ese pool.
 
 No crear un pool dentro de cada handler, petición, tarea o caso de uso.
 
@@ -121,7 +125,7 @@ C_total =
 Ejemplo puramente ilustrativo:
 
 | Proceso | Réplicas | Máximo por réplica | Máximo agregado |
-|---|---:|---:|---:|
+| --- | ---: | ---: | ---: |
 | CORE | 1 | 15 | 15 |
 | BUSINESS | 1 | 15 | 15 |
 | PLATFORM | 1 | 8 | 8 |
@@ -152,7 +156,7 @@ Más conexiones no significan automáticamente más rendimiento. Un número exce
 
 PgBouncer puede incorporarse cuando las mediciones indiquen que el número de conexiones directas o la cantidad de instancias lo justifican.
 
-No es obligatorio introducirlo desde el primer despliegue. SQLx ya ofrece pooling dentro de cada proceso.
+No es obligatorio introducirlo desde el primer despliegue. SQLx ofrece pooling acotado para cada módulo dentro del proceso.
 
 Antes de utilizar PgBouncer se debe:
 
@@ -283,6 +287,7 @@ Cuando no haya conexiones disponibles, la aplicación debe esperar sólo hasta e
 No convertir un error de pool en una cascada de reintentos que empeore la saturación.
 
 Distinguir entre:
+
 - Pool agotado.
 - PostgreSQL no disponible.
 - Timeout de consulta.
@@ -397,9 +402,9 @@ Las migraciones deben ejecutarse mediante un proceso controlado, no una vez por 
 
 La capacidad de connection pooling no se considera terminada hasta que:
 
-- [ ] Cada backend crea su pool durante el arranque.
+- [ ] Cada módulo propietario crea su pool durante el arranque con su usuario PostgreSQL exclusivo.
 - [ ] No se crean pools por petición ni por tenant.
-- [ ] Cada backend usa identidad y permisos PostgreSQL propios.
+- [ ] Cada módulo usa username/rol y grants PostgreSQL propios; una contraseña coincidente no comparte identidad ni permisos.
 - [ ] Los workers tienen límites y presupuesto independientes.
 - [ ] Los máximos se calculan considerando todas las réplicas.
 - [ ] Existe margen para administración, migraciones y operación.
@@ -420,7 +425,7 @@ Antes de producción, registrar:
 
 1. Versión exacta de PostgreSQL.
 2. Versión y capacidad de la infraestructura PostgreSQL que aloja la única base compartida; schemas y topología lógica por módulo.
-3. Roles y permisos por backend.
+3. Roles, permisos y pools por módulo propietario; contraseña coincidente permitida entre usuarios de módulos, nunca entre entornos.
 4. Réplicas máximas por proceso.
 5. Máximo y mínimo de conexiones por pool.
 6. Presupuesto agregado y margen reservado.
@@ -436,7 +441,7 @@ Antes de producción, registrar:
 
 ### Fase 0 — Fundamentos
 
-- Definir política de pools por backend y workload.
+- Definir política de pools por módulo y workload.
 - Definir ownership y roles PostgreSQL.
 - Definir presupuesto global de conexiones.
 - Establecer configuración tipada y validada.
@@ -447,7 +452,7 @@ Antes de producción, registrar:
 ### Fase de infraestructura de datos
 
 - Implementar la fábrica/configuración de pool compartida como infraestructura común, sin mezclar ownership de dominios.
-- Crear un pool independiente en cada backend.
+- Crear un pool independiente para cada módulo propietario.
 - Crear pools específicos y acotados para workers.
 - Integrar timeouts y manejo de errores.
 - Integrar contexto de tenant transaccional para RLS.
@@ -466,16 +471,15 @@ Antes de producción, registrar:
 
 ## 17. Decisión arquitectónica final
 
-ENSAMBRIA utilizará **una única base de datos PostgreSQL compartida** por los cuatro backends, con schema, migraciones y ownership separados por módulo. Usará SQLx con un pool acotado por proceso/backend, credenciales y permisos independientes por backend, y pools separados y limitados para workers. El presupuesto se calculará globalmente según el número máximo de réplicas y la capacidad real de la infraestructura PostgreSQL.
+ENSAMBRIA utilizará **una única base de datos PostgreSQL compartida** por los cuatro backends, con schema, migraciones y ownership separados por módulo. Usará SQLx con un pool y un usuario runtime por módulo, credenciales/grants limitados a su schema y pools separados por worker. Los usernames son distintos; la contraseña puede coincidir entre los usuarios de módulos por decisión del propietario. El presupuesto se calculará globalmente según el número máximo de réplicas, módulos y workers y la capacidad real de PostgreSQL.
 
 **PgBouncer será opcional**, incorporado únicamente cuando exista evidencia de que aporta valor y después de validar compatibilidad. El aislamiento multi-tenant no dependerá del pool: se garantizará mediante autorización, ownership, permisos SQL y RLS correctamente aplicado dentro de transacciones.
 
 El objetivo no es maximizar el número de conexiones, sino mantener un número controlado que permita atender la concurrencia prevista sin saturar PostgreSQL ni comprometer el aislamiento entre tenants.
 
-
 ## 18. Enforcement de ownership por roles de módulo
 
-La separación de schemas y permisos se impone en PostgreSQL. Cada módulo que posee datos tiene rol runtime propio con privilegios mínimos sobre su schema y objetos autorizados. No se conceden permisos de lectura/escritura sobre schemas de otros bounded contexts. Se revocan privilegios heredados de PUBLIC y se revisan memberships, ownership, secuencias, vistas, funciones, procedimientos y default privileges.
+La separación de schemas y permisos se impone en PostgreSQL. Cada módulo que posee datos tiene rol runtime y pool propios con privilegios mínimos sobre su schema y objetos autorizados. No se conceden permisos de lectura/escritura sobre schemas de otros bounded contexts. Las contraseñas pueden coincidir, pero la autenticación usa usernames distintos y los grants se asignan al rol de cada módulo. Se revocan privilegios heredados de PUBLIC y se revisan memberships, ownership, secuencias, vistas, funciones, procedimientos y default privileges.
 
 Los roles de migración/DDL son separados de runtime. Un worker utiliza el rol runtime del módulo dueño de los datos que procesa. Los tests de integración ejecutan el escenario funcional con esos mismos roles restringidos; un rol de setup puede preparar fixtures, pero no ejecuta las consultas bajo prueba. Nunca usar superuser, BYPASSRLS o schema owner para simular runtime.
 

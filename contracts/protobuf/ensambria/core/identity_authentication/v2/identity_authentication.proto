@@ -1,0 +1,98 @@
+syntax = "proto3";
+package ensambria.core.identity_authentication.v2;
+
+service IdentityAuthentication {
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+}
+
+message ExecuteRequest {
+  oneof operation {
+    RegisterRequest register = 1;
+    LoginRequest login = 2;
+    VerifyEmailRequest verify_email = 3;
+    RequestRecoveryRequest request_recovery = 4;
+    CompleteRecoveryRequest complete_recovery = 5;
+    RefreshSessionRequest refresh_session = 6;
+    VerifyMfaChallengeRequest verify_mfa_challenge = 7;
+    ResendVerificationRequest resend_verification = 8;
+    BeginTotpEnrollmentRequest begin_totp_enrollment = 9;
+    ConfirmTotpEnrollmentRequest confirm_totp_enrollment = 10;
+    DisableTotpRequest disable_totp = 11;
+    LogoutRequest logout = 12;
+    LogoutAllRequest logout_all = 13;
+    AuthenticateBearerRequest authenticate_bearer = 14;
+  }
+}
+
+message RegisterRequest { string email = 1; optional string display_name = 2; string password = 3; }
+message LoginRequest { string email = 1; string password = 2; }
+message VerifyEmailRequest { string token = 1; }
+message RequestRecoveryRequest { string email = 1; }
+message CompleteRecoveryRequest { string token = 1; string new_password = 2; }
+message RefreshSessionRequest { string refresh_token = 1; }
+message VerifyMfaChallengeRequest { string challenge_token = 1; string factor = 2; }
+message ResendVerificationRequest { string email = 1; }
+message BeginTotpEnrollmentRequest { string access_token = 1; string current_password = 2; }
+message ConfirmTotpEnrollmentRequest { string access_token = 1; string current_password = 2; string code = 3; }
+message DisableTotpRequest { string access_token = 1; string current_password = 2; }
+message LogoutRequest { string access_token = 1; }
+message LogoutAllRequest { string access_token = 1; }
+message AuthenticateBearerRequest { string bearer_token = 1; }
+
+message ExecuteResponse {
+  oneof result {
+    Empty completed = 1;
+    IdentityResult identity = 2;
+    SessionResult session = 3;
+    LoginResult login = 4;
+    TextResult text = 5;
+    TextListResult text_list = 6;
+    AuthenticatedIdentity authenticated = 7;
+    FailureResult failure = 8;
+  }
+}
+message Empty {}
+message IdentityResult { string identity_id = 1; }
+message SessionResult {
+  string identity_id = 1;
+  string session_id = 2;
+  string access_token = 3;
+  string refresh_token = 4;
+  int64 access_expires_at_unix = 5;
+  int64 refresh_expires_at_unix = 6;
+}
+message LoginResult {
+  oneof outcome {
+    SessionResult authenticated = 1;
+    string challenge_token = 2;
+  }
+}
+message TextResult { string value = 1; }
+message TextListResult { repeated string values = 1; }
+message AuthenticatedIdentity {
+  string identity_id = 1;
+  string session_id = 2;
+  int64 authenticated_at_unix = 3;
+}
+message FailureResult { AuthenticationFailureCode code = 1; }
+enum AuthenticationFailureCode {
+  AUTHENTICATION_FAILURE_CODE_UNSPECIFIED = 0;
+  AUTHENTICATION_FAILURE_CODE_INVALID_INPUT = 1;
+  AUTHENTICATION_FAILURE_CODE_INVALID_CREDENTIALS = 2;
+  AUTHENTICATION_FAILURE_CODE_TEMPORARILY_LOCKED = 3;
+  AUTHENTICATION_FAILURE_CODE_INVALID_ACCESS_TOKEN = 4;
+  AUTHENTICATION_FAILURE_CODE_INVALID_REFRESH_TOKEN = 5;
+  AUTHENTICATION_FAILURE_CODE_REFRESH_REUSE_DETECTED = 6;
+  AUTHENTICATION_FAILURE_CODE_INVALID_RECOVERY_TOKEN = 7;
+  AUTHENTICATION_FAILURE_CODE_INVALID_VERIFICATION_TOKEN = 8;
+  AUTHENTICATION_FAILURE_CODE_INVALID_CHALLENGE = 9;
+  AUTHENTICATION_FAILURE_CODE_INVALID_MFA_FACTOR = 10;
+  AUTHENTICATION_FAILURE_CODE_MFA_NOT_ENABLED = 11;
+  AUTHENTICATION_FAILURE_CODE_MFA_ALREADY_ENABLED = 12;
+  AUTHENTICATION_FAILURE_CODE_MFA_ENROLLMENT_NOT_FOUND = 13;
+  AUTHENTICATION_FAILURE_CODE_RATE_LIMITED = 14;
+  AUTHENTICATION_FAILURE_CODE_UNAVAILABLE = 15;
+  AUTHENTICATION_FAILURE_CODE_INVALID_CONFIGURATION = 16;
+  AUTHENTICATION_FAILURE_CODE_CRYPTOGRAPHY = 17;
+  AUTHENTICATION_FAILURE_CODE_STORAGE = 18;
+}

@@ -7,41 +7,38 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
-use ensambria_core::identity_authentication::service::{
-    AuthSession, AuthenticationError, AuthenticationService, EmailDelivery, LoginOutcome,
+use ensambria_core_identity_auth_contracts::{
+    AuthSession, AuthenticationFailure, IdentityAuthentication, LoginOutcome,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use ensambria_business::service::{BusinessError, BusinessService};
 
-pub struct ApiState<D: EmailDelivery> {
-    pub auth: Arc<AuthenticationService<D>>,
+pub struct ApiState {
+    pub auth: Arc<dyn IdentityAuthentication>,
     pub business: BusinessService,
 }
 
-pub fn router<D: EmailDelivery + 'static>(state: Arc<ApiState<D>>) -> Router {
+pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
-        .route("/v1/auth/register", post(register::<D>))
-        .route("/v1/auth/login", post(login::<D>))
-        .route("/v1/auth/verify-email", post(verify_email::<D>))
-        .route("/v1/auth/recovery", post(recovery::<D>))
-        .route("/v1/auth/recovery/complete", post(recovery_complete::<D>))
-        .route("/v1/auth/refresh", post(refresh::<D>))
-        .route("/v1/auth/mfa/challenge", post(mfa_challenge::<D>))
-        .route("/v1/auth/mfa/enrollment/begin", post(mfa_begin::<D>))
-        .route("/v1/auth/mfa/enrollment/confirm", post(mfa_confirm::<D>))
-        .route("/v1/auth/mfa/disable", post(mfa_disable::<D>))
-        .route("/v1/auth/logout", post(logout::<D>))
-        .route("/v1/auth/logout-all", post(logout_all::<D>))
-        .route(
-            "/v1/auth/verification/resend",
-            post(resend_verification::<D>),
-        )
+        .route("/v1/auth/register", post(register))
+        .route("/v1/auth/login", post(login))
+        .route("/v1/auth/verify-email", post(verify_email))
+        .route("/v1/auth/recovery", post(recovery))
+        .route("/v1/auth/recovery/complete", post(recovery_complete))
+        .route("/v1/auth/refresh", post(refresh))
+        .route("/v1/auth/mfa/challenge", post(mfa_challenge))
+        .route("/v1/auth/mfa/enrollment/begin", post(mfa_begin))
+        .route("/v1/auth/mfa/enrollment/confirm", post(mfa_confirm))
+        .route("/v1/auth/mfa/disable", post(mfa_disable))
+        .route("/v1/auth/logout", post(logout))
+        .route("/v1/auth/logout-all", post(logout_all))
+        .route("/v1/auth/verification/resend", post(resend_verification))
         .route(
             "/v1/business/establishments",
-            get(list_establishments::<D>).post(create_establishment::<D>),
+            get(list_establishments).post(create_establishment),
         )
         .with_state(state)
 }
@@ -111,8 +108,8 @@ struct AuthResponse {
     challenge_token: Option<String>,
 }
 
-async fn register<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn register(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<RegisterRequest>,
 ) -> impl IntoResponse {
     match state
@@ -132,8 +129,8 @@ async fn register<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn login<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn login(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<LoginRequest>,
 ) -> impl IntoResponse {
     match state.auth.login(&request.email, &request.password).await {
@@ -157,8 +154,8 @@ async fn login<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn verify_email<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn verify_email(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<TokenRequest>,
 ) -> impl IntoResponse {
     match state.auth.verify_email(&request.token).await {
@@ -170,8 +167,8 @@ async fn verify_email<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn recovery<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn recovery(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<RecoveryRequest>,
 ) -> impl IntoResponse {
     match state.auth.request_recovery(&request.email).await {
@@ -183,8 +180,8 @@ async fn recovery<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn recovery_complete<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn recovery_complete(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<RecoveryCompleteRequest>,
 ) -> impl IntoResponse {
     match state
@@ -200,8 +197,8 @@ async fn recovery_complete<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn refresh<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn refresh(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<RefreshRequest>,
 ) -> impl IntoResponse {
     match state.auth.refresh_session(&request.refresh_token).await {
@@ -209,8 +206,8 @@ async fn refresh<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn mfa_challenge<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn mfa_challenge(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<MfaRequest>,
 ) -> impl IntoResponse {
     match state
@@ -223,8 +220,8 @@ async fn mfa_challenge<D: EmailDelivery>(
     }
 }
 
-async fn resend_verification<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn resend_verification(
+    State(state): State<Arc<ApiState>>,
     Json(request): Json<RecoveryRequest>,
 ) -> impl IntoResponse {
     match state.auth.resend_verification(&request.email).await {
@@ -236,8 +233,8 @@ async fn resend_verification<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn mfa_begin<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn mfa_begin(
+    State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
     Json(request): Json<PasswordRequest>,
 ) -> impl IntoResponse {
@@ -258,8 +255,8 @@ async fn mfa_begin<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn mfa_confirm<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn mfa_confirm(
+    State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
     Json(request): Json<MfaConfirmRequest>,
 ) -> impl IntoResponse {
@@ -280,8 +277,8 @@ async fn mfa_confirm<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn mfa_disable<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn mfa_disable(
+    State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
     Json(request): Json<PasswordRequest>,
 ) -> impl IntoResponse {
@@ -298,10 +295,7 @@ async fn mfa_disable<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn logout<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn logout(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> impl IntoResponse {
     let token = match bearer_token(&headers) {
         Ok(token) => token,
         Err(status) => return status.into_response(),
@@ -317,10 +311,7 @@ async fn logout<D: EmailDelivery>(
         Err(error) => auth_error(error),
     }
 }
-async fn logout_all<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn logout_all(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> impl IntoResponse {
     let token = match bearer_token(&headers) {
         Ok(token) => token,
         Err(status) => return status.into_response(),
@@ -345,8 +336,8 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, StatusCode> {
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 
-async fn list_establishments<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn list_establishments(
+    State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let (identity, tenant) = match authenticate_request(&state, &headers).await {
@@ -358,8 +349,8 @@ async fn list_establishments<D: EmailDelivery>(
         Err(error) => business_error(error),
     }
 }
-async fn create_establishment<D: EmailDelivery>(
-    State(state): State<Arc<ApiState<D>>>,
+async fn create_establishment(
+    State(state): State<Arc<ApiState>>,
     headers: HeaderMap,
     Json(request): Json<CreateEstablishmentRequest>,
 ) -> impl IntoResponse {
@@ -383,8 +374,8 @@ async fn create_establishment<D: EmailDelivery>(
     }
 }
 
-async fn authenticate_request<D: EmailDelivery>(
-    state: &ApiState<D>,
+async fn authenticate_request(
+    state: &ApiState,
     headers: &HeaderMap,
 ) -> Result<(Uuid, Uuid), StatusCode> {
     let token = bearer_token(headers)?;
@@ -395,10 +386,10 @@ async fn authenticate_request<D: EmailDelivery>(
         .ok_or(StatusCode::BAD_REQUEST)?;
     let identity = state
         .auth
-        .authenticate_access_token(token)
+        .authenticate_bearer(token)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    Ok((identity, tenant))
+    Ok((identity.identity_id, tenant))
 }
 
 fn session_response(session: AuthSession) -> AuthResponse {
@@ -408,32 +399,24 @@ fn session_response(session: AuthSession) -> AuthResponse {
         session_id: Some(session.session_id),
         access_token: Some(session.access_token),
         refresh_token: Some(session.refresh_token),
-        access_expires_at: session
-            .access_expires_at
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .map(|d| d.as_secs()),
-        refresh_expires_at: session
-            .refresh_expires_at
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .map(|d| d.as_secs()),
+        access_expires_at: u64::try_from(session.access_expires_at_unix).ok(),
+        refresh_expires_at: u64::try_from(session.refresh_expires_at_unix).ok(),
         challenge_token: None,
     }
 }
-fn auth_error(error: AuthenticationError) -> axum::response::Response {
+fn auth_error(error: AuthenticationFailure) -> axum::response::Response {
     let status = match error {
-        AuthenticationError::InvalidInput => StatusCode::BAD_REQUEST,
-        AuthenticationError::RateLimited | AuthenticationError::TemporarilyLocked => {
+        AuthenticationFailure::InvalidInput => StatusCode::BAD_REQUEST,
+        AuthenticationFailure::RateLimited | AuthenticationFailure::TemporarilyLocked => {
             StatusCode::TOO_MANY_REQUESTS
         }
-        AuthenticationError::InvalidCredentials
-        | AuthenticationError::InvalidAccessToken
-        | AuthenticationError::InvalidRefreshToken
-        | AuthenticationError::InvalidRecoveryToken
-        | AuthenticationError::InvalidVerificationToken
-        | AuthenticationError::InvalidChallenge
-        | AuthenticationError::InvalidMfaFactor => StatusCode::UNAUTHORIZED,
+        AuthenticationFailure::InvalidCredentials
+        | AuthenticationFailure::InvalidAccessToken
+        | AuthenticationFailure::InvalidRefreshToken
+        | AuthenticationFailure::InvalidRecoveryToken
+        | AuthenticationFailure::InvalidVerificationToken
+        | AuthenticationFailure::InvalidChallenge
+        | AuthenticationFailure::InvalidMfaFactor => StatusCode::UNAUTHORIZED,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, Json(serde_json::json!({"error":error.to_string()}))).into_response()

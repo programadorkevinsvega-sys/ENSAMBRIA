@@ -1,0 +1,47 @@
+version: 1
+description: "Versioned requirement-to-case-to-test map. SHA and execution results are emitted by CI, never stored here."
+traces:
+  - id: F0.2-ARCH-GATE-01
+    requirement: ADR-0012 canonical inventories are loaded once by cargo xtask architecture
+    owner: architecture
+    cases:
+      - valid canonical inventories load and reconcile
+      - malformed inventory or missing referenced artifact fails the gate
+    tests:
+      - xtask architecture inventory validation
+    evidence: "PR #96 Repository quality run 52196657111 on 1bb942d44ceab75d0c180ce8477e8b38213bdc79"
+    status: verified
+  - id: F0.2-ARCH-GATE-02
+    requirement: ADR-0012 inventories cover surfaces, durable events, deployment/runtime and traceability
+    owner: architecture
+    cases:
+      - implemented entry points and durable chains have owners and source references
+      - declared artifacts are distinguished from active runtime evidence
+      - every mapped trace has a test or explicit pending status
+    tests:
+      - cargo xtask architecture
+      - repository quality workflow
+    evidence: "PR #96 Repository quality run 52196657111 on 1bb942d44ceab75d0c180ce8477e8b38213bdc79"
+    status: verified
+  - id: F0.2-ARCH-GATE-03
+    requirement: implemented bounded contexts reside in owner crates and consumers use published contracts
+    owner: module owners
+    cases:
+      - implementation package matches canonical module owner crate
+      - backend composition depends on owner crate and published contracts
+      - direct cross-backend implementation dependency is rejected
+    tests:
+      - cargo check --locked --workspace
+      - cargo clippy --locked --workspace --all-targets -- -D warnings
+      - cargo xtask architecture
+      - cargo test --locked --workspace
+      - buf lint and buf breaking against main
+      - scripts/ci/check-core-module-isolation.sh and check-core-identity-rls.sh
+      - scripts/ci/check-platform-module-isolation.sh and check-platform-onboarding-rls.sh
+      - scripts/ci/check-business-module-isolation.sh and check-postgres-ownership-catalog.sql
+      - real infra/dev BUSINESS HTTP to CORE gRPC and PostgreSQL smoke
+    evidence: Local checks passed on 2026-12-28 after resetting the authorized infra/dev PostgreSQL volume; CI run bound to exact SHA remains pending
+    blockers:
+      - "PLATFORM implementation/contracts, schemas, migrations, roles and pools are separated locally; offer/product and offer/subscription cross-context FKs are absent. PostgreSQL-real migrations, isolation/RLS, contracts and canonical catalog reconciliation passed locally against the clean infra/dev database."
+      - "BUSINESS no longer depends on the ensambria-core implementation; existing identity/authentication and tenancy routes use typed versioned CORE contracts and gRPC adapters. PLATFORM consumers use those current contracts; xtask rejects obsolete response types. Workspace check, Clippy, complete Rust workspace tests, Buf lint/breaking, architecture checks, Python workflow tests, PostgreSQL/RLS checks and local HTTP→gRPC→PostgreSQL smoke passed. The workflow JetStream HA E2E was not run locally because it starts the three-node CI Compose outside infra/dev. Gitleaks scanned 26 existing-history matches, all generic-key patterns in examples/test fixtures; no findings matched changed or untracked files. Local checks do not replace integration or green CI for the exact SHA. Fase 0 PDLM human review remains pending."
+    status: pending

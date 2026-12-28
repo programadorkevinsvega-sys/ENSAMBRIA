@@ -1,4 +1,5 @@
 # Reglas Estrictas de Arquitectura — Cuatro Backends con Monolito Modular (Rust)
+
 ## DDD + Clean Architecture + Hexagonal + SOLID
 
 > **Propósito de este documento:** este manual complementa el contrato central [ARCHITECTURE_RULES.md](../../ARCHITECTURE_RULES.md) con reglas técnicas de implementación Rust para los cuatro backends modulares. No es un segundo contrato de topología ni de ownership de producto. Cada backend conserva internamente arquitectura de monolito modular y estas reglas técnicas aplican al crear o modificar su implementación.
@@ -9,9 +10,9 @@
 
 ---
 
-# 0. Objetivo estratégico (léelo primero)
+## 0. Objetivo estratégico (léelo primero)
 
-## 0.0 Documentos normativos obligatorios desde el día uno
+### 0.0 Documentos normativos obligatorios desde el día uno
 
 Los documentos normativos del repositorio son de cumplimiento obligatorio para ENSAMBRIA. Sus requisitos se aplican desde el diseño inicial y el primer cambio a todos los módulos, capas, workers, APIs, frontends, infraestructura, fases y subfases, dentro de su alcance y responsabilidad. La arquitectura específica, topología, ownership y límites del producto se rigen por [ARCHITECTURE_RULES.md](../../ARCHITECTURE_RULES.md); este manual precisa su implementación técnica modular en Rust. La ingeniería de calidad y sus evidencias se rigen por [ENSAMBRIA_prompt_maestro_enterprise_quality_engineering.md](ENSAMBRIA_prompt_maestro_enterprise_quality_engineering.md); la observabilidad, instrumentación, monitoreo, alertas, SLI/SLO y operación por [ENSAMBRIA_Observability_Monitoring_Alerting_SLO.md](ENSAMBRIA_Observability_Monitoring_Alerting_SLO.md).
 
@@ -45,7 +46,7 @@ Cada uno de los cuatro backends es un límite de despliegue y contiene un monoli
   - Los webhooks de proveedores se reciben y verifican en el backend propietario de la integración/dominio afectado. CORE valida los callbacks de pagos; PLATFORM y BUSINESS conservan, respectivamente, sus contextos de facturación SaaS y de establecimientos. Los hechos persistidos se publican por Outbox y las transiciones de cada dominio las decide su owner.
   - Rate limits, deadlines, cancelación, límites de concurrencia, claves idempotentes y auditoría protegen el canal. Ambos lados registran resultado y errores tipados con `correlation_id`/`trace_id`, sin secretos, tokens, certificados, firmas, PII innecesaria o contenido sensible.
 - Los cuatro backends pueden usar la infraestructura PostgreSQL física compartida definida por el proyecto. Cada módulo es dueño exclusivo de sus schemas/tablas/migraciones coordinadas; no hay JOINs, consultas ni escrituras cruzadas entre dominios. El acceso a PostgreSQL se limita al módulo/backend dueño mediante credenciales y grants mínimos.
-- La estrategia de pools PostgreSQL se define desde Fase 0 según [ENSAMBRIA_Connection_Pooling_PostgreSQL.md](ENSAMBRIA_Connection_Pooling_PostgreSQL.md): pool acotado por backend/proceso, identidad y grants propios, presupuesto para réplicas/workers, reserva operativa y timeouts. No crear pools por petición o tenant. El contexto RLS debe quedar limitado a la transacción y no filtrarse por reutilización. Dimensionamiento y PgBouncer se deciden con mediciones y pruebas; los valores de ejemplo no son defaults.
+- La estrategia de pools PostgreSQL se define desde Fase 0 según [ENSAMBRIA_Connection_Pooling_PostgreSQL.md](ENSAMBRIA_Connection_Pooling_PostgreSQL.md): pool SQLx y usuario PostgreSQL acotados e independientes por módulo propietario, incluso para módulos co-residentes; identidad y grants mínimos propios, presupuesto para réplicas/workers, reserva operativa y timeouts. No crear pools por petición o tenant. El contexto RLS debe quedar limitado a la transacción y no filtrarse por reutilización. Dimensionamiento y PgBouncer se deciden con mediciones y pruebas; los valores de ejemplo no son defaults.
 - Si en el futuro un módulo interno se extrae a un proceso independiente, el cambio debe limitarse a:
   - mover la carpeta/crate,
   - desplegar su servicio gRPC en su propio proceso/host/binario,
@@ -55,7 +56,7 @@ Cada uno de los cuatro backends es un límite de despliegue y contiene un monoli
 
 La frontera de despliegue de ENSAMBRIA está formada por cuatro backends independientes, cada uno como monolito modular. Los módulos internos no se despliegan por separado salvo que una extracción futura sea justificada y aprobada.
 
-## Capas de la arquitectura completa (de afuera hacia adentro)
+### Capas de la arquitectura completa (de afuera hacia adentro)
 
 1. **Frontend** (web/mobile/desktop cuando corresponda):
    - sin lógica de negocio;
@@ -89,7 +90,7 @@ La frontera de despliegue de ENSAMBRIA está formada por cuatro backends indepen
 
 El detalle completo de BFF/REST/Frontend está en la sección 9. Los cuatro backends pertenecen al workspace Cargo raíz, pero no se crean dependencias de implementación entre sus módulos. Solo pueden compartir bibliotecas técnicas neutrales y contratos/tipos aprobados explícitamente; la comunicación de runtime sigue siendo gRPC o eventos autenticados según el caso de uso.
 
-### Regla de nombres
+#### Regla de nombres
 
 Los ejemplos abstractos de los principios siguientes usan nombres genéricos. La topología ENSAMBRIA definida en la sección 0 fija el ownership de los cuatro backends y los contratos entre ellos.
 
@@ -124,7 +125,7 @@ Dentro del workspace, los nombres deben representar bounded contexts reales del 
 
 ---
 
-## 0.1 Diagrama canónico de la arquitectura
+### 0.1 Diagrama canónico de la arquitectura
 
 Este es el diagrama de referencia obligatorio. Cualquier código generado debe ser consistente con esta forma. Los cuatro backends comparten el workspace de build, no el runtime ni el despliegue. Las llamadas/eventos entre backends aparecen solo donde existe una necesidad funcional:
 
@@ -148,10 +149,10 @@ CORE es el único propietario de pagos/ledger. PLATFORM conserva sus obligacione
 
 ---
 
-## 0.2 Responsabilidad de cada componente
+### 0.2 Responsabilidad de cada componente
 
 | Componente | Responsabilidad única | Tecnología Rust estándar |
-|---|---|---|
+| --- | --- | --- |
 | **Frontend** | UI/presentación. Sin lógica de negocio. | Framework cliente (Web/Mobile/Desktop) |
 | **BFF (REST Gateway)** | Adaptación y composición REST para la superficie autorizada. BFF público y BFF de producto independientes; BFF de administración integrado inicialmente en PLATFORM. Sin lógica de negocio ni acceso directo a stores. | `axum` / `actix-web` + `utoipa` (OpenAPI) |
 | **gRPC** | Contratos síncronos entre BFF y módulo dueño y entre backends cuando una consulta/comando requiere respuesta inmediata. CORE no se expone a frontends. | `tonic` + `prost` |
@@ -179,7 +180,7 @@ Ninguna de estas responsabilidades se invierte ni se mezcla:
 - NATS nunca se utiliza como sustituto arbitrario de una llamada síncrona;
 - gRPC nunca debe convertirse en un bypass de las reglas de dominio.
 
-## 0.3 Integración obligatoria desde cada fase/subfase
+### 0.3 Integración obligatoria desde cada fase/subfase
 
 Toda fase y subfase que implemente software debe diseñarse e implementarse de extremo a extremo desde su primer cambio. Antes de escribir código, su documentación debe registrar el recorrido externo (Frontend → HTTP/REST → BFF → gRPC → módulo dueño), la persistencia/migraciones del módulo, el uso requerido de Redis, los eventos NATS JetStream mediante Outbox y las obligaciones aplicables de privacidad/cumplimiento conforme a [ENSAMBRIA_Privacy_Legal_Compliance.md](ENSAMBRIA_Privacy_Legal_Compliance.md) y [ENSAMBRIA_Privacy_Data_Lifecycle_Management.md](ENSAMBRIA_Privacy_Data_Lifecycle_Management.md). La implementación y sus pruebas de aceptación pertenecen a esa misma fase/subfase; no se permite diferir estas fronteras ni controles críticos a una refactorización futura. La Fase 0 de auditoría, decisiones y workspace es documental: no requiere runtime ni aceptación funcional y se cierra con los artefactos y comprobaciones estáticas definidos en el roadmap local, incluyendo registro de jurisdicciones/obligaciones, revisión legal y pendientes bloqueantes. La primera fase de implementación aplica íntegramente las fronteras y salvaguardas pertinentes desde el primer corte ejecutable.
 
@@ -189,7 +190,7 @@ Cuando un dominio use Redis o NATS, la recuperación tras reinicios/interrupcion
 
 Los frontends consumen exclusivamente HTTP/REST/OpenAPI/WebSocket de su BFF autorizado: las superficies tenant/business/móvil usan el BFF independiente del producto; Discovery usa el BFF público independiente; la consola global usa el BFF de administración integrado en PLATFORM. CORE no se expone directamente a frontends. Ningún frontend o BFF accede directamente a PostgreSQL, Redis, NATS o módulos internos. Los BFF se comunican con sus módulos por contratos aprobados; los backends solo invocan otro backend si un caso de uso requiere una respuesta inmediata o distribución durable. Las pruebas de cada fase verifican los recorridos y fronteras reales aplicables de los cuatro backends, incluyendo gRPC, Outbox/JetStream y Redis cuando corresponda.
 
-## 0.4 Seguridad entre backends y credenciales de proveedores
+### 0.4 Seguridad entre backends y credenciales de proveedores
 
 Cada llamada entre backends es una frontera de confianza explícita y solo existe cuando hay necesidad funcional. La autenticación acredita qué servicio llama; la autorización determina qué método y operación puede ejecutar. Se usan certificados de cliente/servidor con mTLS y validación de identidad SAN/issuer conforme a la PKI configurada. Rotación de certificado/CA admite solapamiento, comprobación de expiración y revocación, y no depende de claves permanentes sin rotación. TLS protege confidencialidad e integridad en tránsito; grants firmados y controles de aplicación protegen audiencia, scope y vínculo con el comando cuando el riesgo y contrato lo requieran.
 
@@ -201,12 +202,12 @@ Las credenciales de proveedores pertenecen al backend dueño de la integración 
 
 Las pruebas de aceptación incluyen caller permitido/denegado, certificado inválido/expirado, rotación de certificados y claves de cifrado, límite de tasa, request fuera de tamaño/rango, timeout/desconexión, replay, idempotencia y redacción entre ambas fronteras. Debe probarse recuperación tras desconexión sin enviar duplicados ni perder una configuración confirmada. Logs correlacionados registran evento, servicio, método, operación, clasificación/código, dependencia, duración, resultado y contexto seguro; nunca token, concesión completa, API key, secret, certificado privado, firma completa o payload sensible.
 
-## 0.5 Contrato normalizado de método de pago
+### 0.5 Contrato normalizado de método de pago
 
 El webhook saliente conserva una forma común de evento y usa `payment_method` como unión discriminada y versionada. La `type` normalizada define el esquema de `details`; el adapter convierte el protocolo de su proveedor y descarta campos desconocidos/no permitidos. No se devuelve el payload crudo del proveedor. Wompi es el proveedor inicial previsto para pagos, no exclusivo, conforme a [ADR-0009](../adr/ADR-0009-proveedores-iniciales-y-reventa-factus.md). Solo se exponen métodos que el proveedor seleccionado documente y que ENSAMBRIA haya habilitado:
 
 | `payment_method.type` | `details` normalizado |
-|---|---|
+| --- | --- |
 | `card` | Si el proveedor seleccionado documenta este método: `brand`, `last4`; titular solo si existe necesidad contractual y autorización expresa. No PAN/CVV. |
 | `pse` | Si el proveedor seleccionado documenta este método: `bank_code`, `bank_name`, `payment_reference` si está disponible y permitido. |
 | `crypto` | Extensión futura, no habilitada por la selección inicial de Wompi: `asset`, `settlement_currency`, `settlement_amount` decimal string, `network` opcional, `provider_order_id`, `provider_transaction_id` y `network_transaction_id` solo cuando un proveedor seleccionado los entregue. |
@@ -215,7 +216,7 @@ El webhook saliente conserva una forma común de evento y usa `payment_method` c
 
 Binance Pay no es el proveedor inicial seleccionado. Si se selecciona en el futuro, su adapter debe reflejar el contrato vigente de Binance y no extrapolar el HMAC-SHA256 de los webhooks salientes de ENSAMBRIA. Binance documenta firma API HMAC-SHA512 y órdenes con `currency`, importe decimal `totalFee`, `transactionId` y estados propios; antes de implementarlo, verificar su [regla oficial de firma](https://developers.binance.com/en/docs/products/binance-pay-merchant/api-common), la [consulta oficial de órdenes](https://developers.binance.com/en/docs/products/binance-pay-merchant/api-order-query) y el sandbox disponible. No se presume su selección ni se limita a ese proveedor la posibilidad de añadir otros adapters.
 
-### Sincronización realtime obligatoria en todas las fases
+#### Sincronización realtime obligatoria en todas las fases
 
 Esta obligación aplica a **todas las fases y subfases de implementación**, no solo a notificaciones, colaboración, trabajos o a una pantalla concreta. Cada fase/subfase que cree o modifique datos persistidos visibles en una aplicación debe incluir en su alcance el evento Outbox del módulo dueño, su envelope/versionado y distribución durable JetStream; NATS Core distribuye señales realtime efímeras entre réplicas cuando corresponda. Se incluyen autorización de audiencia, señal WebSocket, invalidación/refetch de TanStack Query y mecanismo REST de recuperación. Si una operación no produce una transición observable, documenta la justificación en la matriz de la fase; no omitas la evaluación. La Fase 0 documental registra que no introduce mutaciones persistidas ni requiere runtime realtime.
 
@@ -231,10 +232,10 @@ La topología de cuatro backends soporta desde el primer cambio varias réplicas
 
 ---
 
-# 1. Principios SOLID — aplicación obligatoria en Rust
+## 1. Principios SOLID — aplicación obligatoria en Rust
 
 | Principio | Regla obligatoria en Rust |
-|---|---|
+| --- | --- |
 | **S**RP | Una struct/enum/función = una razón para cambiar. Prohibido `utils.rs` o `helpers.rs` genéricos que mezclen responsabilidades. Casos de uso (`struct XxxUseCase`) hacen UNA sola acción de negocio. |
 | **O**CP | Extender comportamiento implementando nuevos `impl Trait` sobre los puertos existentes, nunca modificando código con `match`/`if` de tipos concretos dentro de dominio/aplicación. Usar patrones Strategy/Polymorphism con traits. |
 | **L**SP | Toda implementación de un `trait` de puerto debe ser sustituible sin romper el contrato, manteniendo las mismas precondiciones y postcondiciones. Prohibido hacer `panic!` o lanzar errores no tipados donde el trait define un `Result<T, E>`. |
@@ -243,7 +244,7 @@ La topología de cuatro backends soporta desde el primer cambio varias réplicas
 
 ---
 
-# 1.bis Límite de tamaño de archivo y responsabilidad por archivo
+## 1.bis Límite de tamaño de archivo y responsabilidad por archivo
 
 Esta regla es obligatoria y se verifica en cada archivo Rust:
 
@@ -278,7 +279,7 @@ utils.rs
  └── transform_e()
 ```
 
-### Excepciones válidas
+#### Excepciones válidas
 
 Las únicas excepciones permitidas son:
 
@@ -293,7 +294,7 @@ Si una función auxiliar podría reutilizarse en más de un archivo:
 
 No se deja "flotando" dentro de otro archivo ni se duplica.
 
-### Nombre de archivo
+#### Nombre de archivo
 
 **Nombre de archivo = nombre de lo que exporta (en `snake_case`).**
 
@@ -325,7 +326,7 @@ Evitar `mod.rs` (o el archivo con el nombre del módulo) como contenedor de lóg
 
 `mod.rs` o `lib.rs` solamente puede utilizarse como barrel de `pub mod` y `pub use`, sin lógica propia.
 
-### Cuando un archivo se acerca o supera 200 líneas con código
+#### Cuando un archivo se acerca o supera 200 líneas con código
 
 Las estrategias de división correctas, en orden de preferencia:
 
@@ -347,7 +348,7 @@ Esta regla aplica a TODAS las capas:
 
 ---
 
-# 2. Regla de dependencias — Clean Architecture / Hexagonal
+## 2. Regla de dependencias — Clean Architecture / Hexagonal
 
 ```text
         ┌─────────────────────────────────────────┐
@@ -392,7 +393,7 @@ La infraestructura:
 - depende de dominio y aplicación;
 - implementa los `traits` definidos como puertos.
 
-### Prohibiciones en Rust
+#### Prohibiciones en Rust
 
 Prohibido:
 
@@ -429,7 +430,7 @@ Esas capas solamente:
 
 Prohibido el uso de `unwrap()`, `expect()` o `panic!` en rutas de ejecución que procesan datos de entrada o llamadas externas. Usar siempre `Result<T, DomainError>` con `thiserror`.
 
-### Mapeo
+#### Mapeo
 
 El mapeo entre:
 
@@ -445,7 +446,7 @@ Nunca al revés.
 
 ---
 
-# 3. Estructura de carpetas obligatoria (workspace Cargo raíz)
+## 3. Estructura de carpetas obligatoria (workspace Cargo raíz)
 
 La estructura interna se aplica módulo por módulo. El único manifiesto raíz de workspace es `Cargo.toml`; los cuatro backends son miembros de ese workspace, y los paquetes conservan manifiestos propios donde Cargo los requiere sin crear workspaces anidados. Los entrypoints, identidades, configuración y artefactos de despliegue de cada backend siguen separados. El siguiente esquema es conceptual: los nombres de aplicaciones y módulos se concretan según los contratos y decisiones aprobados.
 
@@ -594,7 +595,7 @@ Reforzar mediante reglas de visibilidad estricta de Rust:
 - El resto del árbol interno del crate debe ser `pub(crate)` o privado.
 - Usar herramientas de análisis estático como `cargo deny`, `cargo-modules` o `cargo-machete`.
 
-### Comunicación módulo → módulo
+#### Comunicación módulo → módulo
 
 Si módulo A necesita datos de módulo B de forma síncrona:
 
@@ -632,9 +633,9 @@ module-a → Redis de module-b
 
 ---
 
-# 4. Reglas de DDD
+## 4. Reglas de DDD
 
-## 4.1 Bounded Context primero
+### 4.1 Bounded Context primero
 
 Antes de escribir código:
 
@@ -651,7 +652,7 @@ No unificar artificialmente conceptos que realmente pertenecen a diferentes cont
 
 ---
 
-## 4.2 Entidades
+### 4.2 Entidades
 
 Las entidades tienen:
 
@@ -694,7 +695,7 @@ Prohibidos los setters genéricos públicos que permitan modificar arbitrariamen
 
 ---
 
-## 4.3 Value Objects
+### 4.3 Value Objects
 
 Los Value Objects deben ser:
 
@@ -721,11 +722,11 @@ No representar Value Objects como `String`, `i64` o `f64` sueltos dentro de las 
 
 ---
 
-## 4.4 Agregados
+### 4.4 Agregados
 
 Una raíz de agregado (`AggregateRoot`) es el único punto de entrada público para modificar su árbol de objetos internos.
 
-### Regla por defecto
+#### Regla por defecto
 
 Un caso de uso debe modificar **un solo agregado por transacción**.
 
@@ -750,7 +751,7 @@ en lugar de:
 Transacción gigante
 ```
 
-### Excepción
+#### Excepción
 
 Existen casos legítimos donde una misma transacción debe involucrar más de un agregado dentro del mismo límite transaccional.
 
@@ -768,7 +769,7 @@ Debe ser imposible dejar el agregado en un estado inválido desde fuera.
 
 ---
 
-## 4.5 Domain Events
+### 4.5 Domain Events
 
 Toda mutación de negocio relevante emite un Domain Event.
 
@@ -790,7 +791,7 @@ Los eventos son recolectados por el agregado y despachados por la aplicación de
 
 Esto se coordina con el Outbox Pattern de la sección 6.
 
-### Importante
+#### Importante
 
 Los:
 
@@ -820,7 +821,7 @@ Nunca serializar directamente el enum interno del dominio como contrato externo.
 
 ---
 
-## 4.6 Repositorios
+### 4.6 Repositorios
 
 La interfaz vive en:
 
@@ -856,7 +857,7 @@ Esos mecanismos pertenecen a adaptadores de infraestructura o adaptadores espec�
 
 ---
 
-## 4.7 Domain Services
+### 4.7 Domain Services
 
 Usar Domain Services solamente cuando una regla de negocio:
 
@@ -879,7 +880,7 @@ sin una responsabilidad clara y acotada.
 
 ---
 
-## 4.8 Anti-Corruption Layer (ACL)
+### 4.8 Anti-Corruption Layer (ACL)
 
 Cuando un módulo consume:
 
@@ -906,7 +907,7 @@ External Prost/JSON Model
 
 ---
 
-# 5. Reglas de Casos de Uso — Application Layer
+## 5. Reglas de Casos de Uso — Application Layer
 
 ### Regla principal
 
@@ -927,7 +928,7 @@ create_resource_use_case.rs
 delete_resource_use_case.rs
 ```
 
-### Firma estándar
+#### Firma estándar
 
 Un caso de uso:
 
@@ -940,7 +941,7 @@ Nunca expone directamente:
 - modelos `FromRow` de base de datos;
 - modelos de persistencia.
 
-### Responsabilidad
+#### Responsabilidad
 
 El caso de uso orquesta:
 
@@ -960,7 +961,7 @@ El caso de uso **NO contiene reglas de negocio propias**.
 
 Su responsabilidad es orquestar.
 
-### Errores
+#### Errores
 
 Utilizar enums de error tipados derivados con `thiserror`:
 
@@ -978,7 +979,7 @@ pub enum UseCaseError {
 
 Prohibido el uso de `panic!`, `unwrap()` o strings de error genéricos para representar errores de negocio.
 
-### Inyección de Dependencias
+#### Inyección de Dependencias
 
 Rust favorece la composición explícita sobre magia de frameworks:
 
@@ -997,7 +998,7 @@ impl ExecuteActionUseCase {
 
 El cableado se realiza en `module_config.rs`.
 
-### Idempotencia
+#### Idempotencia
 
 Todo caso de uso que reacciona a un evento externo debe ser idempotente.
 
@@ -1012,9 +1013,9 @@ o mecanismo equivalente para deduplicar.
 
 ---
 
-# 6. Base de datos
+## 6. Base de datos
 
-## 6.1 Propiedad de los datos
+### 6.1 Propiedad de los datos
 
 **Todos los módulos se conectan a una única base de datos PostgreSQL. Cada módulo es dueño exclusivo de su schema lógico, sus tablas y sus migraciones.** La base física es compartida; la propiedad lógica de los datos no.
 
@@ -1036,7 +1037,7 @@ evento NATS → proyección local de lectura
 
 ---
 
-## 6.2 Migraciones
+### 6.2 Migraciones
 
 Las migraciones deben estar versionadas por módulo.
 
@@ -1053,13 +1054,13 @@ infrastructure/
 Cada módulo mantiene su propia evolución de esquema gestionada con herramientas como `sqlx migrate` o `refinery`.
 Las migraciones se almacenan y ejecutan por módulo contra la misma base PostgreSQL, con identificadores/versionado y ownership inequívocos. El arranque o despliegue coordina su aplicación; ningún módulo modifica el schema o las tablas de otro.
 
-### Identificadores canónicos
+#### Identificadores canónicos
 
 Para ENSAMBRIA, UUID v7 es el identificador canónico predeterminado de entidades distribuidas. El backend dueño lo conserva sin traducción en persistencia, contratos y eventos. La identidad global de una persona y sus membresías por tenant son entidades/relaciones distintas bajo CORE. `BIGINT` solo puede añadirse como clave o índice local con evidencia medida; no se expone ni sustituye autorización. No dupliques IDs públicos sin necesidad documentada. Cada entidad tiene una única autoridad de generación (por defecto, la aplicación Rust propietaria); generación PostgreSQL solo tras verificar la versión exacta desplegada. UUIDs no son secretos ni capabilities. Las excepciones de formato requieren justificación explícita y pruebas de compatibilidad/autorización.
 
 ---
 
-## 6.3 Transacciones
+### 6.3 Transacciones
 
 La transacción tiene como límite por defecto el agregado.
 
@@ -1069,13 +1070,13 @@ Cruzar dos agregados del mismo módulo solamente se permite bajo las excepciones
 
 ---
 
-## 6.4 Outbox Pattern obligatorio
+### 6.4 Outbox Pattern obligatorio
 
 Para ENSAMBRIA, aplica [ENSAMBRIA_Transactional_Outbox_Inbox.md](ENSAMBRIA_Transactional_Outbox_Inbox.md) como guía especializada de ownership, contratos, publicación, consumo, retención, recuperación y aceptación. NATS JetStream es el mecanismo durable definido por la arquitectura del producto; NATS Core queda limitado a fan-out efímero. Mantén Outbox y el cambio de dominio en una única transacción local y la Inbox junto con el efecto local del consumidor; entrega al menos una vez, con confirmación durable antes de marcar como publicado y ACK posterior al commit del efecto. Los detalles operativos deben validarse contra la configuración real; no afirmes que existe infraestructura configurada solo porque esté definida.
 
 Para publicar eventos consistentemente con la escritura de DB:
 
-### Paso 1
+#### Paso 1
 
 Dentro de la MISMA transacción `sqlx::Transaction` que persiste el cambio de estado:
 
@@ -1085,7 +1086,7 @@ UPDATE / INSERT / DELETE en tablas de dominio
 INSERT en outbox_events
 ```
 
-### Paso 2
+#### Paso 2
 
 Un proceso / worker separado (tarea `tokio::spawn` dedicada o servicio relay):
 
@@ -1099,7 +1100,7 @@ NATS JetStream (async-nats)
 
 marca los eventos como enviados después de publicarlos correctamente.
 
-### Paso 3
+#### Paso 3
 
 Esto evita:
 
@@ -1115,7 +1116,7 @@ evento publicado + DB no guardada
 
 ---
 
-## 6.5 Repositorios
+### 6.5 Repositorios
 
 Los repositorios de infraestructura devuelven SIEMPRE:
 
@@ -1149,7 +1150,7 @@ infrastructure/persistence/sqlx/repositories/
 
 ---
 
-# 7. Redis — cache y lecturas
+## 7. Redis — cache y lecturas
 
 Redis se accede SIEMPRE mediante un trait de puerto de salida definido en:
 
@@ -1183,9 +1184,9 @@ domain/
 application/
 ```
 
-## Usos permitidos
+### Usos permitidos
 
-### Cache de lectura
+#### Cache de lectura
 
 Usar cache-aside:
 
@@ -1210,7 +1211,7 @@ TTL y ya
 
 ---
 
-## Modelos de lectura desnormalizados
+### Modelos de lectura desnormalizados
 
 Cuando una consulta necesita combinar información de varios agregados:
 
@@ -1234,7 +1235,7 @@ Esto corresponde a un enfoque de CQRS ligero.
 
 ---
 
-## Locks distribuidos
+### Locks distribuidos
 
 Permitidos para:
 
@@ -1248,7 +1249,7 @@ No implementar un mecanismo casero basado únicamente en `SETNX` sin expiración
 
 ---
 
-## Rate limiting
+### Rate limiting
 
 Redis puede utilizarse para:
 
@@ -1259,7 +1260,7 @@ Redis puede utilizarse para:
 
 ---
 
-## Prohibición
+### Prohibición
 
 Redis nunca debe ser la única fuente de verdad de datos críticos de negocio.
 
@@ -1279,7 +1280,7 @@ según el diseño.
 
 ---
 
-## Namespacing
+### Namespacing
 
 Las keys deben estar namespaced por módulo.
 
@@ -1297,9 +1298,9 @@ module-a:resource:123:metadata
 
 ---
 
-# 8. Eventos con NATS JetStream
+## 8. Eventos con NATS JetStream
 
-## 8.1 Contrato versionado
+### 8.1 Contrato versionado
 
 Cada evento de integración debe tener un schema explícito con `#[derive(Serialize, Deserialize)]`.
 
@@ -1331,7 +1332,7 @@ Nunca modificar silenciosamente el contrato existente.
 
 ---
 
-## 8.2 Naming
+### 8.2 Naming
 
 Subjects:
 
@@ -1359,7 +1360,7 @@ STREAM: MODULE_A_EVENTS
 
 ---
 
-## 8.3 Publisher
+### 8.3 Publisher
 
 El publisher se define como trait de puerto en:
 
@@ -1379,7 +1380,7 @@ Los casos de uso NUNCA importan directamente el cliente de NATS (`async_nats::Cl
 
 ---
 
-## 8.4 Subscriber
+### 8.4 Subscriber
 
 Cada handler entrante vive en:
 
@@ -1401,7 +1402,7 @@ Nunca ejecuta lógica de negocio directamente.
 
 ---
 
-## Idempotencia
+### Idempotencia de consumidores
 
 Todo consumidor debe ser idempotente.
 
@@ -1415,7 +1416,7 @@ o mecanismo equivalente en DB (ej. tabla `processed_events`) antes de ejecutar a
 
 ---
 
-## Ack manual
+### Ack manual
 
 No utilizar auto-ack para operaciones críticas.
 
@@ -1443,7 +1444,7 @@ process
 
 ---
 
-## Retry y Dead Letter
+### Retry y Dead Letter
 
 Cada consumidor debe definir:
 
@@ -1454,7 +1455,7 @@ Cada consumidor debe definir:
 
 ---
 
-## At-least-once
+### At-least-once
 
 La arquitectura debe asumir:
 
@@ -1472,7 +1473,7 @@ Por lo tanto, todos los consumidores deben diseñarse para tolerar mensajes dupl
 
 ---
 
-## JetStream vs Core NATS
+### JetStream vs Core NATS
 
 Para eventos que deben:
 
@@ -1494,7 +1495,7 @@ invalidación de cache en tiempo real
 
 ---
 
-## Comunicación síncrona
+### Comunicación síncrona
 
 La comunicación síncrona:
 
@@ -1524,9 +1525,9 @@ NATS JetStream (async-nats)
 
 ---
 
-# 9. BFF, REST y Frontend
+## 9. BFF, REST y Frontend
 
-## Frontend
+### Frontend
 
 El Frontend:
 
@@ -1540,7 +1541,7 @@ No debe duplicar reglas de negocio del backend.
 
 ---
 
-## REST / OpenAPI
+### REST / OpenAPI
 
 REST/OpenAPI es el contrato de entrada del BFF hacia el frontend.
 
@@ -1568,7 +1569,7 @@ No contienen lógica de negocio.
 
 ---
 
-# BFF
+## BFF
 
 El BFF es una capa de:
 
@@ -1596,7 +1597,7 @@ esa lógica pertenece al módulo correspondiente.
 
 ---
 
-## Responsabilidades técnicas permitidas
+### Responsabilidades técnicas permitidas
 
 El BFF puede realizar:
 
@@ -1611,7 +1612,7 @@ El cache del BFF nunca sustituye el cache de dominio del módulo.
 
 ---
 
-## Prohibiciones del BFF
+### Prohibiciones del BFF
 
 El BFF NO puede acceder directamente a:
 
@@ -1634,7 +1635,7 @@ contrato gRPC público (.proto)
 
 ---
 
-# Comunicación BFF → módulos
+## Comunicación BFF → módulos
 
 Cada módulo expone:
 
@@ -1682,7 +1683,7 @@ dirección de red (endpoint gRPC)
 
 ---
 
-## Diagrama
+### Diagrama
 
 ```text
 Frontend
@@ -1701,7 +1702,7 @@ Frontend
 
 ---
 
-## Comunicación entre módulos
+### Comunicación entre módulos
 
 La comunicación entre módulos:
 
@@ -1715,13 +1716,13 @@ module-a → module-b
 
 La comunicación módulo → módulo sigue:
 
-### Síncrona
+#### Síncrona
 
 ```text
 module-a → gRPC (tonic) → module-b
 ```
 
-### Asíncrona
+#### Asíncrona
 
 ```text
 module-a
@@ -1733,7 +1734,7 @@ module-b
 
 ---
 
-# 10. Preparación explícita para extracción a microservicios
+## 10. Preparación explícita para extracción a microservicios
 
 Los cuatro límites de backend ya son explícitos. Dentro de cada backend, una extracción futura de módulo debe seguir siendo selectiva, justificada y aproximadamente:
 
@@ -1755,7 +1756,7 @@ reescribir contratos
 
 Para ello:
 
-## 1. Cero imports internos cruzados
+### 1. Cero imports internos cruzados
 
 Nunca:
 
@@ -1766,7 +1767,7 @@ Nunca:
 
 ---
 
-## 2. Comunicación remota desde el día uno
+### 2. Comunicación remota desde el día uno
 
 La comunicación utiliza:
 
@@ -1793,7 +1794,7 @@ application
 
 ---
 
-## 3. Datos propios
+### 3. Datos propios
 
 Todos los módulos se conectan a la misma base PostgreSQL, y cada uno posee sus propios datos y schema:
 
@@ -1811,7 +1812,7 @@ shared tables / tables owned by another module
 
 ---
 
-## 4. Eventos versionados
+### 4. Eventos versionados
 
 Los eventos de integración ya deben estar:
 
@@ -1823,7 +1824,7 @@ El microservicio extraído simplemente se conecta al mismo sistema de eventos.
 
 ---
 
-## 5. Configuración por módulo
+### 5. Configuración por módulo
 
 Variables de entorno, feature flags y configuración deben estar aisladas por crate.
 
@@ -1837,7 +1838,7 @@ La configuración debe poder trasladarse con el módulo.
 
 ---
 
-## 6. Observabilidad por módulo
+### 6. Observabilidad por módulo
 
 Cada módulo debe tener:
 
@@ -1859,7 +1860,7 @@ según corresponda.
 
 ---
 
-## 7. Checklist de extracción
+### 7. Checklist de extracción
 
 Antes de extraer un módulo:
 
@@ -1881,7 +1882,7 @@ Si es así, la extracción es arquitectónicamente segura, sujeto a validar conf
 
 ---
 
-# 11. Shared Kernel — uso muy restringido
+## 11. Shared Kernel — uso muy restringido
 
 El crate `shared-kernel` SOLO contiene elementos verdaderamente universales y compartidos.
 
@@ -1922,7 +1923,7 @@ acoplamiento incorrecto.
 
 ---
 
-# 12. Observabilidad — logs, métricas y tracing
+## 12. Observabilidad — logs, métricas y tracing
 
 La instrumentación es obligatoria en TODA capa relevante:
 
@@ -1959,7 +1960,7 @@ Esta regla se aplica a **todos** los dominios, módulos, workers, BFF, integraci
 
 ---
 
-## Propagación de contexto
+### Propagación de contexto
 
 La propagación debe cubrir toda la cadena:
 
@@ -1981,7 +1982,7 @@ otro Module
 
 ---
 
-## OpenTelemetry
+### OpenTelemetry
 
 **OpenTelemetry** es el estándar de instrumentación.
 
@@ -2001,7 +2002,7 @@ Stack estándar:
 
 ---
 
-## Métricas segmentadas
+### Métricas segmentadas
 
 Las métricas deben segmentarse por:
 
@@ -2015,7 +2016,7 @@ Nunca depender únicamente de una métrica global del proceso.
 
 ---
 
-## Logging
+### Logging
 
 Prohibido utilizar:
 
@@ -2037,7 +2038,7 @@ emitido a través de `tracing::info!`, `tracing::warn!`, `tracing::error!`.
 
 ---
 
-## Campos mínimos
+### Campos mínimos
 
 Cada log/span debe incluir, cuando corresponda:
 
@@ -2058,7 +2059,7 @@ duration
 
 ---
 
-## Datos prohibidos
+### Datos prohibidos
 
 Nunca registrar:
 
@@ -2080,10 +2081,10 @@ antes de ser registrados (no usar `#[derive(Debug)]` ingenuo sobre structs que c
 
 ---
 
-# 12.1 Métricas mínimas obligatorias por capa
+## 12.1 Métricas mínimas obligatorias por capa
 
 | Capa | Métricas mínimas |
-|---|---|
+| --- | --- |
 | HTTP/REST (BFF) | `requests_total`, `requests_failed_total`, `request_duration`, `request_rate`, `status_codes`, `active_requests` |
 | gRPC (tonic) | `calls_total`, `calls_failed_total`, `call_duration`, `status_code`, `active_calls` |
 | Base de datos (sqlx) | `query_duration`, `query_errors`, `pool_size`, `active_connections`, `idle_connections`, `pool_wait_time` |
@@ -2093,7 +2094,7 @@ antes de ser registrados (no usar `#[derive(Debug)]` ingenuo sobre structs que c
 
 ---
 
-# 12.2 Latencia — nunca solo el promedio
+## 12.2 Latencia — nunca solo el promedio
 
 Medir siempre:
 
@@ -2115,21 +2116,21 @@ Toda operación crítica debe tener objetivos de latencia documentados y paramet
 
 ---
 
-# 13. SLO / SLA / SLI y Health Checks
+## 13. SLO / SLA / SLI y Health Checks
 
-## 13.1 SLI / SLO / Error Budget
+### 13.1 SLI / SLO / Error Budget
 
 Para toda operación crítica definir:
 
-### SLI
+#### SLI
 
 Qué se mide.
 
-### SLO
+#### SLO
 
 Cuál es el objetivo.
 
-### Error Budget
+#### Error Budget
 
 Cuánto margen de error se permite derivado del SLO.
 
@@ -2143,7 +2144,7 @@ Error rate: < X%
 
 Los valores anteriores son solamente ejemplos.
 
-### Prohibido inventar valores arbitrarios
+#### Prohibido inventar valores arbitrarios
 
 Si el proyecto todavía no tiene objetivos definidos:
 
@@ -2163,7 +2164,7 @@ Nunca hardcodear `"99.9%"` simplemente porque parece razonable.
 
 ---
 
-# 13.2 Health Checks
+## 13.2 Health Checks
 
 Implementar cuando corresponda:
 
@@ -2173,7 +2174,7 @@ readiness
 startup
 ```
 
-## Liveness
+### Liveness
 
 Determina únicamente si el proceso está vivo.
 
@@ -2181,7 +2182,7 @@ No debe depender de servicios externos.
 
 ---
 
-## Readiness
+### Readiness
 
 Determina si el servicio puede recibir tráfico.
 
@@ -2189,13 +2190,13 @@ Puede depender de dependencias críticas (PostgreSQL, Redis, NATS).
 
 ---
 
-## Startup
+### Startup
 
 Determina si el servicio ha terminado correctamente su proceso inicial de arranque (ejecución de migraciones, calentamiento de pools).
 
 ---
 
-## Prohibición
+### Prohibición de health checks superficiales
 
 No crear un health check que simplemente devuelva `200 OK` sin verificar el estado real necesario.
 
@@ -2210,7 +2211,7 @@ dependencias no críticas
 
 ---
 
-# 14. Testing — obligatorio, no opcional
+## 14. Testing — obligatorio, no opcional
 
 Mantener los siguientes niveles:
 
@@ -2230,7 +2231,7 @@ Ningún nivel sustituye completamente a otro.
 
 ---
 
-# 14.1 Unit Testing — Domain
+## 14.1 Unit Testing — Domain
 
 El dominio debe poder probarse con `cargo test`:
 
@@ -2260,7 +2261,7 @@ Probar obligatoriamente:
 
 ---
 
-# 14.2 Application Testing — Use Cases
+## 14.2 Application Testing — Use Cases
 
 Los casos de uso deben probarse usando la implementación real y sus adapters reales contra infraestructura aislada; no sustituyas puertos, repositorios o servicios por mocks, fakes, stubs o adapters en memoria.
 
@@ -2285,7 +2286,7 @@ Los tests deben verificar:
 
 ---
 
-# 14.3 Integration Testing
+## 14.3 Integration Testing
 
 Los adapters reales deben probarse contra infraestructura real o equivalente controlada.
 
@@ -2324,7 +2325,7 @@ Verificar:
 
 ---
 
-# 14.4 Contract Testing
+## 14.4 Contract Testing
 
 Todo contrato externo debe tener contract tests.
 
@@ -2342,7 +2343,7 @@ Los contratos versionados no deben romper consumidores existentes.
 
 ---
 
-# 14.5 End-to-End Testing
+## 14.5 End-to-End Testing
 
 Los flujos críticos deben probarse siguiendo la cadena completa:
 
@@ -2380,7 +2381,7 @@ contract tests
 
 ---
 
-# 15. Rendimiento y Pruebas de Carga
+## 15. Rendimiento y Pruebas de Carga
 
 Herramienta estándar para pruebas externas:
 
@@ -2427,21 +2428,21 @@ Prohibido utilizar producción para pruebas destructivas de carga.
 
 ---
 
-# 15.1 Perfiles de prueba de carga
+## 15.1 Perfiles de prueba de carga
 
-## Load Test
+### Load Test
 
 Carga esperada normal.
 
-## Stress Test
+### Stress Test
 
 Incrementar progresivamente la carga hasta encontrar el límite del sistema.
 
-## Spike Test
+### Spike Test
 
 Incrementos bruscos de tráfico.
 
-## Soak Test
+### Soak Test
 
 Carga sostenida durante un período prolongado para detectar:
 
@@ -2451,7 +2452,7 @@ Carga sostenida durante un período prolongado para detectar:
 - acumulación de mensajes en NATS;
 - crecimiento de latencia.
 
-## Breakpoint Test
+### Breakpoint Test
 
 Determinar el punto donde:
 
@@ -2463,7 +2464,7 @@ Determinar el punto donde:
 
 ---
 
-# 15.2 Performance Budgets
+## 15.2 Performance Budgets
 
 Definir budgets explícitos para:
 
@@ -2487,7 +2488,7 @@ Idealmente debe bloquearse el merge/deploy cuando el performance budget esté in
 
 ---
 
-# 16. Resiliencia
+## 16. Resiliencia
 
 Implementar cuando corresponda:
 
@@ -2506,7 +2507,7 @@ dead-letter queues/streams
 graceful degradation
 ```
 
-## Prohibiciones
+### Prohibiciones
 
 Nunca:
 
@@ -2538,7 +2539,7 @@ no debe tratarse como un error transitorio.
 
 ---
 
-# 16.1 Timeouts
+## 16.1 Timeouts
 
 Toda comunicación externa debe tener timeout explícito utilizando `tokio::time::timeout`.
 
@@ -2564,7 +2565,7 @@ configurables por entorno (platform::config)
 
 ---
 
-# 16.2 Retries
+## 16.2 Retries
 
 Los retries deben tener:
 
@@ -2585,7 +2586,7 @@ Un retry no debe convertir una dependencia degradada en una cascada de fallos.
 
 ---
 
-# 16.3 Circuit Breaker
+## 16.3 Circuit Breaker
 
 Usar circuit breaker cuando una dependencia externa pueda provocar:
 
@@ -2616,7 +2617,7 @@ Debe existir observabilidad de:
 
 ---
 
-# 16.4 Bulkhead
+## 16.4 Bulkhead
 
 Aislar recursos críticos:
 
@@ -2630,7 +2631,7 @@ Una operación lenta no debe bloquear necesariamente todas las demás.
 
 ---
 
-# 16.5 Graceful Shutdown
+## 16.5 Graceful Shutdown
 
 Todo servicio debe implementar graceful shutdown mediante `tokio::signal` (`SIGTERM`/`SIGINT`) y tokens de cancelación (`tokio_util::sync::CancellationToken`):
 
@@ -2646,7 +2647,7 @@ Nunca terminar abruptamente una operación crítica si puede evitarse.
 
 ---
 
-# 16.6 NATS JetStream Resilience
+## 16.6 NATS JetStream Resilience
 
 Los consumidores deben asumir:
 
@@ -2676,7 +2677,7 @@ Un mensaje nunca debe perderse silenciosamente.
 
 ---
 
-# 17. Chaos Engineering y Fault Injection
+## 17. Chaos Engineering y Fault Injection
 
 Implementar pruebas de resiliencia progresivamente.
 
@@ -2716,7 +2717,7 @@ Blast Radius
 
 ---
 
-## Fault Injection
+### Fault Injection
 
 Las pruebas deben validar que el sistema se comporta correctamente cuando una dependencia falla.
 
@@ -2741,7 +2742,7 @@ recovery strategy
 
 ---
 
-# 18. Alerting y Observabilidad de Extremo a Extremo
+## 18. Alerting y Observabilidad de Extremo a Extremo
 
 Crear alertas sobre **síntomas reales de negocio/usuario**, no únicamente sobre utilización de recursos.
 
@@ -2769,7 +2770,7 @@ alert fatigue
 
 ---
 
-## Trace de extremo a extremo
+### Trace de extremo a extremo
 
 Toda solicitud debe poder rastrearse mediante:
 
@@ -2801,13 +2802,13 @@ Debe ser posible investigar una operación completa en Grafana (Tempo + Loki + P
 
 ---
 
-# 19. Definition of Done
+## 19. Definition of Done
 
 El agente **NO debe considerar una implementación "completa" únicamente porque el código compile con `cargo build` o los tests unitarios pasen.**
 
 Antes de dar por terminada una funcionalidad, verificar:
 
-## Arquitectura
+### Arquitectura
 
 - [ ] El bounded context está correctamente identificado como Crate en el workspace.
 - [ ] La funcionalidad vive en el módulo/crate correcto.
@@ -2818,7 +2819,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Los adapters están en infraestructura implementando traits.
 - [ ] Los contratos públicos están definidos correctamente en `module_public_api.rs`.
 
-## SOLID
+### SOLID
 
 - [ ] SRP respetado: structs y funciones con una sola responsabilidad.
 - [ ] OCP respetado: extensión mediante `impl Trait`.
@@ -2826,7 +2827,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] ISP respetado: traits pequeños y específicos.
 - [ ] DIP respetado: inversión de dependencias con `Arc<dyn Trait>`.
 
-## Archivos
+### Archivos
 
 - [ ] Ningún archivo `.rs` supera 200 líneas con código, salvo excepción técnicamente justificada y documentada; ningún archivo supera el máximo absoluto de 300 líneas con código.
 - [ ] No existen archivos "bolsa" (`utils.rs`).
@@ -2834,7 +2835,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] El nombre del archivo coincide con su export principal en `snake_case`.
 - [ ] `mod.rs` o `lib.rs` solo contienen re-exports (`pub mod`, `pub use`), sin lógica.
 
-## DDD
+### DDD
 
 - [ ] Bounded Context definido.
 - [ ] Lenguaje ubicuo definido.
@@ -2845,7 +2846,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Domain Events definidos en enums para mutaciones relevantes.
 - [ ] ACL aplicada cuando se consume otro contexto o contratos gRPC externos.
 
-## Application
+### Application
 
 - [ ] Un caso de uso (struct + impl) por archivo.
 - [ ] Los casos de uso solamente orquestan.
@@ -2855,7 +2856,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Los errores están tipados con enums y `thiserror`.
 - [ ] Los consumidores externos son idempotentes.
 
-## Database
+### Database
 
 - [ ] Todos los módulos usan la misma base física PostgreSQL.
 - [ ] Cada módulo posee sus propios datos/schema.
@@ -2866,7 +2867,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Repositorios devuelven entidades de dominio reconstituidas.
 - [ ] `sqlx` y queries aisladas en infraestructura.
 
-## Redis
+### Redis
 
 - [ ] Redis está detrás de un trait `CachePort`.
 - [ ] TTL definido.
@@ -2875,7 +2876,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Redis no es fuente única de verdad.
 - [ ] Locks distribuidos implementados mediante mecanismos probados (Redlock).
 
-## NATS
+### NATS
 
 - [ ] Eventos versionados con structs `Serialize`/`Deserialize`.
 - [ ] Subjects correctamente nombrados en minúsculas y tiempo pasado.
@@ -2888,7 +2889,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Dead-letter strategy configurada.
 - [ ] Consumer lag observable en Prometheus.
 
-## gRPC
+### gRPC
 
 - [ ] `.proto` versionado compilado con `tonic-build`.
 - [ ] Contrato público expuesto en `infrastructure/grpc`.
@@ -2896,7 +2897,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] BFF conoce únicamente el contrato gRPC.
 - [ ] Comunicación síncrona módulo → módulo usa gRPC vía cliente `tonic`.
 
-## BFF
+### BFF sin lógica de negocio
 
 - [ ] Sin lógica de negocio.
 - [ ] Sin acceso directo a DB (`sqlx`).
@@ -2906,7 +2907,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Endpoints REST / OpenAPI (`axum` + `utoipa`) correctamente definidos.
 - [ ] Errores gRPC (`tonic::Status`) correctamente adaptados a `StatusCode` HTTP.
 
-## Observabilidad
+### Observabilidad
 
 - [ ] Logs estructurados con `tracing` (formato JSON en producción).
 - [ ] No existen secretos ni PII en logs (implementación manual de `Debug` cuando corresponda).
@@ -2916,14 +2917,14 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Métricas REST, gRPC, DB, Redis y NATS instrumentadas.
 - [ ] Latencias p50/p90/p95/p99 medidas.
 
-## Health
+### Health
 
 - [ ] Liveness implementado (sin dependencias externas).
 - [ ] Readiness implementado (con verificación de DB, Redis, NATS).
 - [ ] Startup check implementado cuando corresponde.
 - [ ] Dependencias críticas diferenciadas de las no críticas.
 
-## Testing
+### Testing
 
 - [ ] Unit tests en `#[cfg(test)]` ejecutables con `cargo test`.
 - [ ] Pruebas de casos de uso con adapters reales e infraestructura aislada; sin mocks, fakes, stubs ni fixtures.
@@ -2934,7 +2935,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Performance tests con `k6` y benchmarks con `criterion`.
 - [ ] Chaos tests cuando corresponda.
 
-## Calidad y Estilo Rust
+### Calidad y Estilo Rust
 
 - [ ] Pasa `cargo check` sin errores.
 - [ ] Pasa `cargo clippy --all-targets -- -D warnings` sin warnings.
@@ -2942,7 +2943,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] No contiene `unwrap()`, `expect()` o `panic!` en rutas de producción.
 - [ ] No contiene bloques `unsafe` sin documentación justificativa.
 
-## Performance
+### Performance
 
 - [ ] Load test con k6.
 - [ ] Stress test.
@@ -2952,7 +2953,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 - [ ] Performance budgets definidos.
 - [ ] No se ejecutaron pruebas destructivas en producción.
 
-## Resiliencia
+### Resiliencia
 
 - [ ] Timeouts explícitos con `tokio::time::timeout`.
 - [ ] Retries limitados con backoff y jitter.
@@ -2966,7 +2967,7 @@ Antes de dar por terminada una funcionalidad, verificar:
 
 ---
 
-# 19.1 Matriz de Verificación de Cobertura por Bounded Context
+## 19.1 Matriz de Verificación de Cobertura por Bounded Context
 
 Cada proyecto debe mantener una matriz equivalente adaptada a sus bounded contexts/módulos; indicar el crate propietario solo cuando estén separados.
 
@@ -2975,7 +2976,7 @@ Cada proyecto debe mantener una matriz equivalente adaptada a sus bounded contex
 Plantilla:
 
 | Bounded Context / Módulo (crate si está separado) | Entidades de Dominio | Command Handlers | Query Handlers | Suites de Prueba |
-|---|---|---|---|:---:|
+| --- | --- | --- | --- | :---: |
 | `module-a` | `<EntityA>, <EntityB>` | `<CommandA>, <CommandB>` | `<QueryA>, <QueryB>` | 🟢 / 🟡 / 🔴 |
 | `module-b` | `<EntityA>, <EntityB>` | `<CommandA>, <CommandB>` | `<QueryA>, <QueryB>` | 🟢 / 🟡 / 🔴 |
 | `module-c` | `<EntityA>, <EntityB>` | `<CommandA>, <CommandB>` | `<QueryA>, <QueryB>` | 🟢 / 🟡 / 🔴 |
@@ -2988,7 +2989,7 @@ No inventar módulos simplemente para llenar la tabla.
 
 ---
 
-# 20. Prohibiciones explícitas
+## 20. Prohibiciones explícitas
 
 Antes de entregar código Rust, verifica que NO hiciste ninguna de estas cosas:
 
@@ -3049,7 +3050,7 @@ Antes de entregar código Rust, verifica que NO hiciste ninguna de estas cosas:
 
 ---
 
-# 21. Instrucción final para el agente — Claude / Codex / Copilot / cualquier agente
+## 21. Instrucción final para el agente — Claude / Codex / Copilot / cualquier agente
 
 > Cuando generes código Rust para un proyecto que adopte esta arquitectura, aplica TODAS las reglas anteriores sin excepción.
 >
@@ -3088,7 +3089,7 @@ Antes de entregar código Rust, verifica que NO hiciste ninguna de estas cosas:
 
 ---
 
-# 22. Regla de adaptación al proyecto real
+## 22. Regla de adaptación al proyecto real
 
 Este documento combina principios de arquitectura reutilizables para Rust con una topología y un reparto de ownership **específicos de ENSAMBRIA**. DDD, Clean Architecture, Hexagonal, SOLID y las prácticas de límites modulares pueden servir como referencia para otros proyectos; los cuatro backends, sus dominios, contratos, tecnologías y decisiones de ENSAMBRIA no son defaults universales ni deben copiarse a otro sistema sin análisis y aprobación propios.
 
@@ -3126,7 +3127,7 @@ Resilience (tokio timeouts, retries, circuit breakers)
 Chaos Engineering
 ```
 
-### `PROJECT_RULES.md`
+#### `PROJECT_RULES.md`
 
 Contiene únicamente las decisiones específicas del proyecto:
 
@@ -3153,7 +3154,7 @@ No mezcles en una norma reusable decisiones específicas de ENSAMBRIA ni present
 
 ---
 
-# 23. Regla de prioridad arquitectónica
+## 23. Regla de prioridad arquitectónica
 
 Cuando exista conflicto entre:
 
@@ -3182,7 +3183,7 @@ Nunca convertir una excepción puntual en una nueva regla implícita.
 
 ---
 
-# 24. Principio final
+## 24. Principio final
 
 ENSAMBRIA tiene cuatro backends independientes; cada uno conserva los límites de un monolito modular:
 
@@ -3224,13 +3225,13 @@ La arquitectura permite evolucionar contratos y despliegues sin compartir códig
 
 ---
 
-# FIN DEL CONTRATO DE ARQUITECTURA
+## FIN DEL CONTRATO DE ARQUITECTURA
 
-## Higiene documental del repositorio
+### Higiene documental del repositorio
 
 Está prohibido crear archivos o documentos Markdown innecesarios, duplicados o sin un propósito verificable dentro de la arquitectura, un requisito o un entregable. Reutiliza y actualiza la documentación existente cuando corresponda. El `README.md` principal debe limitarse a presentar ENSAMBRIA, comunicar su estado real, resumir la arquitectura y las capacidades pertinentes, ofrecer requisitos/instrucciones que hayan sido verificadas y enlazar la documentación detallada. No debe acumular contratos extensos, detalles internos que pertenecen a otros documentos, contenido especulativo ni información que no sea necesaria para orientar sobre el proyecto.
 
-## Flujo de ramas y revisión
+### Flujo de ramas y revisión
 
 Desde Fase 0, GitHub es el centro de calidad, seguridad, colaboración, trazabilidad y entrega. `main` debe protegerse con Ruleset/Branch Protection; todo cambio entra por Pull Request y no se permiten push directo, force-push ni eliminación. Se requieren checks obligatorios verdes, resolución de conversaciones y rama actualizada con `main` o merge queue equivalente. Las limitaciones de permisos o del plan de GitHub se registran como bloqueos, no como protección cumplida.
 

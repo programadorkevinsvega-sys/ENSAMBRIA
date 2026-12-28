@@ -1,8 +1,12 @@
-use std::{env, error::Error, io, net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
+use std::{
+    env, error::Error, fs, io, net::SocketAddr, path::PathBuf, str::FromStr, sync::Arc,
+    time::Duration,
+};
 
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_platform::{
     core_authentication::CoreAuthenticationClient,
+    grpc_security::{GrpcListenerSecurity, listener_security},
     http::{PlatformHttpState, serve},
     product_catalog::ProductCatalog,
     product_catalog_rpc::ProductCatalogRpc,
@@ -18,6 +22,22 @@ use tonic::transport::{Certificate, Identity, Server, ServerTlsConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let environment = env::var("ENSAMBRIA_ENV")
+        .map_err(|_| io::Error::other("ENSAMBRIA_ENV is required for PLATFORM startup"))?;
+    let insecure_flag = optional_env("ENSAMBRIA_DEV_INSECURE_GRPC")?;
+    let listen_address = env::var("PLATFORM_GRPC_LISTEN_ADDRESS")
+        .map_err(|_| io::Error::other("PLATFORM_GRPC_LISTEN_ADDRESS is required"))?
+        .parse::<SocketAddr>()?;
+    let security = listener_security(
+        &environment,
+        insecure_flag.as_deref(),
+        listen_address,
+        optional_path("PLATFORM_GRPC_SERVER_CERT_FILE")?,
+        optional_path("PLATFORM_GRPC_SERVER_KEY_FILE")?,
+        optional_path("PLATFORM_GRPC_CLIENT_CA_CERT_FILE")?,
+    )
+    .map_err(|error| io::Error::other(error.to_string()))?;
+
     let product_pool = module_pool(
         "platform_product_catalog_runtime",
         "PLATFORM_PRODUCT_CATALOG_DATABASE_URL",
@@ -36,10 +56,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         "PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_MAX_CONNECTIONS",
     )
     .await?;
-    let listen_address = env::var("PLATFORM_GRPC_LISTEN_ADDRESS")
-        .map_err(|_| io::Error::other("PLATFORM_GRPC_LISTEN_ADDRESS is required"))?
-        .parse::<SocketAddr>()?;
-
     let http_listen_address = env::var("PLATFORM_HTTP_LISTEN_ADDRESS")
         .map_err(|_| io::Error::other("PLATFORM_HTTP_LISTEN_ADDRESS is required"))?
         .parse::<SocketAddr>()?;
@@ -66,52 +82,35 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let http_state = PlatformHttpState::new(subscriptions, core_authentication);
     let http_task = tokio::spawn(serve(http_listen_address, http_state));
 
-    // gRPC server: mutual TLS when all three cert vars are present, dev plaintext
-    // on a loopback listener when none are set, error on any partial configuration.
-    let platform_grpc_tls = {
-        let cert_file = env::var("PLATFORM_GRPC_SERVER_CERT_FILE").ok();
-        let key_file = env::var("PLATFORM_GRPC_SERVER_KEY_FILE").ok();
-        let ca_file = env::var("PLATFORM_GRPC_CLIENT_CA_CERT_FILE").ok();
-        match (cert_file, key_file, ca_file) {
-            (None, None, None) => {
-                if !listen_address.ip().is_loopback() {
-                    return Err(io::Error::other(
-                        "PLATFORM_GRPC_LISTEN_ADDRESS must be a loopback address when no TLS certificates are configured",
-                    ).into());
-                }
-                tracing::warn!(
-                    event = "platform.grpc.dev_plaintext_listener_enabled",
-                    component = "backend-platform",
-                    operation = "grpc.listen",
-                    listen_address = %listen_address,
-                    result = "development_only_plaintext"
-                );
-                None
-            }
-            (Some(cert), Some(key), Some(ca)) => {
-                let server_certificate = std::fs::read(cert)?;
-                let server_key = std::fs::read(key)?;
-                let client_ca_certificate = std::fs::read(ca)?;
-                Some(
-                    ServerTlsConfig::new()
-                        .identity(Identity::from_pem(server_certificate, server_key))
-                        .client_ca_root(Certificate::from_pem(client_ca_certificate))
-                        .client_auth_optional(false),
-                )
-            }
-            _ => {
-                return Err(io::Error::other(
-                    "PLATFORM gRPC TLS requires all three: PLATFORM_GRPC_SERVER_CERT_FILE, PLATFORM_GRPC_SERVER_KEY_FILE and PLATFORM_GRPC_CLIENT_CA_CERT_FILE",
-                ).into());
-            }
+    let platform_grpc_tls = match security {
+        GrpcListenerSecurity::DevelopmentPlaintext => {
+            tracing::warn!(
+                event = "platform.grpc.dev_plaintext_listener_enabled",
+                component = "backend-platform",
+                operation = "grpc.listen",
+                listen_address = %listen_address,
+                result = "development_only_plaintext"
+            );
+            None
         }
+        GrpcListenerSecurity::MutualTls {
+            server_certificate,
+            server_key,
+            client_ca_certificate,
+        } => Some(platform_server_tls_config(
+            &server_certificate,
+            &server_key,
+            &client_ca_certificate,
+        )?),
     };
     let listener = TcpListener::bind(listen_address).await?;
     let bound_address = listener.local_addr()?;
     eprintln!("event=platform.product_catalog.started address={bound_address}");
     let mut server = Server::builder();
     if let Some(tls) = platform_grpc_tls {
-        server = server.tls_config(tls)?;
+        server = server
+            .tls_config(tls)
+            .map_err(|_| io::Error::other("PLATFORM gRPC TLS material is invalid"))?;
     }
     let grpc = server
         .add_service(ProductCatalogServer::new(ProductCatalogRpc::new(catalog)))
@@ -132,6 +131,46 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     };
     result?;
     Ok(())
+}
+
+fn optional_env(name: &'static str) -> Result<Option<String>, io::Error> {
+    match env::var(name) {
+        Ok(value) if value.trim().is_empty() => Err(io::Error::other(format!(
+            "{name} must not be empty when configured"
+        ))),
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => {
+            Err(io::Error::other(format!("{name} is not valid Unicode")))
+        }
+    }
+}
+
+fn optional_path(name: &'static str) -> Result<Option<PathBuf>, io::Error> {
+    optional_env(name).map(|value| value.map(PathBuf::from))
+}
+
+fn read_tls_file(path: &std::path::Path, variable: &'static str) -> Result<Vec<u8>, io::Error> {
+    fs::read(path)
+        .map_err(|_| io::Error::other(format!("configured {variable} file could not be read")))
+}
+
+fn platform_server_tls_config(
+    server_certificate_path: &std::path::Path,
+    server_key_path: &std::path::Path,
+    client_ca_certificate_path: &std::path::Path,
+) -> Result<ServerTlsConfig, io::Error> {
+    let server_certificate =
+        read_tls_file(server_certificate_path, "PLATFORM_GRPC_SERVER_CERT_FILE")?;
+    let server_key = read_tls_file(server_key_path, "PLATFORM_GRPC_SERVER_KEY_FILE")?;
+    let client_ca_certificate = read_tls_file(
+        client_ca_certificate_path,
+        "PLATFORM_GRPC_CLIENT_CA_CERT_FILE",
+    )?;
+    Ok(ServerTlsConfig::new()
+        .identity(Identity::from_pem(server_certificate, server_key))
+        .client_ca_root(Certificate::from_pem(client_ca_certificate))
+        .client_auth_optional(false))
 }
 
 async fn module_pool(
@@ -205,5 +244,90 @@ async fn shutdown_signal() {
                 error = %error,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_server_tls_config;
+    use std::{fs, io, path::PathBuf, process::Command};
+    use tonic::transport::Server;
+
+    struct TemporaryTlsMaterial(PathBuf);
+
+    impl TemporaryTlsMaterial {
+        fn generate() -> Self {
+            let directory = std::env::temp_dir().join(format!(
+                "ensambria-platform-tls-test-{}",
+                uuid::Uuid::now_v7()
+            ));
+            fs::create_dir(&directory).expect("temporary TLS directory must be created");
+            let certificate = directory.join("service.crt");
+            let key = directory.join("service.key");
+            let status = Command::new("openssl")
+                .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout"])
+                .arg(&key)
+                .arg("-out")
+                .arg(&certificate)
+                .args(["-subj", "/CN=localhost", "-days", "1"])
+                .output()
+                .expect("OpenSSL must be available for ephemeral TLS test material");
+            assert!(
+                status.status.success(),
+                "OpenSSL could not generate test TLS material"
+            );
+            Self(directory)
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+    }
+
+    impl Drop for TemporaryTlsMaterial {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn complete_valid_tls_material_configures_mandatory_client_authentication() {
+        let material = TemporaryTlsMaterial::generate();
+        let tls = platform_server_tls_config(
+            &material.path("service.crt"),
+            &material.path("service.key"),
+            &material.path("service.crt"),
+        )
+        .expect("complete TLS files must load");
+
+        Server::builder()
+            .tls_config(tls)
+            .expect("valid certificate, private key and client CA must configure mTLS");
+    }
+
+    #[test]
+    fn invalid_tls_material_fails_closed_without_disclosing_file_contents() {
+        let material = TemporaryTlsMaterial::generate();
+        fs::write(material.path("service.key"), b"not a private key")
+            .expect("invalid test key must be written");
+        let result = platform_server_tls_config(
+            &material.path("service.crt"),
+            &material.path("service.key"),
+            &material.path("service.crt"),
+        )
+        .and_then(|tls| {
+            Server::builder()
+                .tls_config(tls)
+                .map(|_| ())
+                .map_err(|_| io::Error::other("PLATFORM gRPC TLS material is invalid"))
+        });
+
+        assert!(result.is_err());
+        assert!(
+            !result
+                .unwrap_err()
+                .to_string()
+                .contains("not a private key")
+        );
     }
 }

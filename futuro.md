@@ -410,7 +410,7 @@ Conservar las decisiones de arquitectura ya establecidas:
 - Los cuatro backends como unidades de ejecución independientes.
 - Ownership de datos separado por dominio y backend.
 - PostgreSQL física compartida conforme al modelo aprobado.
-- Un pool compartido por proceso/backend, no un pool arbitrario por módulo.
+- Un pool SQLx y usuario PostgreSQL independiente por módulo propietario, incluso en módulos co-residentes; solo las contraseñas pueden coincidir.
 - RLS en las tablas que requieren aislamiento por tenant.
 - Contexto de seguridad transaccional.
 - UUID v7 como identificador canónico cuando así está establecido.
@@ -419,7 +419,7 @@ Conservar las decisiones de arquitectura ya establecidas:
 - NATS Core para fan-out efímero cuando corresponda.
 - gRPC y Protobuf para contratos internos autorizados.
 
-Los BFF independientes que sean procesos separados tendrán su propio ciclo de vida y recursos de conexión. No deben crear pools por módulo interno.
+Cada módulo propietario crea su pool e identidad desde el composition root que lo ejecuta; un BFF que no posee datos de dominio no crea pool. Los procesos separados tienen lifecycle independiente y conservan la identidad del módulo propietario correspondiente.
 
 No crear una base de datos independiente por industria como requisito obligatorio.
 
@@ -778,7 +778,7 @@ No confundas una arquitectura documentada con una plataforma ya implementada.
 
 ---
 
-# DIRECTIVA FINAL
+## DIRECTIVA FINAL
 
 La visión que debe guiar todas las decisiones es la siguiente:
 
@@ -789,7 +789,6 @@ ENSAMBRIA no debe convertirse en una aplicación gigantesca que intenta atender 
 Debe convertirse en una plataforma desde la que se puedan construir, operar, evolucionar y comercializar aplicaciones SaaS independientes, especializadas y escalables.
 
 La reutilización tecnológica debe reducir duplicación sin sacrificar independencia comercial, especialización de dominio, seguridad ni calidad.
-
 
 ## 20. ARQUITECTURA FÍSICA DE CARPETAS Y ORGANIZACIÓN DEL MONOREPO
 
@@ -1130,19 +1129,19 @@ Reglas:
 
 La estructura física debe reflejar estos límites:
 
-**CORE**
+#### CORE
 
 Contiene los módulos cuya autoridad corresponde al núcleo de la plataforma: identidad, autenticación, autorización central, tenancy, contexto de seguridad, organizaciones y demás capacidades centrales ratificadas.
 
-**BUSINESS**
+#### BUSINESS
 
 Contiene CRM, operaciones empresariales, workforce, servicios, agenda y capacidades verticales según el ownership vigente. Beauty & Wellness debe mantenerse como primer vertical funcional.
 
-**PLATFORM**
+#### PLATFORM
 
 Contiene administración global, catálogo de productos SaaS, planes, suscripciones, facturación SaaS, políticas comerciales y configuración central de productos.
 
-**PUBLIC**
+#### PUBLIC
 
 Contiene discovery, directorios, perfiles públicos autorizados y proyecciones públicas.
 
@@ -1386,7 +1385,7 @@ La arquitectura de carpetas se considerará definida cuando:
 El informe debe incluir una tabla con:
 
 | Elemento | Ruta objetivo | Responsabilidad | Propietario | Estado actual |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Backend CORE | `apps/backends/core/` | Ejecución y composición de CORE | CORE | Verificar |
 | Backend BUSINESS | `apps/backends/business/` | Ejecución y composición de BUSINESS | BUSINESS | Verificar |
 | Backend PLATFORM | `apps/backends/platform/` | Ejecución y composición de PLATFORM | PLATFORM | Verificar |
@@ -1405,24 +1404,20 @@ apps/
 
 Los cuatro backends ejecutables, los BFF de productos y los frontends.
 
-
 Capa de dominio
 crates/
 
 Los módulos Rust organizados por ownership: CORE, BUSINESS, PLATFORM y PUBLIC.
-
 
 Contratos e integración
 contracts/ y database/
 
 Protobuf, OpenAPI, schemas y migraciones con propietarios definidos.
 
-
 Reutilización y operación
 packages/, config/, deploy/ y tests/
 
 Librerías técnicas, configuración, despliegues y verificaciones.
-
 
 **La estructura física debe ser una consecuencia directa de la arquitectura aprobada. No debes adaptar la arquitectura de dominio a la comodidad de las carpetas existentes. Tampoco debes reorganizar todo el código sin una justificación, una matriz de impacto y una fase autorizada.**
 

@@ -66,6 +66,38 @@ async fn healthcheck_cli_requires_liveness_and_readiness_without_database_config
         .expect("health server must stop cleanly");
 }
 
+#[test]
+fn core_process_rejects_staging_plaintext_when_development_flag_is_inherited() {
+    let output = Command::new(env!("CARGO_BIN_EXE_core"))
+        .env(
+            "DATABASE_URL",
+            "postgres://core_identity_auth_runtime:invalid@127.0.0.1:5432/ensambria_test",
+        )
+        .env(
+            "CORE_TENANCY_DATABASE_URL",
+            "postgres://core_tenancy_runtime:invalid@127.0.0.1:5432/ensambria_test",
+        )
+        .env("CORE_DATABASE_MAX_CONNECTIONS", "1")
+        .env("CORE_TENANCY_DATABASE_MAX_CONNECTIONS", "1")
+        .env("ENSAMBRIA_ENV", "staging")
+        .env("ENSAMBRIA_DEV_INSECURE_GRPC", "1")
+        .env("CORE_GRPC_LISTEN_ADDRESS", "127.0.0.1:22081")
+        .env("CORE_HEALTH_LISTEN_ADDRESS", "127.0.0.1:22080")
+        .env("CORE_HEALTH_CHECK_INTERVAL_MS", "100")
+        .env("CORE_HEALTH_CHECK_TIMEOUT_MS", "100")
+        .env("CORE_METRICS_LISTEN_ADDRESS", "127.0.0.1:22082")
+        .output()
+        .expect("CORE startup process must run");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("CORE gRPC plaintext requires ENSAMBRIA_ENV=development"));
+    assert!(
+        !stderr.contains("invalid@"),
+        "startup error must not expose credentials"
+    );
+}
+
 async fn run_healthcheck(address: String) -> std::process::Output {
     tokio::task::spawn_blocking(move || {
         Command::new(env!("CARGO_BIN_EXE_core"))

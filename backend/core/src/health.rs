@@ -95,6 +95,37 @@ impl DatabaseHealthCheckError {
     }
 }
 
+pub struct DatabaseDependencyHealthCheckError {
+    pub dependency: &'static str,
+    source: DatabaseHealthCheckError,
+}
+
+impl std::fmt::Debug for DatabaseDependencyHealthCheckError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DatabaseDependencyHealthCheckError")
+            .field("dependency", &self.dependency)
+            .field("source", &self.source)
+            .finish()
+    }
+}
+
+impl std::fmt::Display for DatabaseDependencyHealthCheckError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} dependency is not ready: {}",
+            self.dependency, self.source
+        )
+    }
+}
+
+impl std::error::Error for DatabaseDependencyHealthCheckError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 pub async fn check_database(
     pool: &PgPool,
     check_timeout: Duration,
@@ -104,6 +135,18 @@ pub async fn check_database(
         Ok(Err(source)) => Err(DatabaseHealthCheckError::from_source(source)),
         Err(_) => Err(DatabaseHealthCheckError::timeout()),
     }
+}
+
+pub async fn check_required_database_pools(
+    pools: &[(&'static str, &PgPool)],
+    check_timeout: Duration,
+) -> Result<(), DatabaseDependencyHealthCheckError> {
+    for (dependency, pool) in pools {
+        check_database(pool, check_timeout)
+            .await
+            .map_err(|source| DatabaseDependencyHealthCheckError { dependency, source })?;
+    }
+    Ok(())
 }
 
 pub async fn initialize_health_status(reporter: &HealthReporter) {
@@ -119,7 +162,8 @@ pub async fn initialize_health_status(reporter: &HealthReporter) {
 }
 
 pub async fn monitor_database_readiness(
-    pool: PgPool,
+    identity_pool: PgPool,
+    tenancy_pool: PgPool,
     reporter: HealthReporter,
     check_interval: Duration,
     check_timeout: Duration,
@@ -143,7 +187,13 @@ pub async fn monitor_database_readiness(
                     correlation_id = %correlation_id,
                     trace_id = %trace_id.simple()
                 );
-                match check_database(&pool, check_timeout).instrument(span).await {
+                match check_required_database_pools(
+                    &[
+                        ("core_identity_auth", &identity_pool),
+                        ("core_tenancy", &tenancy_pool),
+                    ],
+                    check_timeout,
+                ).instrument(span).await {
                     Ok(()) => {
                         record_database_health_check(true, started_at.elapsed().as_secs_f64());
                         reporter.set_service_status(READINESS_SERVICE, ServingStatus::Serving).await;
@@ -154,6 +204,7 @@ pub async fn monitor_database_readiness(
                                 component = "backend-core",
                                 operation = "readiness.check",
                                 dependency = "postgresql",
+                                dependencies = "core_identity_auth,core_tenancy",
                                 correlation_id = %correlation_id,
                                 trace_id = %trace_id.simple(),
                                 result = "ready",
@@ -171,11 +222,12 @@ pub async fn monitor_database_readiness(
                             component = "backend-core",
                             operation = "readiness.check",
                             dependency = "postgresql",
+                            failed_dependency = error.dependency,
                             correlation_id = %correlation_id,
                             trace_id = %trace_id.simple(),
                             result = "not_ready",
-                            failure_class = error.failure_kind.as_str(),
-                            sqlstate = error.sqlstate.as_deref().unwrap_or(""),
+                            failure_class = error.source.failure_kind.as_str(),
+                            sqlstate = error.source.sqlstate.as_deref().unwrap_or(""),
                             dependency_duration_ms = started_at.elapsed().as_millis() as u64
                         );
                         last_readiness = Some(false);

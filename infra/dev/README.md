@@ -34,12 +34,12 @@ PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL=postgres://platform_commercial_policie
 PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL=postgres://platform_saas_subscriptions_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 PLATFORM_TENANT_ONBOARDING_DATABASE_URL=postgres://platform_tenant_onboarding_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 
-# Health/metrics/gRPC de CORE en claro (listener solo acepta loopback sin certs)
+# Health/metrics/gRPC de CORE en claro (requiere entorno development, flag explícita y loopback)
 CORE_HEALTH_LISTEN_ADDRESS=127.0.0.1:22080
 CORE_HEALTH_CHECK_INTERVAL_MS=5000
 CORE_HEALTH_CHECK_TIMEOUT_MS=3000
 CORE_METRICS_LISTEN_ADDRESS=127.0.0.1:22082
-CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081   # sin CORE_GRPC_*_FILE => modo dev claro
+CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081   # plaintext explícito solo en development + flag abajo
 
 # Servicio de identidad de CORE (requerido por el listener gRPC)
 # Genera claves hex de 32 bytes para desarrollo; NO las uses fuera de dev.
@@ -48,7 +48,7 @@ CORE_MFA_ENCRYPTION_KEY_HEX=1111111111111111111111111111111111111111111111111111
 CORE_AUTH_RATE_LIMIT_SECRET_HEX=2222222222222222222222222222222222222222222222222222222222222222
 CORE_PUBLIC_BASE_URL=http://127.0.0.1:22080   # http loopback permitido solo en dev
 
-# PLATFORM: listeners propios (gRPC en claro sin PLATFORM_GRPC_*_FILE y loopback)
+# PLATFORM: listeners propios (plaintext explícito solo en development + loopback)
 PLATFORM_GRPC_LISTEN_ADDRESS=127.0.0.1:22090
 PLATFORM_HTTP_LISTEN_ADDRESS=127.0.0.1:22190
 
@@ -80,16 +80,18 @@ CORE_SMTP_FROM_ADDRESS=dev@example.test
   URLs `tls://`; con `nats://` claro conecta sin TLS.
 - Redis: URL directa sin TLS/ACL; `business-runtime` además degrada a
   PostgreSQL si Redis no está disponible.
-- gRPC CORE: sin variables `CORE_GRPC_*_FILE` el listener arranca en claro y
-  solo se admite en una dirección loopback; con el trío completo de
-  certificados mantiene mTLS (modo staging). El listener requiere además la
+- gRPC CORE: el listener solo arranca en claro cuando `ENSAMBRIA_ENV=development`,
+  `ENSAMBRIA_DEV_INSECURE_GRPC=1`, no hay rutas de certificados y la dirección
+  es loopback; con el trío completo de certificados mantiene mTLS. Certificados
+  parciales y plaintext en staging/producción provocan error de arranque. El listener requiere además la
   configuración del servicio de identidad (`CORE_MFA_ENCRYPTION_KEY_*`,
   `CORE_AUTH_RATE_LIMIT_SECRET_HEX`, `CORE_PUBLIC_BASE_URL`); en desarrollo la
   base pública acepta `http://` únicamente con host loopback.
 - PLATFORM: expone `PLATFORM_GRPC_LISTEN_ADDRESS` y
-  `PLATFORM_HTTP_LISTEN_ADDRESS`; sin `PLATFORM_GRPC_*_FILE` el listener gRPC
-  arranca en claro y solo se admite en loopback. Con el trío completo de
-  certificados mantiene mTLS.
+  `PLATFORM_HTTP_LISTEN_ADDRESS`; el listener gRPC solo arranca en claro con
+  `ENSAMBRIA_ENV=development`, `ENSAMBRIA_DEV_INSECURE_GRPC=1`, sin rutas de
+  certificados y en loopback. Con el trío completo de certificados mantiene
+  mTLS; certificados parciales y plaintext fuera de desarrollo fallan cerrados.
 - PLATFORM→CORE: un endpoint `http://` solo se acepta con
   `ENSAMBRIA_DEV_INSECURE_GRPC=1` y host loopback; sin bandera o con host no
   loopback la configuración se rechaza.

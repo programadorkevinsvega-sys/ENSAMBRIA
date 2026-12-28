@@ -28,7 +28,7 @@ La verificación ejecutada fue `cargo metadata --no-deps --format-version 1`. Fa
 
 ### Dirección de dependencias y composición
 
-- Cada módulo conserva sus capas Domain, Application, Adapters e Infrastructure. Domain no depende de capas externas ni de otro módulo. Application depende de Domain y define puertos/casos de uso. Adapters implementa los puertos y puede depender de contratos estables y bibliotecas técnicas neutrales. Infrastructure/composition root construye el grafo, configura el pool por proceso y conecta adapters sin trasladar reglas de dominio.
+- Cada módulo conserva sus capas Domain, Application, Adapters e Infrastructure. Domain no depende de capas externas ni de otro módulo. Application depende de Domain y define puertos/casos de uso. Adapters implementa los puertos y puede depender de contratos estables y bibliotecas técnicas neutrales. Infrastructure/composition root construye el grafo, configura un pool SQLx con usuario PostgreSQL propio por cada módulo propietario, incluso si varios módulos comparten proceso, y conecta adapters sin trasladar reglas de dominio.
 - Un módulo consume otro módulo o backend únicamente por su contrato publicado; se prohíben imports de implementación, consultas a tablas ajenas y joins entre schemas de ownership distinto.
 - Las bibliotecas compartidas se limitan a primitivas técnicas sin modelos/reglas de negocio. Los crates de contrato pertenecen a los bounded contexts propietarios y no contienen lógica de dominio ajena.
 - Los BFF y frontends dependen de contratos HTTP/OpenAPI o gRPC autorizados, nunca de repositorios, tablas, NATS, Redis ni lógica interna del módulo.
@@ -69,7 +69,6 @@ La selección entre workspace virtual y paquete raíz con target legítimo se re
 - [Requerimiento ENSAMBRIA](../requerimiento.md)
 - [Contrato de arquitectura](../../ARCHITECTURE_RULES.md)
 - [Registro de Fase 0](../registro-fase-0-descubrimiento-arquitectura.md)
-
 
 ## Enmienda normativa — granularidad de crate por módulo (ADR-0012)
 

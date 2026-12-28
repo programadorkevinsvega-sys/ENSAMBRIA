@@ -11,7 +11,7 @@ Promover persistencia PostgreSQL segura, aislada y dimensionada con evidencia, c
 
 ## Alcance
 
-Pool por proceso, presupuesto de conexiones, credenciales, migraciones, transacciones, RLS, permisos, timeouts, workers y pruebas de persistencia.
+Pool SQLx y usuario PostgreSQL por módulo propietario, presupuesto agregado de conexiones, credenciales, migraciones, transacciones, RLS, permisos, timeouts, workers y pruebas de persistencia.
 
 ## Cuándo activarla
 
@@ -34,7 +34,7 @@ Pool por proceso, presupuesto de conexiones, credenciales, migraciones, transacc
 Antes de tocar persistencia:
 
 1. Confirma fase, proceso/backend y módulo propietario; lee [AGENTS.md](../../../AGENTS.md), [ARCHITECTURE_RULES.md](../../../ARCHITECTURE_RULES.md), la guía PostgreSQL completa, requisitos de fase y ADR/contratos aprobados pertinentes.
-2. Mapea la única base compartida a schemas/migraciones por owner, roles migrator/runtime, grants mínimos, pool por proceso y la condición de RLS. Define cómo una credencial/tenant ajeno será denegado; documentar RLS o aislamiento no demuestra enforcement. En Fase 0 no muevas tablas legacy: verifica el inventario SQL, expande DDL dinámico y valida owners/ACL/membresías/policies en los catálogos PostgreSQL.
+2. Mapea la única base compartida a schemas/migraciones por owner, roles migrator/runtime, grants mínimos y un pool SQLx/usuario runtime independiente por módulo propietario, incluso para módulos co-residentes. Define cómo una credencial/tenant ajeno será denegado; documentar RLS o aislamiento no demuestra enforcement. En Fase 0 no muevas tablas legacy: verifica el inventario SQL, expande DDL dinámico y valida owners/ACL/membresías/policies en los catálogos PostgreSQL.
 3. Vincula cada control a PostgreSQL real y a pruebas negativas de acceso entre tenants/dominos, fuga de contexto al reutilizar conexión, rollback, timeout/concurrencia y recuperación según aplique. Reporta versiones, comandos, resultados y evidencia.
 4. No infieras aprobación de ADR ni configures valores ilustrativos como efectivos. Distingue **REQUERIDO, DISEÑADO, IMPLEMENTADO, VALIDADO, APROBADO y BLOQUEADO**; detén cambios cuyo aislamiento dependa de una decisión no ratificada.
 

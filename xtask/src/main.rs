@@ -54,6 +54,7 @@ fn architecture() -> Result<(), Vec<String>> {
         traceability.as_ref(),
         &mut errors,
     );
+    validate_phase0_traceability(root, traceability.as_ref(), &mut errors);
 
     let workspace = read(root.join("Cargo.toml"), &mut errors);
     for module in ownership_modules(ownership.as_ref()) {
@@ -513,6 +514,136 @@ fn architecture() -> Result<(), Vec<String>> {
     } else {
         Err(errors)
     }
+}
+
+fn validate_phase0_traceability(
+    root: &Path,
+    traceability: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let criteria = read(root.join("CRITERIOS.md"), errors);
+    let roadmap = read(root.join("ROADMAP.md"), errors);
+    let advancement = read(root.join("docs/ESTADO-AVANCE.md"), errors);
+    let registry = read(
+        root.join("docs/registro-fase-0-descubrimiento-arquitectura.md"),
+        errors,
+    );
+    let ownership = read(root.join("architecture/data-ownership.yaml"), errors);
+    validate_phase0_gate_statuses(
+        traceability,
+        &criteria,
+        &roadmap,
+        &advancement,
+        &registry,
+        &ownership,
+        errors,
+    );
+}
+
+fn validate_phase0_gate_statuses(
+    traceability: Option<&serde_json::Value>,
+    criteria: &str,
+    roadmap: &str,
+    advancement: &str,
+    registry: &str,
+    ownership: &str,
+    errors: &mut Vec<String>,
+) {
+    let traces = traceability
+        .and_then(|inventory| inventory.get("traces"))
+        .and_then(serde_json::Value::as_array);
+    let expected_evidence = [(
+        "b41356d42ed60c7d31ace04c7f10a340d4c79ae2",
+        "52382021649",
+        "f8ca762a69ebcd84f8944ecaf954df28021f3026",
+        "52383207583",
+    )];
+    for id in [
+        "F0.2-ARCH-GATE-01",
+        "F0.2-ARCH-GATE-02",
+        "F0.2-ARCH-GATE-03",
+    ] {
+        let criterion = markdown_criterion_row(criteria, id);
+        if !criterion.is_some_and(|row| row.contains("**VERIFICADO**")) {
+            errors.push(format!("{id} must be VERIFICADO in CRITERIOS.md"));
+        }
+        let trace = traces.and_then(|entries| {
+            entries
+                .iter()
+                .find(|entry| inventory_string(entry, "id") == Some(id))
+        });
+        let Some(trace) = trace else {
+            errors.push(format!("architecture/traceability.yaml is missing {id}"));
+            continue;
+        };
+        if inventory_string(trace, "status") != Some("verified") {
+            errors.push(format!(
+                "{id} must be verified in architecture/traceability.yaml"
+            ));
+        }
+        let evidence = inventory_string(trace, "evidence").unwrap_or_default();
+        let criterion_evidence = criterion.unwrap_or_default();
+        for (pr_sha, pr_run, merge_sha, merge_run) in expected_evidence {
+            for (name, source) in [("trace", evidence), ("criterion", criterion_evidence)] {
+                if !source.contains(pr_sha)
+                    || !source.contains(pr_run)
+                    || !source.contains(merge_sha)
+                    || !source.contains(merge_run)
+                    || !source.contains(&format!("https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/{pr_run}"))
+                    || !source.contains(&format!("https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/{merge_run}"))
+                {
+                    errors.push(format!("{id} {name} evidence must bind PR and merge runs to their exact SHAs"));
+                }
+            }
+        }
+    }
+
+    let closure = markdown_criterion_row(criteria, "F0-CIERRE-01");
+    if !closure.is_some_and(|row| row.contains("**PENDIENTE**")) {
+        errors.push("F0-CIERRE-01 must remain PENDIENTE".to_owned());
+    }
+    if !roadmap.contains("Fase 0 sigue ABIERTA — NO ACEPTADA")
+        || !advancement.contains("Fase 0 permanece ABIERTA — NO ACEPTADA")
+        || !registry.contains("Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**")
+    {
+        errors.push("current roadmap, advancement, and Fase 0 registry must keep the phase open and not accepted".to_owned());
+    }
+    let current_architecture_row = registry
+        .lines()
+        .find(|line| line.starts_with("| 0.2 Topología y ownership |"));
+    if !current_architecture_row.is_some_and(|row| {
+        row.contains("F0.2-ARCH-GATE-01/02/03 VERIFICADOS")
+            && row.contains("52382021649")
+            && row.contains("52383207583")
+    }) {
+        errors.push(
+            "current §13 row for subphase 0.2 must show all three verified gates and both CI runs"
+                .to_owned(),
+        );
+    }
+    if !advancement.contains("F0.2-ARCH-GATE-01/02/03")
+        || !advancement.contains("52382021649")
+        || !advancement.contains("52383207583")
+    {
+        errors.push(
+            "docs/ESTADO-AVANCE.md must reference the verified architecture gates and both CI runs"
+                .to_owned(),
+        );
+    }
+    if !ownership.contains("F0.2-ARCH-GATE-03 is verified")
+        || !ownership.contains("F0-CIERRE-01 remains pending")
+        || !ownership.contains("Fase 0 remains open, not accepted")
+        || !ownership.contains("52382021649")
+        || !ownership.contains("52383207583")
+    {
+        errors.push("architecture/data-ownership.yaml must retain verified gate evidence without implying phase acceptance".to_owned());
+    }
+}
+
+fn markdown_criterion_row<'a>(markdown: &'a str, id: &str) -> Option<&'a str> {
+    markdown
+        .lines()
+        .find(|line| line.starts_with(&format!("| **{id}** |")))
 }
 
 fn validate_business_core_boundary(
@@ -1259,7 +1390,10 @@ fn rust_files(path: PathBuf, errors: &mut Vec<String>) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_business_core_boundary, validate_ownership_inventory};
+    use super::{
+        validate_business_core_boundary, validate_ownership_inventory,
+        validate_phase0_gate_statuses,
+    };
     use std::path::Path;
 
     #[test]
@@ -1324,6 +1458,82 @@ mod tests {
             errors
                 .iter()
                 .any(|error| error.contains("duplicate schema shared"))
+        );
+    }
+
+    #[test]
+    fn phase_zero_gate_validator_rejects_status_or_evidence_drift_without_closing_phase() {
+        let ids = [
+            "F0.2-ARCH-GATE-01",
+            "F0.2-ARCH-GATE-02",
+            "F0.2-ARCH-GATE-03",
+        ];
+        let evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
+        let inventory = serde_json::json!({
+            "traces": ids.iter().map(|id| serde_json::json!({
+                "id": id,
+                "status": "verified",
+                "evidence": evidence
+            })).collect::<Vec<_>>()
+        });
+        let criteria = format!(
+            "{}\n{}\n{}\n| **F0-CIERRE-01** | Cierre | **PENDIENTE** | pendiente |",
+            ids.iter()
+                .map(|id| format!("| **{id}** | criterio | **VERIFICADO** | {evidence} |"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "",
+            ""
+        );
+        let roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
+        let advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
+        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
+        let mut errors = Vec::new();
+
+        validate_phase0_gate_statuses(
+            Some(&inventory),
+            &criteria,
+            roadmap,
+            advancement,
+            registry,
+            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            &mut errors,
+        );
+        assert!(errors.is_empty(), "{errors:#?}");
+
+        let mut drifted = inventory.clone();
+        drifted["traces"][2]["status"] = serde_json::Value::String("pending".to_owned());
+        let mut errors = Vec::new();
+        validate_phase0_gate_statuses(
+            Some(&drifted),
+            &criteria,
+            roadmap,
+            advancement,
+            registry,
+            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            &mut errors,
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified"))
+        );
+
+        let closure_accepted = criteria.replace("**PENDIENTE**", "**VERIFICADO**");
+        let mut errors = Vec::new();
+        validate_phase0_gate_statuses(
+            Some(&inventory),
+            &closure_accepted,
+            roadmap,
+            advancement,
+            registry,
+            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            &mut errors,
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("F0-CIERRE-01 must remain PENDIENTE"))
         );
     }
 }

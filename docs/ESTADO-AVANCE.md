@@ -24,11 +24,11 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 
 | ID | Bloqueo | Fase afectada |
 | --- | --- | --- |
-| B-02 | Falta completar y registrar la matriz de pruebas de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, además de la aceptación formal de 1.2. La prueba PostgreSQL de RF-101 sí pasó en CI; no se generaliza ese resultado al resto de 1.2. | Cierre de 1.2 |
+| B-02 | Falta completar y registrar la matriz de pruebas de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, además de CI/evidencia de F1.2-SEC-C5 (RF-102/RF-103), F1.2-CORE-C6 (RF-104) y la aceptación formal de 1.2. Las verificaciones locales no sustituyen CI. La prueba PostgreSQL de RF-101 sí pasó en CI; no se generaliza ese resultado al resto de 1.2. | Cierre de 1.2 |
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream durable de suscripciones pendiente; realtime y recuperación pendiente. | Cierre de 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
-| B-06 | Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 están VERIFICADOS con evidencia de PR #96 y CI del SHA integrado `f8ca762a69ebcd84f8944ecaf954df28021f3026` (run 52383207583). El propietario ya aprobó el diseño técnico/documental PDLM el 2026-11-11 y lo reafirmó el 2026-11-18; la revisión profesional legal sigue separada. Falta el cierre formal de Fase 0 y su aceptación explícita. | Cierre formal de Fase 0 |
+| B-06 | Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 están VERIFICADOS. PR #96 head `b41356d42ed60c7d31ace04c7f10a340d4c79ae2` pasó CI en [run 52382021649](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649); el merge `f8ca762a69ebcd84f8944ecaf954df28021f3026` pasó CI en [run 52383207583](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583). El propietario ya aprobó el diseño técnico/documental PDLM el 2026-11-11 y lo reafirmó el 2026-11-18; la revisión profesional legal sigue separada. F0-CIERRE-01 continúa PENDIENTE; falta reconciliar y aceptar formalmente Fase 0. | Cierre formal de Fase 0 |
 | B-07 | RF-101: la E2E manual de staging aún no está ejecutada/registrada con `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada. El runner comprueba la membresía activa, el único rol `tenant_owner` y `has_permission('tenant.manage')`; hasta ejecutar y conservar su salida, ese escenario permanece PENDIENTE. La prueba de integración PostgreSQL del PR #90 ya pasó en CI. | Verificación de staging de RF-101 y cierre de 1.2 |
 
 ## Bloqueos resueltos

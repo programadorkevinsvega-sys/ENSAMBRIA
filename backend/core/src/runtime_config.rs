@@ -30,6 +30,7 @@ pub enum CoreRuntimeConfigurationError {
     InvalidVariable(&'static str),
     AddressMustBeLoopback(&'static str),
     GrpcConfigurationIncomplete,
+    GrpcPlaintextRequiresDevelopment,
     HealthCheckIntervalMustBePositive,
     HealthCheckTimeoutMustBePositive,
 }
@@ -52,6 +53,9 @@ impl fmt::Display for CoreRuntimeConfigurationError {
             Self::GrpcConfigurationIncomplete => formatter.write_str(
                 "CORE gRPC listener address, server certificate, server key, and client CA must be configured together",
             ),
+            Self::GrpcPlaintextRequiresDevelopment => formatter.write_str(
+                "CORE gRPC plaintext requires ENSAMBRIA_ENV=development, a loopback listener, and ENSAMBRIA_DEV_INSECURE_GRPC=1",
+            ),
             Self::HealthCheckIntervalMustBePositive => {
                 formatter.write_str("CORE_HEALTH_CHECK_INTERVAL_MS must be positive")
             }
@@ -66,6 +70,8 @@ impl Error for CoreRuntimeConfigurationError {}
 
 impl CoreRuntimeConfiguration {
     pub fn from_env() -> Result<Self, CoreRuntimeConfigurationError> {
+        let environment = parse_environment()?;
+        let dev_insecure_grpc = parse_dev_insecure_grpc(environment)?;
         let health_listen_address = parse_loopback_address("CORE_HEALTH_LISTEN_ADDRESS")?;
         let metrics_listen_address = parse_loopback_address("CORE_METRICS_LISTEN_ADDRESS")?;
         let grpc_listen_address = parse_optional_service_address("CORE_GRPC_LISTEN_ADDRESS")?;
@@ -88,12 +94,64 @@ impl CoreRuntimeConfiguration {
             health_check_timeout: Duration::from_millis(health_check_timeout_ms),
             metrics_listen_address,
             grpc: build_grpc_configuration(
+                environment,
+                dev_insecure_grpc,
                 grpc_listen_address,
                 grpc_server_cert_file,
                 grpc_server_key_file,
                 grpc_client_ca_cert_file,
             )?,
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RuntimeEnvironment {
+    Development,
+    Staging,
+    Production,
+}
+
+fn parse_environment() -> Result<RuntimeEnvironment, CoreRuntimeConfigurationError> {
+    match env::var("ENSAMBRIA_ENV").as_deref() {
+        Ok("development") => Ok(RuntimeEnvironment::Development),
+        Ok("staging") => Ok(RuntimeEnvironment::Staging),
+        Ok("production") => Ok(RuntimeEnvironment::Production),
+        Ok(_) => Err(CoreRuntimeConfigurationError::InvalidVariable(
+            "ENSAMBRIA_ENV",
+        )),
+        Err(env::VarError::NotPresent) => Err(CoreRuntimeConfigurationError::MissingVariable(
+            "ENSAMBRIA_ENV",
+        )),
+        Err(env::VarError::NotUnicode(_)) => Err(CoreRuntimeConfigurationError::InvalidVariable(
+            "ENSAMBRIA_ENV",
+        )),
+    }
+}
+
+fn parse_dev_insecure_grpc(
+    environment: RuntimeEnvironment,
+) -> Result<bool, CoreRuntimeConfigurationError> {
+    match env::var("ENSAMBRIA_DEV_INSECURE_GRPC") {
+        Ok(value) => validate_dev_insecure_grpc(environment, Some(&value)),
+        Err(env::VarError::NotPresent) => validate_dev_insecure_grpc(environment, None),
+        Err(env::VarError::NotUnicode(_)) => Err(CoreRuntimeConfigurationError::InvalidVariable(
+            "ENSAMBRIA_DEV_INSECURE_GRPC",
+        )),
+    }
+}
+
+fn validate_dev_insecure_grpc(
+    environment: RuntimeEnvironment,
+    value: Option<&str>,
+) -> Result<bool, CoreRuntimeConfigurationError> {
+    match value {
+        Some("1") if environment == RuntimeEnvironment::Development => Ok(true),
+        Some("1") => Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment),
+        Some(_) => Err(CoreRuntimeConfigurationError::InvalidVariable(
+            "ENSAMBRIA_DEV_INSECURE_GRPC",
+        )),
+        None => Ok(false),
     }
 }
 
@@ -131,6 +189,8 @@ fn parse_service_address_value(
 }
 
 fn build_grpc_configuration(
+    environment: RuntimeEnvironment,
+    dev_insecure_grpc: bool,
     listen_address: Option<SocketAddr>,
     server_cert_file: Option<PathBuf>,
     server_key_file: Option<PathBuf>,
@@ -144,6 +204,9 @@ fn build_grpc_configuration(
     ) {
         (None, None, None, None) => Ok(None),
         (Some(listen_address), None, None, None) => {
+            if environment != RuntimeEnvironment::Development || !dev_insecure_grpc {
+                return Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment);
+            }
             if !listen_address.ip().is_loopback() {
                 return Err(CoreRuntimeConfigurationError::AddressMustBeLoopback(
                     "CORE_GRPC_LISTEN_ADDRESS",
@@ -218,8 +281,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{
-        CoreRuntimeConfigurationError, build_grpc_configuration, parse_loopback_address_value,
-        parse_service_address_value,
+        CoreRuntimeConfigurationError, RuntimeEnvironment, build_grpc_configuration,
+        parse_loopback_address_value, parse_service_address_value,
     };
 
     #[test]
@@ -248,15 +311,34 @@ mod tests {
 
     #[test]
     fn optional_grpc_listener_keeps_mtls_complete_and_dev_plaintext_loopback_only() {
-        assert_eq!(build_grpc_configuration(None, None, None, None), Ok(None));
         assert_eq!(
-            build_grpc_configuration(Some("10.0.0.5:22081".parse().unwrap()), None, None, None),
+            build_grpc_configuration(
+                RuntimeEnvironment::Development,
+                false,
+                None,
+                None,
+                None,
+                None
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            build_grpc_configuration(
+                RuntimeEnvironment::Development,
+                true,
+                Some("10.0.0.5:22081".parse().unwrap()),
+                None,
+                None,
+                None
+            ),
             Err(CoreRuntimeConfigurationError::AddressMustBeLoopback(
                 "CORE_GRPC_LISTEN_ADDRESS"
             ))
         );
         assert_eq!(
             build_grpc_configuration(
+                RuntimeEnvironment::Development,
+                true,
                 Some("10.0.0.5:22081".parse().unwrap()),
                 Some(PathBuf::from("/etc/ensambria/service.crt")),
                 Some(PathBuf::from("/etc/ensambria/service.key")),
@@ -264,12 +346,20 @@ mod tests {
             ),
             Err(CoreRuntimeConfigurationError::GrpcConfigurationIncomplete)
         );
-        let plaintext =
-            build_grpc_configuration(Some("127.0.0.1:22081".parse().unwrap()), None, None, None)
-                .expect("loopback-only listener selects the dev plaintext mode")
-                .expect("configuration is present");
+        let plaintext = build_grpc_configuration(
+            RuntimeEnvironment::Development,
+            true,
+            Some("127.0.0.1:22081".parse().unwrap()),
+            None,
+            None,
+            None,
+        )
+        .expect("loopback-only listener selects the dev plaintext mode")
+        .expect("configuration is present");
         assert_eq!(plaintext.tls, None);
         let mtls = build_grpc_configuration(
+            RuntimeEnvironment::Staging,
+            false,
             Some("10.0.0.5:22081".parse().unwrap()),
             Some(PathBuf::from("/etc/ensambria/service.crt")),
             Some(PathBuf::from("/etc/ensambria/service.key")),
@@ -279,6 +369,32 @@ mod tests {
         .expect("configuration is present");
         assert_eq!(mtls.listen_address, "10.0.0.5:22081".parse().unwrap());
         assert!(mtls.tls.is_some());
+        for environment in [RuntimeEnvironment::Staging, RuntimeEnvironment::Production] {
+            for flag_enabled in [false, true] {
+                assert_eq!(
+                    build_grpc_configuration(
+                        environment,
+                        flag_enabled,
+                        Some("127.0.0.1:22081".parse().unwrap()),
+                        None,
+                        None,
+                        None
+                    ),
+                    Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment)
+                );
+            }
+        }
+        assert_eq!(
+            build_grpc_configuration(
+                RuntimeEnvironment::Development,
+                false,
+                Some("127.0.0.1:22081".parse().unwrap()),
+                None,
+                None,
+                None
+            ),
+            Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment)
+        );
     }
 
     #[test]
@@ -292,6 +408,22 @@ mod tests {
             Err(CoreRuntimeConfigurationError::InvalidVariable(
                 "CORE_GRPC_LISTEN_ADDRESS"
             ))
+        );
+    }
+
+    #[test]
+    fn accidental_development_plaintext_flag_is_rejected_outside_development() {
+        assert_eq!(
+            super::validate_dev_insecure_grpc(RuntimeEnvironment::Staging, Some("1")),
+            Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment)
+        );
+        assert_eq!(
+            super::validate_dev_insecure_grpc(RuntimeEnvironment::Production, Some("1")),
+            Err(CoreRuntimeConfigurationError::GrpcPlaintextRequiresDevelopment)
+        );
+        assert_eq!(
+            super::validate_dev_insecure_grpc(RuntimeEnvironment::Development, None),
+            Ok(false)
         );
     }
 }

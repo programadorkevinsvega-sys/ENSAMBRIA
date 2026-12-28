@@ -1,4 +1,5 @@
 pub mod core_authentication;
+pub mod grpc_security;
 pub mod http;
 pub mod observability;
 pub mod platform_migrations;

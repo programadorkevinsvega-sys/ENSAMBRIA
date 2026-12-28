@@ -253,6 +253,17 @@ jobs:
           grep -Fq '/ensambria postgres provision' .github/workflows/postgres-admin.yml
           grep -Fq '/ensambria postgres verify' .github/workflows/postgres-admin.yml
           grep -Fq 'collaborators/$COMMENT_ACTOR/permission' .github/workflows/postgres-admin.yml
+          for unit in \
+            backend/core/deployment/ensambria-core.service \
+            backend/core/deployment/ensambria-core-email-worker.service \
+            backend/core/deployment/ensambria-core-migrate.service \
+            backend/business/deployment/ensambria-business.service \
+            backend/business/deployment/ensambria-business-migrate.service \
+            backend/platform/deployment/ensambria-platform.service \
+            backend/platform/deployment/ensambria-platform-migrate.service; do
+            grep -Eq '^UnsetEnvironment=.*(^|[[:space:]])ENSAMBRIA_DEV_INSECURE_GRPC([[:space:]]|$)' "$unit" \
+              || { echo "$unit must unset ENSAMBRIA_DEV_INSECURE_GRPC" >&2; exit 1; }
+          done
           grep -Fq 'sudo -n -u postgres psql' .github/workflows/postgres-admin.yml
           ! grep -Fq 'crm-postgres' .github/workflows/postgres-admin.yml
           grep -Fq 'pg_has_role' backend/core/deployment/verify-module-ownership.sql

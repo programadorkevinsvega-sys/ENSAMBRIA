@@ -9,12 +9,16 @@ use std::{
 use ensambria_core::{
     core_migrations::run_core_migrations_from_path,
     health::{
-        LIVENESS_SERVICE, READINESS_SERVICE, check_database, initialize_health_status,
-        monitor_database_readiness,
+        LIVENESS_SERVICE, READINESS_SERVICE, check_database, check_required_database_pools,
+        initialize_health_status, monitor_database_readiness,
     },
     postgres::{PgPoolConfiguration, TenantContext, TenantId, create_pool},
 };
-use sqlx::{PgPool, postgres::PgConnectOptions, types::Uuid};
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+    types::Uuid,
+};
 use tokio::{
     net::TcpListener,
     sync::{oneshot, watch},
@@ -91,10 +95,19 @@ async fn test_pool() -> PgPool {
 }
 
 async fn test_pool_with_timeout(acquire_timeout: Duration) -> PgPool {
-    let database_url = std::env::var("CORE_TEST_DATABASE_URL")
-        .expect("CORE_TEST_DATABASE_URL must point to an isolated PostgreSQL test database");
+    test_pool_for_url("CORE_TEST_DATABASE_URL", acquire_timeout).await
+}
+
+async fn test_tenancy_pool() -> PgPool {
+    test_pool_for_url("CORE_TENANCY_DATABASE_URL", Duration::from_secs(3)).await
+}
+
+async fn test_pool_for_url(variable: &str, acquire_timeout: Duration) -> PgPool {
+    let database_url = std::env::var(variable).unwrap_or_else(|_| {
+        panic!("{variable} must point to the isolated PostgreSQL test database")
+    });
     let connect_options = PgConnectOptions::from_str(&database_url)
-        .unwrap_or_else(|_| panic!("CORE_TEST_DATABASE_URL must be a valid PostgreSQL URL"));
+        .unwrap_or_else(|_| panic!("{variable} must be a valid PostgreSQL URL"));
     let configuration = PgPoolConfiguration::new(
         1,
         acquire_timeout,
@@ -105,7 +118,9 @@ async fn test_pool_with_timeout(acquire_timeout: Duration) -> PgPool {
 
     create_pool(connect_options, configuration)
         .await
-        .expect("the isolated PostgreSQL test database must be available")
+        .unwrap_or_else(|_| {
+            panic!("the isolated PostgreSQL test database for {variable} must be available")
+        })
 }
 
 async fn current_tenant(pool: &PgPool) -> Option<String> {
@@ -269,6 +284,116 @@ async fn readiness_database_check_has_an_independent_timeout() {
     pool.close().await;
 }
 
+fn unavailable_pool() -> PgPool {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_millis(100))
+        .connect_lazy_with(
+            PgConnectOptions::new()
+                .host("127.0.0.1")
+                .port(1)
+                .username("unavailable")
+                .database("unavailable"),
+        )
+}
+
+#[tokio::test]
+async fn readiness_requires_identity_and_tenancy_postgres_pools() {
+    let identity = test_pool().await;
+    let tenancy = test_tenancy_pool().await;
+    let unavailable_identity = unavailable_pool();
+    let unavailable_tenancy = unavailable_pool();
+    let timeout = Duration::from_millis(300);
+
+    assert!(
+        check_required_database_pools(
+            &[
+                ("core_identity_auth", &identity),
+                ("core_tenancy", &tenancy)
+            ],
+            timeout
+        )
+        .await
+        .is_ok()
+    );
+
+    let failure = check_required_database_pools(
+        &[
+            ("core_identity_auth", &identity),
+            ("core_tenancy", &unavailable_tenancy),
+        ],
+        timeout,
+    )
+    .await
+    .expect_err("unavailable tenancy must make CORE not ready");
+    assert_eq!(failure.dependency, "core_tenancy");
+
+    let failure = check_required_database_pools(
+        &[
+            ("core_identity_auth", &unavailable_identity),
+            ("core_tenancy", &tenancy),
+        ],
+        timeout,
+    )
+    .await
+    .expect_err("unavailable identity must make CORE not ready");
+    assert_eq!(failure.dependency, "core_identity_auth");
+
+    let failure = check_required_database_pools(
+        &[
+            ("core_identity_auth", &unavailable_identity),
+            ("core_tenancy", &unavailable_tenancy),
+        ],
+        timeout,
+    )
+    .await
+    .expect_err("both unavailable dependencies must make CORE not ready");
+    assert_eq!(failure.dependency, "core_identity_auth");
+
+    drop(unavailable_identity);
+    drop(unavailable_tenancy);
+    identity.close().await;
+    tenancy.close().await;
+}
+
+#[tokio::test]
+async fn readiness_recovers_after_a_real_pool_acquisition_timeout() {
+    let identity = test_pool_with_timeout(Duration::from_millis(50)).await;
+    let tenancy = test_tenancy_pool().await;
+    let held_connection = identity
+        .acquire()
+        .await
+        .expect("identity connection must be acquired");
+
+    let failure = check_required_database_pools(
+        &[
+            ("core_identity_auth", &identity),
+            ("core_tenancy", &tenancy),
+        ],
+        Duration::from_millis(20),
+    )
+    .await
+    .expect_err("pool saturation after startup must make readiness fail");
+    assert_eq!(failure.dependency, "core_identity_auth");
+
+    drop(held_connection);
+    assert!(
+        check_required_database_pools(
+            &[
+                ("core_identity_auth", &identity),
+                ("core_tenancy", &tenancy)
+            ],
+            Duration::from_secs(1)
+        )
+        .await
+        .is_ok(),
+        "readiness must recover when the database connection is available again"
+    );
+
+    identity.close().await;
+    tenancy.close().await;
+}
+
 #[tokio::test]
 async fn tenant_context_is_cleared_after_commit_when_a_connection_is_reused() {
     let pool = test_pool().await;
@@ -318,6 +443,7 @@ async fn tenant_context_is_cleared_after_rollback_when_a_connection_is_reused() 
 #[tokio::test]
 async fn grpc_liveness_stays_serving_while_postgres_readiness_recovers_and_fails() {
     let pool = test_pool().await;
+    let tenancy_pool = test_tenancy_pool().await;
     let (reporter, health_service) = health_reporter();
     initialize_health_status(&reporter).await;
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -336,6 +462,7 @@ async fn grpc_liveness_stays_serving_while_postgres_readiness_recovers_and_fails
     let (monitor_shutdown_sender, monitor_shutdown_receiver) = watch::channel(false);
     let monitor_task = tokio::spawn(monitor_database_readiness(
         pool.clone(),
+        tenancy_pool.clone(),
         reporter.clone(),
         Duration::from_millis(20),
         Duration::from_secs(1),
@@ -384,6 +511,7 @@ async fn grpc_liveness_stays_serving_while_postgres_readiness_recovers_and_fails
     );
 
     pool.close().await;
+    tenancy_pool.close().await;
     let readiness = timeout(Duration::from_secs(2), async {
         loop {
             let response = client
@@ -446,6 +574,13 @@ async fn core_process_serves_health_and_metrics_then_stops_cleanly() {
     let mut process = CoreProcessGuard {
         child: Command::new(env!("CARGO_BIN_EXE_core"))
             .env("DATABASE_URL", &database_url)
+            .env(
+                "CORE_TENANCY_DATABASE_URL",
+                std::env::var("CORE_TENANCY_DATABASE_URL")
+                    .expect("CORE_TENANCY_DATABASE_URL must be configured"),
+            )
+            .env("ENSAMBRIA_ENV", "development")
+            .env("ENSAMBRIA_DEV_INSECURE_GRPC", "1")
             .env("CORE_DATABASE_MAX_CONNECTIONS", "1")
             .env("CORE_DATABASE_ACQUIRE_TIMEOUT_MS", "1000")
             .env("CORE_HEALTH_LISTEN_ADDRESS", health_address.to_string())
@@ -583,6 +718,13 @@ async fn core_process_correlates_readiness_failure_when_postgres_is_unavailable(
     let mut process = CoreProcessGuard {
         child: Command::new(env!("CARGO_BIN_EXE_core"))
             .env("DATABASE_URL", &database_url)
+            .env(
+                "CORE_TENANCY_DATABASE_URL",
+                std::env::var("CORE_TENANCY_DATABASE_URL")
+                    .expect("CORE_TENANCY_DATABASE_URL must be configured"),
+            )
+            .env("ENSAMBRIA_ENV", "development")
+            .env("ENSAMBRIA_DEV_INSECURE_GRPC", "1")
             .env("CORE_DATABASE_MAX_CONNECTIONS", "1")
             .env("CORE_DATABASE_ACQUIRE_TIMEOUT_MS", "1000")
             .env("CORE_HEALTH_LISTEN_ADDRESS", health_address.to_string())

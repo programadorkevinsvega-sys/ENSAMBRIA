@@ -80,7 +80,6 @@ Los inventarios canónicos versionados son [data-ownership.yaml](../../architect
 
 El procedimiento de transición PostgreSQL está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
 
-
 ## Enmienda — evidencia de ownership PostgreSQL en Fase 0 (2026-11-25)
 
 La aceptación de Fase 0 requiere dos defensas complementarias y obligatorias:

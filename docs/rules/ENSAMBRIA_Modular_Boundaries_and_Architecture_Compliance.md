@@ -85,6 +85,7 @@ El mapa requisito→caso→prueba→evidencia se versiona en el repositorio. Con
 Un único punto de entrada Rust `cargo xtask architecture` carga y valida los inventarios YAML una sola vez y ejecuta los controles. No se mantienen listas duplicadas en scripts Bash. Puede delegar en herramientas especializadas (cargo metadata, cargo-deny/cargo-modules, buf, PostgreSQL, systemd/SSH) y producir resultados por control, con errores accionables y evidencia.
 
 Controles obligatorios:
+
 1. grafo Cargo/crates e imports;
 2. ownership SQL y pruebas negativas de grants;
 3. traits, DTO, Protobuf, buf lint y breaking;
@@ -100,6 +101,7 @@ Los controles PR y release/staging son jobs separados según sus dependencias, p
 ## 11. Inventarios canónicos
 
 Los inventarios YAML son la fuente única para:
+
 - módulos, backend, crate propietario y crate contracts;
 - dependencias permitidas;
 - schema/tabla/objeto SQL y rol propietario;
@@ -118,6 +120,7 @@ No se duplican estas listas en workflow, scripts o documentación paralela. Los 
 Antes de cualquier cambio, el agente debe leer `AGENTS.md`, `ARCHITECTURE_RULES.md`, este documento, `docs/requerimiento.md`, `docs/arquitectura-dominios.md`, ADR aplicables y reglas especializadas. Debe inspeccionar el estado real del repositorio y mapear requisitos/owners antes de editar.
 
 Está prohibido:
+
 - importar implementación de otro módulo/backend;
 - compartir structs de dominio o acceder a tablas ajenas;
 - exponer HTTP de dominio fuera de BFF autorizados;
@@ -144,8 +147,7 @@ Si falta un contrato, owner, grant, evidencia, entorno o decisión, el agente de
 
 ## Implementación PostgreSQL por fases
 
-El inventario canónico es [architecture/data-ownership.yaml](../../architecture/data-ownership.yaml) y el procedimiento de transición está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
-
+El inventario SQL canónico es [data-ownership.yaml](../../architecture/data-ownership.yaml) y el procedimiento de transición está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
 
 ### Fase 0 — reconciliación SQL y evidencia PostgreSQL
 

@@ -102,7 +102,6 @@ El propietario confirmó que cada módulo debe conservar un username/rol Postgre
 - [Guía de pooling PostgreSQL](../rules/ENSAMBRIA_Connection_Pooling_PostgreSQL.md)
 - [Registro de Fase 0](../registro-fase-0-descubrimiento-arquitectura.md)
 
-
 ## Enmienda normativa — enforcement por roles PostgreSQL (ADR-0012)
 
 El ownership de datos se impone en PostgreSQL, no solo por convenciones o análisis estático. Cada módulo propietario dispone de rol runtime mínimo y grants únicamente sobre su schema/objetos autorizados. Roles de migración/DDL y setup de pruebas son distintos y no se usan para ejecutar workloads. Workers y tests funcionales se conectan con el mismo rol runtime restringido del módulo propietario. Se revocan grants heredados de PUBLIC y se revisan memberships, secuencias, vistas, funciones, procedimientos y privilegios por defecto.

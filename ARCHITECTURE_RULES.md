@@ -1,4 +1,5 @@
 # Contrato de Arquitectura — ENSAMBRIA con Cuatro Backends Modulares
+
 ## Topología, ownership y políticas generales del proyecto
 
 > **Propósito de este documento:** este archivo es el contrato arquitectónico de ENSAMBRIA para su solución modular. El producto mantiene internamente una arquitectura de monolito modular con dominios y módulos claramente separados, y estas reglas deben respetarse al crear o modificar código.
@@ -9,9 +10,9 @@
 
 ---
 
-# 0. Objetivo estratégico (léelo primero)
+## 0. Objetivo estratégico (léelo primero)
 
-## 0.0 Documentos normativos obligatorios desde el día uno
+### 0.0 Documentos normativos obligatorios desde el día uno
 
 La documentación normativa del repositorio y la documentación del requisito del producto son de cumplimiento obligatorio para ENSAMBRIA. Sus requisitos se aplican desde el diseño inicial y el primer cambio a **todos los módulos, capas, APIs, frontends, infraestructura, fases y subfases** del proyecto, dentro de su alcance y responsabilidad.
 
@@ -19,7 +20,7 @@ No son material de consulta opcional ni una fase posterior: gobiernan planificac
 
 Los documentos del repositorio deben conservarse sincronizados. Si hay solapamiento, se aplican conjuntamente: estas reglas fijan la topología y los límites de ENSAMBRIA; la documentación de calidad rige el método y la evidencia de verificación; la documentación de observabilidad rige instrumentación, diagnóstico y monitoreo. Ante una incompatibilidad real, se detiene únicamente el trabajo afectado, se documenta el conflicto y se resuelve mediante decisión explícita antes de continuar; no se omite ni debilita silenciosamente un requisito.
 
-### Autoridad y límites entre documentos
+#### Autoridad y límites entre documentos
 
 - [AGENTS.md](AGENTS.md) establece el flujo operativo de consulta: dirigir al agente a este contrato y exigir, antes de planificar o cambiar, la lectura de [docs/requerimiento.md](docs/requerimiento.md), [docs/arquitectura-dominios.md](docs/arquitectura-dominios.md), los ADR y todos los documentos aplicables de [`docs/rules/`](docs/rules/). Todos los `.md` de `docs/rules/` son normativos y obligatorios dentro de su materia.
 - Este archivo consolida la topología, las fronteras, las políticas generales específicas del proyecto y la asignación de responsabilidades. Es fuente central para esas áreas; no reemplaza los requisitos del producto, el detalle de dominios ni las reglas especializadas.
@@ -27,15 +28,15 @@ Los documentos del repositorio deben conservarse sincronizados. Si hay solapamie
 - Los documentos de [`docs/rules/`](docs/rules/) mantienen requisitos obligatorios en sus materias especializadas y se aplican conjuntamente con este contrato y el requerimiento. En particular, [las reglas técnicas Rust](docs/rules/ENSAMBRIA_reglas-estrictas-de-arquitectura-monolito-modular.md) detallan la implementación modular Rust y no redefinen topología, ownership de producto, cantidad de workspaces ni límites de backends; para esas decisiones, este contrato es la fuente arquitectónica. Este alcance específico no establece una precedencia global entre documentos.
 - Estas funciones describen autoridad por materia y flujo de consulta, no una jerarquía general de prevalencia. Si fuentes aplicables se contradicen y el alcance no puede resolverse respetando sus límites, se documenta el conflicto, se detiene solo el trabajo afectado y se solicita decisión explícita del propietario; después se actualizan coordinadamente las fuentes que corresponda. Ninguna regla obligatoria se omite ni debilita silenciosamente.
 
-### Capacidades transversales obligatorias desde Fase 0
+#### Capacidades transversales obligatorias desde Fase 0
 
 Las diez capacidades tecnológicas de [docs/requerimiento.md, sección 14](docs/requerimiento.md) forman parte del diseño arquitectónico inicial: aislamiento multi-tenant, operación multi-sucursal, mercado/moneda, idioma/localización, reglas de dominio, eventos, auditoría, API pública, webhooks y Marketplace de extensiones. Su alcance, ownership, límites de confianza, contratos, dependencias, secuencia funcional, decisiones pendientes y criterios de aceptación deben quedar definidos documentalmente en Fase 0 antes de implementar los comportamientos dependientes. Fase 0 no habilita runtime, integraciones externas, mercados, monedas, APIs, webhooks ni extensiones.
 
-### Tenancy y operación empresarial multimodal
+#### Tenancy y operación empresarial multimodal
 
 El modelo de [requerimiento §2.2](docs/requerimiento.md) conserva un tenant estable como ámbito técnico de aislamiento, sin exigir persona jurídica, sucursal, establecimiento físico o personal. CORE posee identidad global, titularidad/membresías explícitas, tenant y relaciones estructurales de organizaciones/sucursales; organización operativa no equivale a persona jurídica y sucursal no equivale a establecimiento. BUSINESS posee el perfil y las reglas de la actividad, catálogo de servicios/modalidades, establecimientos operativos, workforce, cobertura y desplazamiento. CORE conserva el estado común de reserva y su ubicación histórica mínima; BUSINESS revalida elegibilidad y restricciones operativas por contrato. PLATFORM conserva relación comercial/planes y PUBLIC sirve únicamente proyecciones expresamente autorizadas. Ninguna identidad, titularidad, jerarquía, modalidad, ID o dirección concede permisos fuera del scope autenticado. La modalidad de registro es mutable configuración operativa, no tipo de tenant, backend o límite de autorización. Fase 0 diseña estos límites sin runtime; su detalle de contratos, pruebas y fases está en el [modelo de dominios](docs/arquitectura-dominios.md).
 
-### Plataforma tecnológica multiproducto
+#### Plataforma tecnológica multiproducto
 
 ENSAMBRIA es una plataforma tecnológica compartida para productos SaaS comerciales independientes. Beauty & Wellness es el producto/vertical funcional inicial; los otros productos y las veinte industrias enumeradas en el [modelo de dominios](docs/arquitectura-dominios.md) son horizonte de diseño, no capacidades implementadas ni autorización de lanzamiento. La estrategia multiproducto es una decisión arquitectónica distinta de las diez capacidades tecnológicas C01–C10: se traza separadamente y no altera su número.
 
@@ -95,7 +96,7 @@ CORE posee la identidad/contexto/aislamiento del tenant; PLATFORM su relación c
 
 El registro e inicio de sesión de operadores de tenant y clientes finales son autoservicio en las superficies del producto correspondiente, mediante su BFF especializado. El BFF valida/resuelve la configuración de producto registrada con PLATFORM y usa contratos autorizados de CORE/BUSINESS para identidad, tenancy y ficha CRM, sin apropiarse del ownership. CORE autentica la identidad y crea el tenant operativo asociado al producto validado; BUSINESS conserva la ficha CRM del cliente y su relación autorizada con el tenant. Una sesión autenticada no crea por sí sola membresía, autorización ni acceso CRM. Los administradores de PLATFORM no crean manualmente tenants, cuentas de operadores ni cuentas de clientes; su relación comercial de tenant se inicia automáticamente por el hecho durable ratificado en ADR-0002, que relaciona el tenant con su producto. Ninguna página accede directamente a CORE ni a stores de infraestructura.
 
-### Identificadores y separación de identidad/membresía
+#### Identificadores y separación de identidad/membresía
 
 UUID v7 es el identificador canónico predeterminado para entidades distribuidas o referenciadas entre dominios, incluidas las identidades globales, tenants, organizaciones y entidades de negocio centrales. CORE, BUSINESS, PLATFORM y PUBLIC conservan el mismo UUID al propagar una referencia por contratos/eventos; no la sustituyen por IDs locales. La política no obliga a agregar columnas duplicadas: cada entidad debe definir su clave una vez según su ownership y relaciones.
 
@@ -108,7 +109,7 @@ Cada entidad tiene una única autoridad de generación de UUID. Por defecto, lo 
 Aplicación por backend (sin trasladar ownership ni duplicar IDs de entidades ajenas):
 
 | Backend | Ejemplos de entidades propias con UUID v7 canónico |
-|---|---|
+| --- | --- |
 | CORE | Usuarios, tenants, organizaciones, sucursales centrales y membresías de tenant |
 | BUSINESS | Reservas, registros CRM de clientes, empleados, pedidos y membresías comerciales |
 | PLATFORM | Suscripciones, planes y registros administrativos |
@@ -116,7 +117,7 @@ Aplicación por backend (sin trasladar ownership ni duplicar IDs de entidades aj
 
 El **BFF público** es una aplicación independiente, con proceso y despliegue propios, que adapta REST/OpenAPI/WebSocket y consume PUBLIC por gRPC; no es un backend de dominio adicional. Cada producto implementado tiene un BFF especializado independiente, sin ownership de dominio ni acceso a stores, que consume por gRPC contratos autorizados de sus backends propietarios. El BFF de administración permanece inicialmente integrado en PLATFORM. CORE no se expone directamente a navegadores ni aplicaciones. Las superficies tenant/business/móvil de cada producto usan su BFF de producto; Discovery usa el BFF público y la consola global usa PLATFORM.
 
-### SEO obligatorio en todas las superficies frontend
+#### SEO obligatorio en todas las superficies frontend
 
 Todo frontend debe tener una estrategia SEO/descubribilidad definida, implementada y probada desde su primera entrega. En las superficies web públicas e indexables, esto exige renderizado rastreable (SSR/prerender cuando aplique), title/description por ruta y locale, URL estable, canonical, hreflang cuando aplique, Open Graph/social, sitemap, robots, enlaces y datos estructurados acordes con el contenido publicado. Las fichas públicas de establecimientos, servicios y productos deben poseer metadatos editoriales completos, imágenes autorizadas con alt y datos estructurados del tipo correcto, sin inventar precios, disponibilidad, reseñas ni otra información de dominio. El renderizado debe ser mobile-friendly y evitar problemas de rastreo, enlaces rotos y contenido duplicado.
 
@@ -144,7 +145,7 @@ Cada backend es un monolito modular y un límite de despliegue independiente. De
 
 Hay cuatro backends de dominio desplegables. El BFF público y cada BFF de producto implementado son aplicaciones independientes adicionales; el BFF de administración se ejecuta inicialmente dentro de PLATFORM. Los módulos internos de los cuatro backends no se despliegan por separado.
 
-### Aclaraciones de topología, persistencia y evolución
+#### Aclaraciones de topología, persistencia y evolución
 
 - Los cuatro backends usan una única base de datos PostgreSQL compartida; no se crea una base independiente por backend o módulo. Esta decisión no exige cuatro servidores ni cuatro clústeres: la infraestructura que aloja esa base se dimensiona según capacidad y aislamiento operativo, sin alterar la topología lógica obligatoria. La separación de seguridad es obligatoria desde Fase 0: cada módulo posee su schema/tablas/migraciones, usuario runtime, pool y grants mínimos; los módulos co-residentes no comparten acceso SQL. Los usuarios pueden compartir contraseña, nunca username/rol ni grants. Ningún backend recibe acceso irrestricto al conjunto de tablas. Los límites se refuerzan mediante contratos públicos, ownership de repositorios/SQL y controles que impidan consultas directas a tablas ajenas.
 - Los seis proyectos frontend no significan backends adicionales. ENSAMBRIA Business y Tenant Portal usan el mismo BFF/API de producto; ENSAMBRIA App usa la superficie de producto y puede consumir Discovery mediante el BFF público; Marketplace usa el BFF público hacia PUBLIC; Platform Admin usa el BFF integrado en PLATFORM; Corporate publica contenido institucional estático o mediante una superficie pública autorizada. Los BFF adaptan HTTP/OpenAPI/WebSocket a contratos de los backends propietarios; no poseen reglas ni datos de dominio ni acceden directamente a stores. CORE no se expone directamente a frontends.
@@ -152,7 +153,7 @@ Hay cuatro backends de dominio desplegables. El BFF público y cada BFF de produ
 - Cada módulo de dominio definido conserva sus modelos y reglas propios, casos de uso, puertos, adapters, persistencia/migraciones, contratos y pruebas. Los módulos no consultan directamente tablas internas de otros dominios, aunque compartan proceso o servidor PostgreSQL; coordinan mediante el contrato público apropiado.
 - La Fase 0 fija la arquitectura objetivo de los cuatro backends, sus responsabilidades, dependencias, contratos y secuencia de fases. Es una fase de definición/auditoría, no una instrucción para implementar los cuatro backends completos en paralelo. Las capacidades se implementan gradualmente conforme al roadmap, sin alterar los límites aprobados ni omitir los criterios integrales de la fase activa.
 
-## Capas de la arquitectura completa (de afuera hacia adentro)
+### Capas de la arquitectura completa (de afuera hacia adentro)
 
 1. **Frontend** (web/mobile/desktop cuando corresponda):
    - sin lógica de negocio;
@@ -184,14 +185,14 @@ Hay cuatro backends de dominio desplegables. El BFF público y cada BFF de produ
 
 Los detalles técnicos de BFF/REST/Frontend están en la guía estricta de arquitectura Rust y en las reglas frontend especializadas aplicables. Los cuatro backends pertenecen al workspace raíz, pero no se crea una dependencia de implementación entre sus crates de dominio. Pueden depender de bibliotecas técnicas neutrales aprobadas y de contratos Protobuf versionados; esas dependencias no contienen lógica de dominio. La comunicación de runtime entre backends usa gRPC síncrono, NATS Core para fan-out efímero o eventos durables con Outbox/JetStream según la semántica.
 
-### Infraestructura compartida del workspace
+#### Infraestructura compartida del workspace
 
 ENSAMBRIA implementa la infraestructura técnica reutilizable como crates neutrales del workspace, sin convertirla en un monolito de utilidades ni en un backend de dominio. Los componentes pueden comenzar como módulos de uno o varios crates técnicos acotados y separarse en crates propios cuando lo justifiquen el ownership, dependencias, versionado, pruebas o reutilización real; la selección de granularidad no puede producir duplicación de mecanismos entre CORE, módulos verticales y backends.
 
 La arquitectura permite extensiones controladas, no ejecución de código arbitrario ni plugins que evadan seguridad/ownership. Cada extensión debe registrarse explícitamente en el composition root, declarar contrato y versión, capacidades verificadas, permisos, compatibilidad, límites de recursos y auditoría; su activación por tenant queda sujeta a entitlement y autorización del backend propietario. No se debe modificar el CORE para cada proveedor/extensión compatible ni delegar a una extensión la propiedad de datos de otro módulo.
 
 | Componente técnico | Responsabilidad compartida | Límite que debe conservar |
-|---|---|---|
+| --- | --- | --- |
 | `database` | Configuración validada de SQLx, creación del pool, health/timeout y acceso tipado a transacciones | Un pool por módulo propietario; módulos dueños de sus repositorios, schemas, SQL y migraciones |
 | `transactions` | Helpers para comenzar/confirmar/revertir transacciones y componer operaciones atómicas | No decide reglas, límites ni efectos de dominio; cada caso de uso y módulo define la unidad de trabajo necesaria |
 | `tenant_context` | Contexto autenticado tipado de actor, tenant, sucursal y correlación; helpers para establecerlo transaccionalmente en PostgreSQL/RLS y propagarlo en gRPC | Se deriva de identidad verificada, nunca de un `tenant_id` libre del cliente; cada módulo sigue siendo responsable de autorizar su operación |
@@ -211,7 +212,7 @@ Los contratos Protobuf generados se publican desde crates/versiones propiedad de
 
 La Fase 0 documenta y valida estáticamente el mapa de crates, ownership, dependencias permitidas, pools/usuarios por módulo, contexto/RLS, contratos, secretos, mTLS y mensajería; no crea crates ejecutables, configura servicios ni implementa runtime. Cada primera fase que requiera configuración sensible, secretos o identidad mTLS debe aplicar el proveedor AWS seleccionado y ADR-0013 antes de aceptar ese comportamiento; 11.4 organiza la automatización centralizada completa de provisión, rotación, operación y recuperación, y no aplaza los controles de seguridad exigibles a fases anteriores. Redis, NATS Core y JetStream/Outbox se incorporan solo cuando exista una necesidad real documentada; el primer flujo durable ratificado está en 1.3. Cada capacidad se prueba con dependencias reales en infraestructura de desarrollo disponible; no se declara AWS validado sin pruebas contra recursos e identidades reales autorizados.
 
-### Regla de nombres
+#### Regla de nombres
 
 Los ejemplos abstractos de los principios siguientes usan nombres genéricos. La topología ENSAMBRIA definida en la sección 0 sí nombra sus bounded contexts para fijar el ownership y los contratos entre los cuatro backends.
 
@@ -246,7 +247,7 @@ Cuando un bounded context requiera un crate propio, el nombre del crate debe ide
 
 ---
 
-## 0.1 Diagrama canónico de la arquitectura
+### 0.1 Diagrama canónico de la arquitectura
 
 Este es el diagrama de referencia obligatorio. Cualquier código generado debe ser consistente con esta forma. Los cuatro backends comparten el workspace de build, pero tienen runtime y despliegues separados:
 
@@ -277,10 +278,10 @@ CORE es el único propietario de pagos/ledger; PLATFORM mantiene políticas y ob
 
 ---
 
-## 0.2 Responsabilidad de cada componente
+### 0.2 Responsabilidad de cada componente
 
 | Componente | Responsabilidad única | Tecnología Rust estándar |
-|---|---|---|
+| --- | --- | --- |
 | **Frontend** | UI/presentación. Sin lógica de negocio. | Framework cliente (Web/Mobile/Desktop) |
 | **BFF (REST Gateway)** | Adaptación y composición de respuestas REST para el frontend. Sin lógica de negocio. | `axum` / `actix-web` + `utoipa` (OpenAPI) |
 | **gRPC** | Contrato síncrono entre el BFF público independiente y PUBLIC, entre BFFs integrados y sus módulos, y entre backends cuando una consulta/comando necesita respuesta inmediata. | `tonic` + `prost` |
@@ -315,7 +316,7 @@ Ninguna de estas responsabilidades se invierte ni se mezcla:
 - NATS JetStream/Outbox se reserva para hechos persistidos que requieren procesamiento durable/asíncrono y nunca sustituye una llamada síncrona;
 - gRPC nunca debe convertirse en un bypass de las reglas de dominio.
 
-### Ownership de capacidades multi-vertical
+#### Ownership de capacidades multi-vertical
 
 CORE posee identidad/contexto tenant, reservas, pagos y registros transaccionales. BUSINESS posee workforce, horarios/turnos, operación vertical, clientes/CRM, membresías, Commerce, marketing comercial, comisiones laborales y regalías. PLATFORM define políticas de monetización y obligaciones SaaS. PUBLIC administra directorio/Marketplace, proyecciones autorizadas y atribución. La tarifa comercial no se decide en CORE, pero CORE valida su versión/aplicabilidad y persiste el efecto financiero; la comisión de empleado no es comisión de pago y permanece propiedad de BUSINESS.
 
@@ -323,12 +324,12 @@ En BUSINESS, las capacidades reutilizables se mantienen neutrales a la industria
 
 Las capacidades de IA solo consultan información real mediante contratos y permisos tenant-scoped; no reciben acceso libre a PostgreSQL ni pueden ejecutar acciones financieras/operativas críticas sin autorización. Fotografías de resultados requieren consentimiento y controles específicos; los datos de salud o sensibles no se incorporan al CRM general ni se convierten en historia clínica por defecto. Los límites de retención y uso dependen de finalidad, consentimiento y jurisdicción aplicable.
 
-### Capacidades transversales diseñadas desde la Fase 1
+#### Capacidades transversales diseñadas desde la Fase 1
 
 La Fase 1 establece el diseño, contratos, ownership y criterios de evolución de las capacidades siguientes. No adelanta reglas de negocio ni obliga a implementar todos sus productos en CORE: el runtime funcional se entrega en la fase del dominio propietario. La Fase 1 sí implementa y prueba con dependencias reales el aislamiento multi-tenant, autorización y contexto tenant/sucursal que forman parte de la fundación CORE.
 
 | Capacidad | Ownership y límites arquitectónicos |
-|---|---|
+| --- | --- |
 | Multi-tenant avanzado | CORE autentica y valida tenant/actor/permisos y contexto. BUSINESS posee configuración operativa del negocio y overrides por sucursal. RLS y autorización de dominio se aplican además de aislar índices, cachés, objetos, búsquedas, jobs y eventos. |
 | Multi-sucursal | CORE posee identidades y relaciones estructurales organización/sucursal y propaga scopes verificados. BUSINESS posee recursos, horarios, personal e inventario operativos por sucursal; no se asume herencia/compartición sin regla explícita. |
 | Multi-país y multi-moneda | PLATFORM configura países/monedas comercialmente disponibles; CORE mantiene contexto regional verificado y ejecuta pagos con monto entero y código de moneda. Se usan ISO 3166-1, ISO 4217 y zonas IANA; el dominio dueño conserva la moneda original. País, moneda, zona horaria y políticas regionales se versionan; no hay conversión implícita ni inferencia de obligaciones legales. |
@@ -342,7 +343,7 @@ La Fase 1 establece el diseño, contratos, ownership y criterios de evolución d
 
 El mapa anterior es objetivo arquitectónico, no evidencia de implementación. Fase 1 documenta la matriz de integración, fases propietarias y pruebas de aceptación. Las fases posteriores implementan cada comportamiento junto con su recorrido completo y dependencias reales. En particular, la API/webhooks externos corresponden a Fase 7, internacionalización funcional a Fase 10 y operación del Marketplace de extensiones a Fase 11; estas dependencias no permiten posponer aislamiento, versionado, privacidad ni pruebas del comportamiento que sí se implemente en una fase anterior.
 
-## 0.3 Integración obligatoria desde cada fase/subfase
+### 0.3 Integración obligatoria desde cada fase/subfase
 
 Toda fase y subfase que implemente software debe diseñarse e implementarse de extremo a extremo desde su primer cambio. Antes de escribir código, su documentación debe registrar el recorrido externo (Frontend → HTTP/REST → BFF → backend/módulo dueño; gRPC desde el BFF público independiente y contratos internos desde los BFF integrados de BUSINESS/PLATFORM), la persistencia/migraciones del módulo, las bibliotecas de infraestructura compartida que consume cada proceso, el pool/transacción/contexto de tenant, el uso requerido de Redis y la publicación/consumo requerido de eventos NATS Core o JetStream/Outbox. La implementación y sus pruebas de aceptación pertenecen a esa misma fase/subfase; no se permite diferir estas fronteras a una refactorización futura. La Fase 0 de descubrimiento y arquitectura es documental: define ownership, composición y aceptación, sin crear runtime ni ejecutar pruebas funcionales. La Fase 1 construye la infraestructura común requerida junto con los recorridos completos de los backends y superficies aplicables desde el primer corte ejecutable.
 
@@ -352,7 +353,7 @@ Cuando un dominio use Redis o NATS, la recuperación tras reinicios/interrupcion
 
 Las superficies tenant, business y móvil de cada producto consumen exclusivamente HTTP/REST/OpenAPI/WebSocket de su BFF de producto independiente; Discovery usa el BFF público y administración global usa el BFF integrado en PLATFORM. El BFF de producto enruta a los backends dueños mediante contratos autorizados; no contiene reglas de negocio. CORE no se expone directamente a frontends. Ningún frontend se conecta directamente a módulos, gRPC interno, base de datos, Redis, NATS ni proveedores. Las pruebas de cada fase verifican el recorrido real frontend→BFF→módulo dueño y, cuando aplique, contratos entre backends por gRPC o JetStream/Outbox; no sustituyen integración real con mocks.
 
-## 0.4 Seguridad de servicio a servicio e integraciones
+### 0.4 Seguridad de servicio a servicio e integraciones
 
 Cada llamada entre backends es una frontera de confianza explícita. La autenticación acredita qué servicio llama; la autorización determina qué método y operación puede ejecutar. Se usan certificados de cliente/servidor con mTLS y validación de identidad SAN/issuer conforme a la PKI configurada. La rotación de certificado/CA admite solapamiento, comprobación de expiración y revocación, y no depende de claves permanentes sin rotación. TLS protege confidencialidad e integridad en tránsito; los controles de aplicación protegen audiencia, scope y contexto delegado cuando corresponda.
 
@@ -364,7 +365,7 @@ Cada módulo propietario conserva y autoriza las credenciales de su integración
 
 Las pruebas de aceptación incluyen caller permitido/denegado, certificado inválido/expirado, rotación de certificados y claves de cifrado, límite de tasa, request fuera de tamaño/rango, timeout/desconexión, replay, idempotencia y redacción entre ambas fronteras. Las pruebas de JetStream verifican persistencia del Outbox, entrega/reentrega, ACK posterior al efecto persistido, deduplicación y recuperación del consumer durable. Logs correlacionados registran evento, servicio, método, operación, clasificación/código, dependencia, duración, resultado y contexto seguro; nunca token, claves, certificados privados, firma completa ni payload sensible.
 
-### Configuración, secretos y certificados con AWS
+#### Configuración, secretos y certificados con AWS
 
 El propietario seleccionó AWS para la configuración de workloads, secretos y mTLS. La propuesta de servicios, sus límites y los controles de aceptación están en [ADR-0013](docs/adr/ADR-0013-aws-configuration-secrets-mtls.md); esa decisión no acredita que existan cuenta, recursos, región, credenciales o integración configurados.
 
@@ -378,14 +379,13 @@ El propietario seleccionó AWS para la configuración de workloads, secretos y m
 
 Antes de aprovisionar se registran cuenta, región, costos, roles, KMS, autoridad bootstrap, jerarquía/rotación de CA, identidad SAN, trust anchors, acceso de operadores, auditoría, retención, respaldo/recuperación y evaluación contractual/privacidad. La decisión de proveedor no aprueba ubicación, transferencia de datos, obligaciones legales ni tratamiento real.
 
-
-## 0.5 Contratos de integraciones de pago
+### 0.5 Contratos de integraciones de pago
 
 Las operaciones y eventos de pago usan contratos versionados y neutrales al proveedor. Cada adapter transforma solo los campos necesarios al modelo común, descarta campos no permitidos y nunca devuelve payload crudo del proveedor. Las capacidades, métodos, estados, monedas y esquemas específicos se documentan únicamente después de verificar la documentación oficial vigente y el entorno de prueba del proveedor que ENSAMBRIA decida integrar.
 
 Los importes comerciales se representan con enteros en unidades menores de la moneda, nunca con punto flotante. Los datos de método de pago y recibo se limitan a lo requerido por el caso de uso y autorizado por el contrato. No se exponen PAN, CVV, secretos, identificadores personales innecesarios ni datos de liquidación que el proveedor no haya confirmado.
 
-### Sincronización realtime obligatoria en todas las fases
+#### Sincronización realtime obligatoria en todas las fases
 
 Esta obligación aplica a **todas las fases y subfases de implementación**, no solo a notificaciones, colaboración, trabajos o a una pantalla concreta. Cada fase/subfase que cree o modifique datos persistidos visibles en una aplicación debe incluir en su alcance el evento Outbox del módulo dueño, su envelope/versionado y distribución durable JetStream; NATS Core distribuye señales realtime efímeras entre réplicas cuando corresponda. Se incluyen autorización de audiencia, señal WebSocket, invalidación/refetch de TanStack Query y mecanismo REST de recuperación. Si una operación no produce una transición observable, documenta la justificación en la matriz de la fase; no omitas la evaluación. La Fase 0 documental registra que no introduce mutaciones persistidas ni requiere runtime realtime.
 
@@ -401,13 +401,13 @@ La topología de cuatro backends soporta desde el primer cambio varias réplicas
 
 ---
 
-# 1. Reglas técnicas de implementación Rust
+## 1. Reglas técnicas de implementación Rust
 
 Este contrato establece la topología, ownership y políticas generales específicas de ENSAMBRIA. Los requisitos técnicos detallados para implementar sus backends Rust —incluidos SOLID, límites de archivos y capas, DDD, persistencia, Outbox/Inbox, Redis, NATS, BFF, observabilidad, resiliencia, pruebas y rendimiento— son normativos en la [guía estricta de arquitectura del monolito modular Rust](docs/rules/ENSAMBRIA_reglas-estrictas-de-arquitectura-monolito-modular.md). Deben consultarse y aplicarse junto con las demás reglas especializadas de [`docs/rules/`](docs/rules/); esta remisión no vuelve opcionales sus requisitos.
 
 La guía Rust complementa este contrato: no redefine la cantidad de backends, sus límites, ownership de producto, topología de despliegue ni superficies autorizadas. Si una regla técnica y una decisión específica de ENSAMBRIA parecen incompatibles, se identifica el alcance afectado y se resuelve explícitamente antes de implementarlo; ninguna fuente se debilita ni se omite de manera silenciosa.
 
-# 2. Composición específica del workspace y módulos
+## 2. Composición específica del workspace y módulos
 
 El workspace Cargo tiene un único manifiesto `[workspace]` en la raíz. La siguiente estructura documenta la composición prevista y el ownership de los módulos; no autoriza crear runtime, crates funcionales ni despliegues durante la Fase 0:
 
@@ -483,13 +483,13 @@ El BFF público consume contratos gRPC de PUBLIC. ENSAMBRIA Business y Tenant Po
 
 El módulo dueño del ciclo de vida y autorización de cada archivo depende de un puerto neutral de almacenamiento de objetos; el adapter inicial usa la API compatible con S3 de Cloudflare R2. Las credenciales y configuración del proveedor quedan fuera del dominio. Los contratos no exponen SDKs, tipos ni capacidades exclusivas de R2; el navegador transfiere bytes directamente al almacenamiento mediante autorizaciones temporales emitidas tras validar permisos.
 
-# 3. Autoridad documental para ENSAMBRIA
+## 3. Autoridad documental para ENSAMBRIA
 
 Este archivo consolida arquitectura, políticas del proyecto y responsabilidades. Mantén aquí las decisiones y restricciones compartidas por esas áreas, sin duplicar el roadmap ni los requisitos detallados de estándares especializados. Cada cambio debe actualizar la sección dueña y mantener consistentes las referencias relacionadas. Un estándar universal reutilizable permanece separado y no reemplaza este contrato específico de ENSAMBRIA.
 
 ---
 
-# 4. Regla de prioridad arquitectónica
+## 4. Regla de prioridad arquitectónica
 
 Cuando exista conflicto entre:
 
@@ -518,7 +518,7 @@ Nunca convertir una excepción puntual en una nueva regla implícita.
 
 ---
 
-# 5. Principio final
+## 5. Principio final
 
 ENSAMBRIA tiene cuatro backends diferentes e independientes, cada uno con un monolito modular, identidad, configuración, secretos, permisos, CI y despliegue propios. El BFF público y los BFF especializados de productos implementados son apps independientes; el BFF de administración vive inicialmente integrado en PLATFORM:
 
@@ -545,9 +545,9 @@ Los backends no se invocan entre sí por defecto. Se usa **gRPC** solo para una 
 
 ---
 
-# 6. Gobierno del proyecto, documentación y entrega
+## 6. Gobierno del proyecto, documentación y entrega
 
-## 6.1 Fuentes normativas
+### 6.1 Fuentes normativas
 
 Este contrato establece arquitectura y políticas generales del proyecto. Las fuentes complementarias son:
 
@@ -566,7 +566,7 @@ Este contrato establece arquitectura y políticas generales del proyecto. Las fu
 
 Cada requisito se mantiene en su fuente propietaria; todos los documentos aplicables se consultan y aplican conjuntamente. La guía especializada es normativa en su materia, el requerimiento define el producto y sus fases, el modelo de dominios desarrolla ownership y contextos, y este contrato fija topología y políticas generales de ENSAMBRIA. Ninguna de estas atribuciones crea precedencia global ni permite que una fuente anule otra fuera de su ámbito. Ante una contradicción real que no pueda resolverse por alcance, documenta el conflicto, detén únicamente el trabajo afectado, solicita decisión explícita del propietario y armoniza mediante cambios revisados todas las fuentes afectadas; no debilites reglas ni conviertas propuestas en decisiones aprobadas.
 
-## 6.2 Política de documentación
+### 6.2 Política de documentación
 
 - No crear archivos o documentos Markdown innecesarios, duplicados, vacíos o sin propósito verificable. Antes de crear uno, comprobar si corresponde actualizar una fuente existente.
 - Mantener documentación, contratos y código sincronizados. Marcar con claridad lo implementado, parcial, planificado, bloqueado o retirado; no afirmar funcionalidades sin evidencia.
@@ -574,7 +574,7 @@ Cada requisito se mantiene en su fuente propietaria; todos los documentos aplica
 - Revisar los cambios documentales en el PR correspondiente.
 - El README raíz presenta ENSAMBRIA, su estado real, arquitectura resumida, requisitos e instrucciones verificadas, y enlaza las guías. No debe acumular contratos, decisiones o detalles que pertenecen a documentos especializados. Para sus criterios específicos, seguir [ENSAMBRIA_README_Documentation_Quality_Security_Standard.md](docs/rules/ENSAMBRIA_README_Documentation_Quality_Security_Standard.md).
 
-## 6.3 Gobierno de GitHub y Pull Requests
+### 6.3 Gobierno de GitHub y Pull Requests
 
 GitHub es el plano de control de calidad, seguridad, colaboración, trazabilidad y entrega desde Fase 0. [ENSAMBRIA_github_repository_governance_and_engineering_rules.md](docs/rules/ENSAMBRIA_github_repository_governance_and_engineering_rules.md) es la fuente especializada para los controles operativos de repositorio; esta sección conserva las obligaciones de arquitectura y proyecto propias de ENSAMBRIA y debe aplicarse junto con ese estándar.
 
@@ -587,7 +587,7 @@ GitHub es el plano de control de calidad, seguridad, colaboración, trazabilidad
 - Aplicar mínimo privilegio a `GITHUB_TOKEN`, fijar Actions externas a SHA completo, establecer límites de tiempo y concurrencia segura. Separar CI de PR, CI de `main`, análisis programados, releases y despliegues. Un PR no despliega a producción.
 - Un check requerido fallido, pendiente, cancelado u omitido no es aprobación. Tras integrar, verificar CI del commit exacto de `main`.
 
-## 6.4 Paridad local y CI
+### 6.4 Paridad local y CI
 
 Cada check obligatorio de GitHub Actions debe tener una entrada local versionada que aplique el mismo comando, configuración y criterio. CI invoca ese mismo punto de entrada; no se mantienen implementaciones paralelas. Ningún script puede ocultar fallos, omitir suites o convertir un resultado fallido en éxito.
 
@@ -603,16 +603,16 @@ cargo test --locked --workspace --doc
 
 Para cada frontend se usan sus scripts y lockfile reales; no se asume que todas las aplicaciones tengan comandos idénticos. Dependencias, paquetes o suites aún no disponibles se registran como bloqueos, sin crear gates placebo. Los controles se ejecutan según los archivos afectados, sin omitir verificaciones obligatorias.
 
-## 6.5 PR, integración y cierre de fase
+### 6.5 PR, integración y cierre de fase
 
 Antes de fusionar deben pasar todos los checks requeridos, completarse las revisiones, resolverse las conversaciones y satisfacerse los criterios de aceptación. Cada requisito conserva trazabilidad `requisito → caso → prueba → comando local/CI → ejecución/evidencia`. No se cierra una fase por el número de PRs integrados ni se inicia la siguiente con criterios pendientes. Una dependencia externa que impida protección o validación es un bloqueo explícito, no una aprobación. Los criterios de fase específicos los define el roadmap.
 
-# 7. Responsabilidades y evidencia
+## 7. Responsabilidades y evidencia
 
 Una persona puede asumir varios roles; las responsabilidades y evidencias siguen siendo distintas. Los roles asignan rendición de cuentas, no duplican ni reemplazan requisitos de las fuentes normativas.
 
 | Rol | Responsabilidad | Evidencia |
-|---|---|---|
+| --- | --- | --- |
 | Domain / Product Owner | Intención del caso de uso, actores, reglas de negocio, resultados permitidos/prohibidos y semántica de errores | Inventario de casos de uso, invariantes, criterios de aceptación y decisiones explícitas |
 | Architecture Owner | Ownership de dominios, límites de confianza, contratos, datos, integraciones, IDs canónicos, topología/presupuesto PostgreSQL y eventos | ADRs, context map, contratos, mapa de amenazas/controles, política de IDs, presupuesto de pools, mapa de eventos y matriz de integración |
 | Implementer | Código y pruebas del comportamiento; validación, autorización, transacciones y mapeo seguro de errores | Resultados de pruebas aplicables, evidencia de migración/API e integración con dependencias reales |
@@ -628,10 +628,9 @@ El Domain / Product Owner mantiene alcance y aceptación del roadmap. Architectu
 
 La matriz de pruebas, los niveles, las particiones positivas/negativas, límites, duplicados/concurrencia, autorización, errores, privacidad, seguridad e integración se detallan en [ENSAMBRIA_prompt_maestro_enterprise_quality_engineering.md](docs/rules/ENSAMBRIA_prompt_maestro_enterprise_quality_engineering.md). Aplicar a cada caso de uso según corresponda; los mocks no sustituyen integración real requerida. Cada N/A requiere justificación técnica previa, responsable y alcance. No se acepta una fase o subfase mientras un criterio requerido carezca de evidencia ejecutada, falle o dependa de una decisión bloqueante sin resolver. Un documento, scaffold, test escrito o build exitoso por sí solos no prueban aceptación.
 
-# FIN DEL CONTRATO DE ARQUITECTURA
+## FIN DEL CONTRATO DE ARQUITECTURA
 
-
-## Fronteras modulares ejecutables y gates obligatorios
+### Fronteras modulares ejecutables y gates obligatorios
 
 La regla especializada [ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md](docs/rules/ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md) y [ADR-0012](docs/adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) concretan cómo se imponen las fronteras en compilación, PostgreSQL, contratos, CI y staging. Son normativas y aplican desde el primer cambio funcional.
 

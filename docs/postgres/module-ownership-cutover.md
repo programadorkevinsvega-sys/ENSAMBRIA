@@ -11,7 +11,7 @@ Este documento sustituye cualquier procedimiento anterior de traslado, reconcili
 La única fuente de verdad para la asignación de tablas es `architecture/data-ownership.yaml`. Los bounded contexts implementados y sus identidades destino son:
 
 | Bounded context | Backend | Schema | Rol propietario | Rol runtime |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | identity-authentication | CORE | `core_identity_auth` | `core_identity_auth_schema_owner` | `core_identity_auth_runtime` |
 | tenancy-membership-organization-branch-product | CORE | `core_tenancy` | `core_tenancy_schema_owner` | `core_tenancy_runtime` |
 | establishment-catalog-verticals | BUSINESS | `business_establishment_catalog` | `business_establishment_catalog_schema_owner` | `business_establishment_catalog_runtime` |

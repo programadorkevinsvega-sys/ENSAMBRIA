@@ -1,9 +1,9 @@
 # ENSAMBRIA — Estrategia de Connection Pooling y Gestión de Conexiones PostgreSQL
 
-**Estado:** Topología compartida definida para ENSAMBRIA; requiere dimensionamiento y revisión formal antes de implementar<br>
-**Stack principal:** Rust, Tokio, SQLx y PostgreSQL<br>
-**Ámbito:** CORE, BUSINESS, PLATFORM, PUBLIC y procesos worker<br>
-**Objetivo:** Controlar el consumo de conexiones, mantener aislamiento entre backends, proteger PostgreSQL bajo concurrencia y permitir escalar horizontalmente sin crear una conexión nueva por petición.
+- **Estado:** Topología compartida definida para ENSAMBRIA; requiere dimensionamiento y revisión formal antes de implementar.
+- **Stack principal:** Rust, Tokio, SQLx y PostgreSQL.
+- **Ámbito:** CORE, BUSINESS, PLATFORM, PUBLIC y procesos worker.
+- **Objetivo:** Controlar el consumo de conexiones, mantener aislamiento entre backends, proteger PostgreSQL bajo concurrencia y permitir escalar horizontalmente sin crear una conexión nueva por petición.
 
 ---
 
@@ -31,7 +31,7 @@ El pooling reutiliza conexiones; no convierte automáticamente varias consultas 
 Se definen pools independientes por módulo propietario de datos. Los módulos co-residentes no comparten un pool SQL, porque cada uno autentica con su rol de runtime limitado:
 
 | Proceso | Pool lógico | Responsabilidad |
-|---|---|---|
+| --- | --- | --- |
 | CORE identity-authentication | `core_identity_auth_pool` | Identidad y autenticación |
 | CORE tenancy | `core_tenancy_pool` | Tenancy, organizaciones, sucursales y membresías |
 | BUSINESS establishment-catalog-verticals | `business_establishment_catalog_pool` | Catálogo operativo de establecimientos y verticales |
@@ -125,7 +125,7 @@ C_total =
 Ejemplo puramente ilustrativo:
 
 | Proceso | Réplicas | Máximo por réplica | Máximo agregado |
-|---|---:|---:|---:|
+| --- | ---: | ---: | ---: |
 | CORE | 1 | 15 | 15 |
 | BUSINESS | 1 | 15 | 15 |
 | PLATFORM | 1 | 8 | 8 |
@@ -287,6 +287,7 @@ Cuando no haya conexiones disponibles, la aplicación debe esperar sólo hasta e
 No convertir un error de pool en una cascada de reintentos que empeore la saturación.
 
 Distinguir entre:
+
 - Pool agotado.
 - PostgreSQL no disponible.
 - Timeout de consulta.
@@ -475,7 +476,6 @@ ENSAMBRIA utilizará **una única base de datos PostgreSQL compartida** por los 
 **PgBouncer será opcional**, incorporado únicamente cuando exista evidencia de que aporta valor y después de validar compatibilidad. El aislamiento multi-tenant no dependerá del pool: se garantizará mediante autorización, ownership, permisos SQL y RLS correctamente aplicado dentro de transacciones.
 
 El objetivo no es maximizar el número de conexiones, sino mantener un número controlado que permita atender la concurrencia prevista sin saturar PostgreSQL ni comprometer el aislamiento entre tenants.
-
 
 ## 18. Enforcement de ownership por roles de módulo
 

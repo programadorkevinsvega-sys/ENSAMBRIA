@@ -1,0 +1,10 @@
+[package]
+name = "ensambria-postgres-context"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres"] }
+uuid = { version = "1", features = ["serde"] }

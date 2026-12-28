@@ -36,6 +36,24 @@ fn architecture() -> Result<(), Vec<String>> {
     if let Some(inventory) = ownership.as_ref() {
         validate_sql_ownership_inventory(root, inventory, &mut errors);
     }
+    let surfaces = load_inventory(root, "architecture/surfaces.yaml", "surfaces", &mut errors);
+    let events = load_inventory(root, "architecture/events.yaml", "events", &mut errors);
+    let runtime = load_inventory(root, "architecture/runtime.yaml", "artifacts", &mut errors);
+    let traceability = load_inventory(
+        root,
+        "architecture/traceability.yaml",
+        "traces",
+        &mut errors,
+    );
+    validate_canonical_inventories(
+        root,
+        ownership.as_ref(),
+        surfaces.as_ref(),
+        events.as_ref(),
+        runtime.as_ref(),
+        traceability.as_ref(),
+        &mut errors,
+    );
 
     let workspace = read(root.join("Cargo.toml"), &mut errors);
     for module in ownership_modules(ownership.as_ref()) {
@@ -352,7 +370,10 @@ fn architecture() -> Result<(), Vec<String>> {
         );
     }
 
-    let business_service = read(root.join("backend/business/src/service.rs"), &mut errors);
+    let business_service = read(
+        root.join("backend/business-establishment-catalog/src/lib.rs"),
+        &mut errors,
+    );
     if business_service.contains("core.") || business_service.contains("platform.") {
         errors.push(
             "BUSINESS implementation contains a direct cross-owner schema reference".to_owned(),
@@ -428,7 +449,7 @@ fn architecture() -> Result<(), Vec<String>> {
             .push("PLATFORM onboarding is not isolated from the product catalog schema".to_owned());
     }
     let onboarding_service = read(
-        root.join("backend/platform/src/tenant_onboarding.rs"),
+        root.join("backend/platform-tenant-onboarding/src/tenant_onboarding.rs"),
         &mut errors,
     );
     if onboarding_service.contains("platform_product_catalog.") {
@@ -494,6 +515,199 @@ fn load_ownership_inventory(root: &Path, errors: &mut Vec<String>) -> Option<ser
     };
     validate_ownership_inventory(&inventory, errors);
     Some(inventory)
+}
+
+fn load_inventory(
+    root: &Path,
+    relative: &str,
+    entries_key: &str,
+    errors: &mut Vec<String>,
+) -> Option<serde_json::Value> {
+    let path = root.join(relative);
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) => {
+            errors.push(format!("cannot read {}: {error}", path.display()));
+            return None;
+        }
+    };
+    let inventory = match yaml_serde::from_str::<serde_json::Value>(&content) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            errors.push(format!("cannot parse {}: {error}", path.display()));
+            return None;
+        }
+    };
+    if inventory.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+        errors.push(format!("{relative} must declare version: 1"));
+    }
+    if !inventory
+        .get(entries_key)
+        .is_some_and(serde_json::Value::is_array)
+    {
+        errors.push(format!("{relative} must contain a {entries_key} list"));
+    }
+    Some(inventory)
+}
+
+fn validate_canonical_inventories(
+    root: &Path,
+    ownership: Option<&serde_json::Value>,
+    surfaces: Option<&serde_json::Value>,
+    events: Option<&serde_json::Value>,
+    runtime: Option<&serde_json::Value>,
+    traceability: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let module_ids: std::collections::BTreeSet<_> = ownership_modules(ownership)
+        .into_iter()
+        .filter_map(|module| inventory_string(module, "id"))
+        .collect();
+    for module in ownership_modules(ownership) {
+        let Some(id) = inventory_string(module, "id") else {
+            continue;
+        };
+        for field in [
+            "implementation_package",
+            "implementation_manifest",
+            "implementation_entry",
+        ] {
+            if inventory_string(module, field).is_none() {
+                errors.push(format!("{id} is missing canonical {field}"));
+            }
+        }
+        if let (Some(package), Some(manifest), Some(entry)) = (
+            inventory_string(module, "implementation_package"),
+            inventory_string(module, "implementation_manifest"),
+            inventory_string(module, "implementation_entry"),
+        ) {
+            let manifest_text = read(root.join(manifest), errors);
+            if !manifest_text
+                .lines()
+                .any(|line| line.trim() == format!("name = \"{package}\""))
+            {
+                errors.push(format!(
+                    "{id} implementation manifest does not declare {package}"
+                ));
+            }
+            require_file(root, entry, errors);
+            if !read(root.join("Cargo.toml"), errors)
+                .contains(manifest.trim_end_matches("/Cargo.toml"))
+            {
+                errors.push(format!("{id} owner crate is not a workspace member"));
+            }
+        }
+    }
+
+    for (relative, inventory, key) in [
+        ("architecture/surfaces.yaml", surfaces, "surfaces"),
+        ("architecture/events.yaml", events, "events"),
+        ("architecture/runtime.yaml", runtime, "artifacts"),
+        ("architecture/traceability.yaml", traceability, "traces"),
+    ] {
+        let Some(entries) = inventory
+            .and_then(|value| value.get(key))
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        let mut ids = std::collections::BTreeSet::new();
+        for entry in entries {
+            let Some(id) = inventory_string(entry, "id") else {
+                errors.push(format!("{relative} entries require id"));
+                continue;
+            };
+            if !ids.insert(id) {
+                errors.push(format!("{relative} contains duplicate id {id}"));
+            }
+            match key {
+                "surfaces" => {
+                    let module = inventory_string(entry, "module").unwrap_or_default();
+                    if !module_ids.contains(module)
+                        && inventory_string(entry, "status") != Some("not_implemented")
+                    {
+                        errors.push(format!(
+                            "surface {id} references unknown owner module {module}"
+                        ));
+                    }
+                    if let Some(source) = inventory_string(entry, "source") {
+                        require_file(root, source, errors);
+                        let source_text = read(root.join(source), errors);
+                        if let Some(routes) =
+                            entry.get("routes").and_then(serde_json::Value::as_array)
+                        {
+                            for route in routes.iter().filter_map(serde_json::Value::as_str) {
+                                let path = route.split_whitespace().last().unwrap_or(route);
+                                if !source_text.contains(path) {
+                                    errors.push(format!(
+                                        "surface {id} route {route} is absent from {source}"
+                                    ));
+                                }
+                            }
+                        }
+                    } else if inventory_string(entry, "status") != Some("not_implemented") {
+                        errors.push(format!("implemented surface {id} has no source"));
+                    }
+                    if let Some(proto) = inventory_string(entry, "contract_proto") {
+                        require_file(root, proto, errors);
+                    }
+                }
+                "events" => {
+                    let owner = inventory_string(entry, "owner_module").unwrap_or_default();
+                    if !module_ids.contains(owner) {
+                        errors.push(format!("event {id} has unknown owner {owner}"));
+                    }
+                    for field in ["producer", "relay"] {
+                        if let Some(path) = inventory_string(entry, field) {
+                            require_file(root, path, errors);
+                        }
+                    }
+                    if let Some(consumer) = inventory_string(entry, "consumer") {
+                        require_file(root, consumer, errors);
+                    }
+                    let status = inventory_string(entry, "status").unwrap_or_default();
+                    if status == "implemented"
+                        && ["outbox", "subject", "consumer_module", "consumer", "inbox"]
+                            .iter()
+                            .any(|field| entry.get(field).is_none_or(serde_json::Value::is_null))
+                    {
+                        errors.push(format!("implemented event {id} lacks its durable chain"));
+                    }
+                }
+                "artifacts" => {
+                    for field in ["manifest", "source"] {
+                        if let Some(path) = inventory_string(entry, field) {
+                            require_file(root, path, errors);
+                        }
+                    }
+                    if let Some(unit) = inventory_string(entry, "unit") {
+                        require_file(root, unit, errors);
+                    }
+                    if inventory_string(entry, "status") == Some("active") {
+                        errors.push(format!("runtime artifact {id} cannot claim active without SHA-bound release evidence"));
+                    }
+                }
+                "traces" => {
+                    for field in ["requirement", "owner", "evidence", "status"] {
+                        if inventory_string(entry, field).is_none() {
+                            errors.push(format!("trace {id} is missing {field}"));
+                        }
+                    }
+                    for field in ["cases", "tests"] {
+                        if !entry.get(field).is_some_and(serde_json::Value::is_array) {
+                            errors.push(format!("trace {id} is missing {field} list"));
+                        }
+                    }
+                    if inventory_string(entry, "status") == Some("verified") {
+                        errors.push(format!(
+                            "trace {id} cannot be verified without CI execution evidence"
+                        ));
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
 }
 
 fn ownership_modules(inventory: Option<&serde_json::Value>) -> Vec<&serde_json::Value> {

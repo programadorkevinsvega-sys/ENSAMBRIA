@@ -1,0 +1,37 @@
+version: 1
+description: "Versioned requirement-to-case-to-test map. SHA and execution results are emitted by CI, never stored here."
+traces:
+  - id: F0.2-ARCH-GATE-01
+    requirement: ADR-0012 canonical inventories are loaded once by cargo xtask architecture
+    owner: architecture
+    cases:
+      - valid canonical inventories load and reconcile
+      - malformed inventory or missing referenced artifact fails the gate
+    tests:
+      - xtask architecture inventory validation
+    evidence: cargo xtask architecture
+    status: pending
+  - id: F0.2-ARCH-GATE-02
+    requirement: ADR-0012 inventories cover surfaces, durable events, deployment/runtime and traceability
+    owner: architecture
+    cases:
+      - implemented entry points and durable chains have owners and source references
+      - declared artifacts are distinguished from active runtime evidence
+      - every mapped trace has a test or explicit pending status
+    tests:
+      - cargo xtask architecture
+      - repository quality workflow
+    evidence: CI run bound to commit SHA
+    status: pending
+  - id: F0.2-ARCH-GATE-03
+    requirement: implemented bounded contexts reside in owner crates and consumers use published contracts
+    owner: module owners
+    cases:
+      - implementation package matches canonical module owner crate
+      - backend composition depends on owner crate and published contracts
+      - direct cross-backend implementation dependency is rejected
+    tests:
+      - cargo check --workspace --all-targets
+      - cargo xtask architecture
+    evidence: CI run bound to commit SHA
+    status: pending

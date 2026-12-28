@@ -251,7 +251,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
 
         service_source = (
             Path(__file__).resolve().parents[1]
-            / "backend/core/src/identity_authentication/service.rs"
+            / "backend/core-identity-auth/src/identity_authentication/service.rs"
         ).read_text(encoding="utf-8")
         self.assertNotIn("required_smtp_value", service_source)
         self.assertNotIn("CORE_SMTP_PASSWORD", service_source)

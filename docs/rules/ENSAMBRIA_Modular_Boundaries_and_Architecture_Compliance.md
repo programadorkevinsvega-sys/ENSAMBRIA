@@ -109,6 +109,8 @@ Los inventarios YAML son la fuente única para:
 - binarios, paquetes, unidades, configuración y health;
 - requisitos, casos, pruebas y tipo de evidencia.
 
+La materialización versionada en el repositorio se divide por responsabilidad: [data-ownership.yaml](../../architecture/data-ownership.yaml) registra módulos, crates/contracts y ownership SQL; [surfaces.yaml](../../architecture/surfaces.yaml) registra superficies y rutas; [events.yaml](../../architecture/events.yaml) registra cadenas Outbox/JetStream/Inbox; [runtime.yaml](../../architecture/runtime.yaml) registra artefactos y unidades declaradas; y [traceability.yaml](../../architecture/traceability.yaml) relaciona requisitos, casos, pruebas y clase de evidencia. El estado `declared` de runtime no afirma instalación ni actividad. Los resultados, SHA y artefactos ejecutados son responsabilidad de CI/release y no se editan manualmente en estos mapas.
+
 No se duplican estas listas en workflow, scripts o documentación paralela. Los cambios de inventario requieren revisión de ownership y validación de consistencia. No se permiten excepciones wildcard ni excepciones implícitas.
 
 ## 12. Regla para agentes y mantenedores

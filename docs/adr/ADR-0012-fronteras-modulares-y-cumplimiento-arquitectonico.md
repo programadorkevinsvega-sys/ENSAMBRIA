@@ -76,7 +76,9 @@ El mapa de requisitos/casos/pruebas se versiona sin SHA/resultados manuales. CI 
 
 ## Implementación PostgreSQL por fases
 
-El inventario canónico es [architecture/data-ownership.yaml](../../architecture/data-ownership.yaml) y el procedimiento de transición está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
+Los inventarios canónicos versionados son [data-ownership.yaml](../../architecture/data-ownership.yaml), [surfaces.yaml](../../architecture/surfaces.yaml), [events.yaml](../../architecture/events.yaml), [runtime.yaml](../../architecture/runtime.yaml) y [traceability.yaml](../../architecture/traceability.yaml). El gate único los carga y valida; cada archivo conserva una sola responsabilidad. El mapa runtime distingue artefactos/unidades declarados de evidencia de instalación o actividad. SHA y resultados de ejecución solo proceden de CI/release.
+
+El procedimiento de transición PostgreSQL está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
 
 
 ## Enmienda — evidencia de ownership PostgreSQL en Fase 0 (2026-11-25)

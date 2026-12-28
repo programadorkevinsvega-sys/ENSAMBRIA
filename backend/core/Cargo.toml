@@ -6,6 +6,9 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+ensambria-core-identity-auth = { path = "../core-identity-auth" }
+ensambria-core-tenancy = { path = "../core-tenancy" }
+ensambria-postgres-context = { path = "../postgres-context" }
 ensambria-platform-product-catalog-contracts = { path = "../platform-product-catalog-contracts" }
 ensambria-core-identity-auth-contracts = { path = "../core-identity-auth-contracts" }
 ensambria-core-tenancy-contracts = { path = "../core-tenancy-contracts" }

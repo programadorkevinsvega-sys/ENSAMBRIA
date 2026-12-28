@@ -10,6 +10,7 @@ use std::{
 use ensambria_core_identity_auth_contracts::{
     AuthenticatedIdentity, AuthenticationFailure, ContractFuture, IdentityAuthentication,
 };
+use ensambria_postgres_context::{ActorContext, ActorId};
 use ensambria_shared_cache::TtlCache;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor, message::Mailbox,
@@ -23,15 +24,12 @@ use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{
-    identity_authentication::crypto::{
-        email::normalize_email,
-        password::{PasswordHash, hash_password, verify_password},
-        secret_encryption::{Aes256GcmSecretProtector, EncryptedSecret},
-        session_token::{SessionToken, SessionTokenHash},
-        totp::TotpSecret,
-    },
-    postgres::{ActorContext, ActorId},
+use crate::identity_authentication::crypto::{
+    email::normalize_email,
+    password::{PasswordHash, hash_password, verify_password},
+    secret_encryption::{Aes256GcmSecretProtector, EncryptedSecret},
+    session_token::{SessionToken, SessionTokenHash},
+    totp::TotpSecret,
 };
 
 const ACCESS_TOKEN_TTL: Duration = Duration::from_secs(15 * 60);

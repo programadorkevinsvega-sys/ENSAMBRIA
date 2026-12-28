@@ -1,0 +1,21 @@
+[package]
+name = "ensambria-core-tenancy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+ensambria-core-tenancy-contracts = { path = "../core-tenancy-contracts" }
+ensambria-platform-product-catalog-contracts = { path = "../platform-product-catalog-contracts" }
+ensambria-event-bus = { path = "../event-bus" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "json", "migrate"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tracing = "0.1"
+tonic = { version = "0.14.9", default-features = false, features = ["codegen"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
+[lib]
+path = "src/lib.rs"

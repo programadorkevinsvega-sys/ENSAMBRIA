@@ -6,6 +6,8 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
+ensambria-platform-product-catalog = { path = "../platform-product-catalog" }
+ensambria-platform-tenant-onboarding = { path = "../platform-tenant-onboarding" }
 ensambria-platform-tenant-onboarding-contracts = { path = "../platform-tenant-onboarding-contracts" }
 ensambria-platform-product-catalog-contracts = { path = "../platform-product-catalog-contracts" }
 ensambria-shared-cache = { path = "../shared-cache" }

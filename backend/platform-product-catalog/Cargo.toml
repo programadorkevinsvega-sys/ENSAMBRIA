@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 ensambria-platform-product-catalog-contracts = { path = "../contracts/platform-product-catalog-contracts" }
-ensambria-platform-contract = { path = "../platform-contract" }
+ensambria-platform-contract = { path = "../contracts/platform-contract" }
 ensambria-shared-cache = { path = "../shared-cache" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -15,7 +15,7 @@ ensambria-platform-saas-subscriptions = { path = "../platform-saas-subscriptions
 ensambria-platform-saas-subscriptions-contracts = { path = "../contracts/platform-saas-subscriptions-contracts" }
 ensambria-platform-product-catalog-contracts = { path = "../contracts/platform-product-catalog-contracts" }
 ensambria-shared-cache = { path = "../shared-cache" }
-ensambria-platform-contract = { path = "../platform-contract" }
+ensambria-platform-contract = { path = "../contracts/platform-contract" }
 ensambria-event-bus = { path = "../event-bus" }
 ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
 ensambria-core-identity-auth-contracts = { path = "../contracts/core-identity-auth-contracts" }

@@ -1,4 +1,9 @@
-use ensambria_platform::saas_subscriptions::{
+use std::sync::Arc;
+
+use ensambria_platform_commercial_policies_contracts::{
+    CommercialPolicies, CommercialPoliciesFailure, ContractFuture, PublishedOfferVersion,
+};
+use ensambria_platform_saas_subscriptions::{
     ChangeSubscription, CreateSubscription, SaaSSubscriptions, SubscriptionAction,
     SubscriptionError,
 };
@@ -7,15 +12,42 @@ use uuid::Uuid;
 
 const PRODUCT_ID: &str = "018f0f2a-7b3c-7abc-8def-0123456789ab";
 const OFFER_ID: &str = "018f0f2a-7b3c-7abc-8def-0123456789b1";
-const TENANT_ID: &str = "018f0f2a-7b3c-7abc-8def-0123456789ae";
+
+struct PublishedOffer;
+
+impl CommercialPolicies for PublishedOffer {
+    fn get_published_version<'a>(
+        &'a self,
+        offer_id: Uuid,
+        version: i32,
+    ) -> ContractFuture<'a, Result<Option<PublishedOfferVersion>, CommercialPoliciesFailure>> {
+        Box::pin(async move {
+            Ok(
+                (offer_id == Uuid::parse_str(OFFER_ID).unwrap() && version == 1).then(|| {
+                    PublishedOfferVersion {
+                        offer_id,
+                        product_id: Uuid::parse_str(PRODUCT_ID).unwrap(),
+                        version,
+                        entitlements: serde_json::json!({}),
+                        commercial_terms: serde_json::json!({}),
+                    }
+                }),
+            )
+        })
+    }
+}
+
+fn service(pool: PgPool) -> SaaSSubscriptions {
+    SaaSSubscriptions::new(pool, Arc::new(PublishedOffer))
+}
 
 #[tokio::test]
 async fn subscription_lifecycle_is_idempotent_versioned_and_tenant_scoped() {
-    let url = std::env::var("PLATFORM_TEST_DATABASE_URL")
-        .expect("CI configures PLATFORM_TEST_DATABASE_URL");
+    let url = std::env::var("PLATFORM_SAAS_SUBSCRIPTIONS_TEST_DATABASE_URL")
+        .expect("CI configures PLATFORM_SAAS_SUBSCRIPTIONS_TEST_DATABASE_URL");
     let pool = PgPool::connect(&url).await.unwrap();
-    let service = SaaSSubscriptions::new(pool.clone());
-    let tenant = Uuid::parse_str(TENANT_ID).unwrap();
+    let service = service(pool.clone());
+    let tenant = Uuid::now_v7();
     let actor = Uuid::now_v7();
     let create = CreateSubscription {
         tenant_id: tenant,
@@ -100,7 +132,7 @@ async fn subscription_lifecycle_is_idempotent_versioned_and_tenant_scoped() {
         .await
         .unwrap();
     let (audit, events, commands): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM platform_product_catalog.saas_subscription_audit WHERE subscription_id=$1), (SELECT count(*) FROM platform_product_catalog.saas_subscription_outbox WHERE subscription_id=$1), (SELECT count(*) FROM platform_product_catalog.saas_subscription_commands WHERE tenant_id=$2)",
+        "SELECT (SELECT count(*) FROM platform_saas_subscriptions.saas_subscription_audit WHERE subscription_id=$1), (SELECT count(*) FROM platform_saas_subscriptions.saas_subscription_outbox WHERE subscription_id=$1), (SELECT count(*) FROM platform_saas_subscriptions.saas_subscription_commands WHERE tenant_id=$2)",
     )
     .bind(created.subscription_id)
     .bind(tenant)
@@ -116,10 +148,10 @@ async fn subscription_lifecycle_is_idempotent_versioned_and_tenant_scoped() {
 
 #[tokio::test]
 async fn stale_versions_and_reused_idempotency_keys_are_rejected() {
-    let url = std::env::var("PLATFORM_TEST_DATABASE_URL")
-        .expect("CI configures PLATFORM_TEST_DATABASE_URL");
+    let url = std::env::var("PLATFORM_SAAS_SUBSCRIPTIONS_TEST_DATABASE_URL")
+        .expect("CI configures PLATFORM_SAAS_SUBSCRIPTIONS_TEST_DATABASE_URL");
     let pool = PgPool::connect(&url).await.unwrap();
-    let service = SaaSSubscriptions::new(pool.clone());
+    let service = service(pool.clone());
     // Keep this test isolated from the lifecycle test and parallel CI execution.
     let tenant = Uuid::now_v7();
     let create = CreateSubscription {

@@ -6,14 +6,20 @@ surfaces:
     module: core.identity-authentication
     transport: grpc
     source: backend/core/src/bin/core.rs
-    contract_proto: contracts/protobuf/ensambria/core/identity_authentication/v1/identity_authentication.proto
+    adapter_source: backend/core-identity-auth/src/identity_authentication/grpc.rs
+    contract_proto: contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto
+    contract_source: backend/contracts/core-identity-auth-contracts/src/lib.rs
+    operations: [Register, Login, VerifyEmail, RequestRecovery, CompleteRecovery, RefreshSession, VerifyMfaChallenge, ResendVerification, BeginTotpEnrollment, ConfirmTotpEnrollment, DisableTotp, Logout, LogoutAll, AuthenticateBearer]
     status: implemented
   - id: core.tenancy.grpc
     backend: CORE
     module: core.tenancy-membership-organization-branch-product
     transport: grpc
     source: backend/core/src/bin/core.rs
-    contract_proto: contracts/protobuf/ensambria/core/tenancy/v1/tenancy.proto
+    adapter_source: backend/core-tenancy/src/tenancy_grpc.rs
+    contract_proto: contracts/protobuf/ensambria/core/tenancy/v2/tenancy.proto
+    contract_source: backend/contracts/core-tenancy-contracts/src/lib.rs
+    operations: [require_active_membership, require_active_organization, require_active_branch]
     status: implemented
   - id: platform.product-catalog.grpc
     backend: PLATFORM
@@ -44,9 +50,27 @@ surfaces:
       - "POST /v1/auth/verification/resend"
       - "GET,POST /v1/business/establishments"
     status: implemented
+  - id: business.core-identity-auth.grpc-client
+    backend: BUSINESS
+    module: business.establishment-catalog-verticals
+    transport: grpc-client
+    source: backend/business-runtime/src/core_adapters.rs
+    contract_proto: contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto
+    contract_source: backend/contracts/core-identity-auth-contracts/src/lib.rs
+    operations: [Register, Login, VerifyEmail, RequestRecovery, CompleteRecovery, RefreshSession, VerifyMfaChallenge, ResendVerification, BeginTotpEnrollment, ConfirmTotpEnrollment, DisableTotp, Logout, LogoutAll, AuthenticateBearer]
+    status: implemented
+  - id: business.core-tenancy.grpc-client
+    backend: BUSINESS
+    module: business.establishment-catalog-verticals
+    transport: grpc-client
+    source: backend/business-runtime/src/core_adapters.rs
+    contract_proto: contracts/protobuf/ensambria/core/tenancy/v2/tenancy.proto
+    contract_source: backend/contracts/core-tenancy-contracts/src/lib.rs
+    operations: [require_active_membership, require_active_organization, require_active_branch]
+    status: implemented
   - id: platform.subscriptions.http
     backend: PLATFORM
-    module: platform.product-catalog
+    module: platform.saas-subscriptions
     transport: http
     source: backend/platform/src/http.rs
     routes:

@@ -1,3 +1,9 @@
+use std::sync::Arc;
+
+use ensambria_platform_commercial_policies_contracts::{
+    CommercialPolicies, CommercialPoliciesFailure, ContractFuture, PublishedOfferVersion,
+};
+use ensambria_platform_product_catalog_contracts::ProductCatalog;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Row, types::Json};
@@ -6,6 +12,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct CommercialOffers {
     pool: PgPool,
+    products: Arc<dyn ProductCatalog>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,16 +80,20 @@ impl std::fmt::Display for OfferError {
 impl std::error::Error for OfferError {}
 
 impl CommercialOffers {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, products: Arc<dyn ProductCatalog>) -> Self {
+        Self { pool, products }
     }
 
     pub async fn create(&self, command: CreateOffer) -> Result<OfferSnapshot, OfferError> {
         validate_offer_key(&command.offer_key)?;
         validate_display_name(&command.display_name)?;
+        self.products
+            .get_active_product(command.product_id)
+            .await
+            .map_err(|_| OfferError::NotFound)?;
         let offer_id = Uuid::now_v7();
         let row = sqlx::query(
-            "INSERT INTO platform_product_catalog.commercial_offers \
+            "INSERT INTO platform_commercial_policies.commercial_offers \
              (id, product_id, offer_key, display_name, status, created_by) \
              VALUES ($1, $2, $3, $4, 'draft', $5) \
              RETURNING id, product_id, offer_key, display_name, status, published_version",
@@ -109,7 +120,7 @@ impl CommercialOffers {
             return Err(OfferError::InvalidInput);
         }
         let row = sqlx::query(
-            "INSERT INTO platform_product_catalog.commercial_offer_versions \
+            "INSERT INTO platform_commercial_policies.commercial_offer_versions \
              (offer_id, version, entitlements, commercial_terms, status, created_by) \
              VALUES ($1, $2, $3, $4, 'draft', $5) \
              RETURNING offer_id, version, entitlements, commercial_terms, status",
@@ -131,7 +142,7 @@ impl CommercialOffers {
         }
         let mut transaction = self.pool.begin().await.map_err(|_| OfferError::Storage)?;
         let version_status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM platform_product_catalog.commercial_offer_versions \
+            "SELECT status FROM platform_commercial_policies.commercial_offer_versions \
              WHERE offer_id=$1 AND version=$2 FOR UPDATE",
         )
         .bind(command.offer_id)
@@ -144,7 +155,7 @@ impl CommercialOffers {
         }
 
         sqlx::query(
-            "UPDATE platform_product_catalog.commercial_offer_versions \
+            "UPDATE platform_commercial_policies.commercial_offer_versions \
              SET status='published', published_at=clock_timestamp() \
              WHERE offer_id=$1 AND version=$2 AND status='draft'",
         )
@@ -154,7 +165,7 @@ impl CommercialOffers {
         .await
         .map_err(|_| OfferError::Storage)?;
         let row = sqlx::query(
-            "UPDATE platform_product_catalog.commercial_offers \
+            "UPDATE platform_commercial_policies.commercial_offers \
              SET status='published', published_version=$2, updated_at=clock_timestamp() \
              WHERE id=$1 AND status='draft' \
              RETURNING id, product_id, offer_key, display_name, status, published_version",
@@ -175,13 +186,55 @@ impl CommercialOffers {
     pub async fn get(&self, offer_id: Uuid) -> Result<Option<OfferSnapshot>, OfferError> {
         let row = sqlx::query(
             "SELECT id, product_id, offer_key, display_name, status, published_version \
-             FROM platform_product_catalog.commercial_offers WHERE id=$1",
+             FROM platform_commercial_policies.commercial_offers WHERE id=$1",
         )
         .bind(offer_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| OfferError::Storage)?;
         row.map(offer_from_row).transpose()
+    }
+}
+
+impl CommercialPolicies for CommercialOffers {
+    fn get_published_version<'a>(
+        &'a self,
+        offer_id: Uuid,
+        version: i32,
+    ) -> ContractFuture<'a, Result<Option<PublishedOfferVersion>, CommercialPoliciesFailure>> {
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT o.product_id, v.entitlements, v.commercial_terms \
+                 FROM platform_commercial_policies.commercial_offers o \
+                 JOIN platform_commercial_policies.commercial_offer_versions v \
+                   ON v.offer_id = o.id \
+                 WHERE o.id = $1 AND o.status = 'published' \
+                   AND v.version = $2 AND v.status = 'published'",
+            )
+            .bind(offer_id)
+            .bind(version)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| CommercialPoliciesFailure::Unavailable)?;
+            row.map(|row| {
+                Ok(PublishedOfferVersion {
+                    offer_id,
+                    product_id: row
+                        .try_get("product_id")
+                        .map_err(|_| CommercialPoliciesFailure::Unavailable)?,
+                    version,
+                    entitlements: row
+                        .try_get::<Json<Value>, _>("entitlements")
+                        .map_err(|_| CommercialPoliciesFailure::Unavailable)?
+                        .0,
+                    commercial_terms: row
+                        .try_get::<Json<Value>, _>("commercial_terms")
+                        .map_err(|_| CommercialPoliciesFailure::Unavailable)?
+                        .0,
+                })
+            })
+            .transpose()
+        })
     }
 }
 

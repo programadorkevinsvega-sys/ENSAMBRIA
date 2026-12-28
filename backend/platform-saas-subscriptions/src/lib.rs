@@ -1,107 +1,33 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
+use ensambria_platform_commercial_policies_contracts::CommercialPolicies;
+pub use ensambria_platform_saas_subscriptions_contracts::{
+    ChangeSubscription, CreateSubscription, SubscriptionAction, SubscriptionError,
+    SubscriptionSnapshot,
+};
+use ensambria_platform_saas_subscriptions_contracts::{ContractFuture, SaaSSubscriptionPort};
 use ring::digest::{SHA256, digest};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row, types::Json};
 use uuid::Uuid;
 
+pub mod outbox_relay;
+
 #[derive(Clone)]
 pub struct SaaSSubscriptions {
     pool: PgPool,
+    commercial_policies: Arc<dyn CommercialPolicies>,
 }
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SubscriptionAction {
-    Suspend,
-    Reactivate,
-    Renew,
-    Cancel,
-    Expire,
-}
-
-impl SubscriptionAction {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Suspend => "suspended",
-            Self::Reactivate => "reactivated",
-            Self::Renew => "renewed",
-            Self::Cancel => "cancelled",
-            Self::Expire => "expired",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SubscriptionSnapshot {
-    pub subscription_id: Uuid,
-    pub tenant_id: Uuid,
-    pub product_id: Uuid,
-    pub offer_id: Uuid,
-    pub offer_version: i32,
-    pub entitlements: Value,
-    pub status: String,
-    pub starts_at_epoch: i64,
-    pub ends_at_epoch: Option<i64>,
-    pub version: i64,
-}
-
-#[derive(Debug, Clone)]
-pub struct CreateSubscription {
-    pub tenant_id: Uuid,
-    pub product_id: Uuid,
-    pub offer_id: Uuid,
-    pub offer_version: i32,
-    pub actor_id: Uuid,
-    pub idempotency_key: String,
-    pub ends_at_epoch: Option<i64>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ChangeSubscription {
-    pub tenant_id: Uuid,
-    pub subscription_id: Uuid,
-    pub actor_id: Uuid,
-    pub idempotency_key: String,
-    pub expected_version: i64,
-    pub action: SubscriptionAction,
-    pub new_ends_at_epoch: Option<i64>,
-    pub reason_code: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum SubscriptionError {
-    InvalidInput,
-    OfferUnavailable,
-    AlreadyExists,
-    NotFound,
-    InvalidTransition,
-    VersionConflict,
-    IdempotencyConflict,
-    Storage,
-}
-
-impl std::fmt::Display for SubscriptionError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::InvalidInput => "subscription command is invalid",
-            Self::OfferUnavailable => "published commercial offer version is unavailable",
-            Self::AlreadyExists => "tenant already has a live subscription for this product",
-            Self::NotFound => "subscription was not found in the authorized tenant scope",
-            Self::InvalidTransition => "subscription lifecycle transition is not allowed",
-            Self::VersionConflict => "subscription version is stale",
-            Self::IdempotencyConflict => "idempotency key was reused with a different command",
-            Self::Storage => "PLATFORM subscription storage is unavailable",
-        })
-    }
-}
-
-impl std::error::Error for SubscriptionError {}
 
 impl SaaSSubscriptions {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, commercial_policies: Arc<dyn CommercialPolicies>) -> Self {
+        Self {
+            pool,
+            commercial_policies,
+        }
     }
 
     /// The authenticated application adapter must derive actor/tenant from CORE claims,
@@ -127,6 +53,23 @@ impl SaaSSubscriptions {
             "ends_at_epoch": command.ends_at_epoch
         });
         let hash = request_hash(&request)?;
+        if let Some(snapshot) = find_existing_command(
+            &self.pool,
+            command.tenant_id,
+            &command.idempotency_key,
+            &hash,
+        )
+        .await?
+        {
+            return Ok(snapshot);
+        }
+        let offer = self
+            .commercial_policies
+            .get_published_version(command.offer_id, command.offer_version)
+            .await
+            .map_err(|_| SubscriptionError::Storage)?
+            .filter(|offer| offer.product_id == command.product_id)
+            .ok_or(SubscriptionError::OfferUnavailable)?;
         let mut transaction = self
             .pool
             .begin()
@@ -149,30 +92,9 @@ impl SaaSSubscriptions {
             return decode_snapshot(value);
         }
 
-        let offer = sqlx::query(
-            "SELECT o.product_id, o.status AS offer_status, \
-                    v.status AS version_status, v.entitlements \
-             FROM platform_product_catalog.commercial_offers o \
-             JOIN platform_product_catalog.commercial_offer_versions v ON v.offer_id = o.id \
-             WHERE o.id = $1 AND v.version = $2",
-        )
-        .bind(command.offer_id)
-        .bind(command.offer_version)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|_| SubscriptionError::Storage)?
-        .ok_or(SubscriptionError::OfferUnavailable)?;
-
-        if offer.get::<Uuid, _>("product_id") != command.product_id
-            || offer.get::<String, _>("offer_status") != "published"
-            || offer.get::<String, _>("version_status") != "published"
-        {
-            return Err(SubscriptionError::OfferUnavailable);
-        }
-
         let subscription_id = Uuid::now_v7();
         let inserted = sqlx::query(
-            "INSERT INTO platform_product_catalog.saas_subscriptions \
+            "INSERT INTO platform_saas_subscriptions.saas_subscriptions \
              (id, tenant_id, product_id, offer_id, offer_version, entitlements_snapshot, \
               status, starts_at, ends_at, created_by) \
              VALUES ($1, $2, $3, $4, $5, $6, 'active', clock_timestamp(), \
@@ -184,7 +106,7 @@ impl SaaSSubscriptions {
         .bind(command.product_id)
         .bind(command.offer_id)
         .bind(command.offer_version)
-        .bind(offer.get::<Json<Value>, _>("entitlements"))
+        .bind(Json(offer.entitlements))
         .bind(command.ends_at_epoch)
         .bind(command.actor_id)
         .fetch_optional(&mut *transaction)
@@ -275,7 +197,7 @@ impl SaaSSubscriptions {
 
         let row = sqlx::query(
             "SELECT status, extract(epoch FROM ends_at)::bigint AS ends_at_epoch, version \
-             FROM platform_product_catalog.saas_subscriptions \
+             FROM platform_saas_subscriptions.saas_subscriptions \
              WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
         )
         .bind(command.subscription_id)
@@ -324,7 +246,7 @@ impl SaaSSubscriptions {
         }
 
         sqlx::query(
-            "UPDATE platform_product_catalog.saas_subscriptions \
+            "UPDATE platform_saas_subscriptions.saas_subscriptions \
              SET status = $3, \
                  ends_at = to_timestamp($4::bigint::double precision), \
                  suspended_at = CASE WHEN $3 = 'suspended' THEN clock_timestamp() ELSE NULL END, \
@@ -383,7 +305,7 @@ impl SaaSSubscriptions {
             "SELECT id, tenant_id, product_id, offer_id, offer_version, entitlements_snapshot, \
                     status, extract(epoch FROM starts_at)::bigint AS starts_at_epoch, \
                     extract(epoch FROM ends_at)::bigint AS ends_at_epoch, version \
-             FROM platform_product_catalog.saas_subscriptions WHERE id = $1 AND tenant_id = $2",
+             FROM platform_saas_subscriptions.saas_subscriptions WHERE id = $1 AND tenant_id = $2",
         )
         .bind(subscription_id)
         .bind(tenant_id)
@@ -395,6 +317,30 @@ impl SaaSSubscriptions {
             .await
             .map_err(|_| SubscriptionError::Storage)?;
         row.map(snapshot_from_row).transpose()
+    }
+}
+
+impl SaaSSubscriptionPort for SaaSSubscriptions {
+    fn create<'a>(
+        &'a self,
+        command: CreateSubscription,
+    ) -> ContractFuture<'a, Result<SubscriptionSnapshot, SubscriptionError>> {
+        Box::pin(async move { SaaSSubscriptions::create(self, command).await })
+    }
+
+    fn change<'a>(
+        &'a self,
+        command: ChangeSubscription,
+    ) -> ContractFuture<'a, Result<SubscriptionSnapshot, SubscriptionError>> {
+        Box::pin(async move { SaaSSubscriptions::change(self, command).await })
+    }
+
+    fn get<'a>(
+        &'a self,
+        tenant_id: Uuid,
+        subscription_id: Uuid,
+    ) -> ContractFuture<'a, Result<Option<SubscriptionSnapshot>, SubscriptionError>> {
+        Box::pin(async move { SaaSSubscriptions::get(self, tenant_id, subscription_id).await })
     }
 }
 
@@ -421,6 +367,41 @@ fn decode_snapshot(value: Value) -> Result<SubscriptionSnapshot, SubscriptionErr
     serde_json::from_value(value).map_err(|_| SubscriptionError::Storage)
 }
 
+async fn find_existing_command(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    key: &str,
+    hash: &[u8],
+) -> Result<Option<SubscriptionSnapshot>, SubscriptionError> {
+    let mut transaction = pool.begin().await.map_err(|_| SubscriptionError::Storage)?;
+    set_tenant(&mut transaction, tenant_id).await?;
+    let row = sqlx::query(
+        "SELECT request_hash, response \
+         FROM platform_saas_subscriptions.saas_subscription_commands \
+         WHERE tenant_id = $1 AND idempotency_key = $2",
+    )
+    .bind(tenant_id)
+    .bind(key)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| SubscriptionError::Storage)?;
+    let snapshot = match row {
+        Some(row) if row.get::<Vec<u8>, _>("request_hash") != hash => {
+            return Err(SubscriptionError::IdempotencyConflict);
+        }
+        Some(row) => Some(decode_snapshot(
+            row.get::<Option<Value>, _>("response")
+                .ok_or(SubscriptionError::Storage)?,
+        )?),
+        None => None,
+    };
+    transaction
+        .commit()
+        .await
+        .map_err(|_| SubscriptionError::Storage)?;
+    Ok(snapshot)
+}
+
 async fn set_tenant(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tenant_id: Uuid,
@@ -440,7 +421,7 @@ async fn replay_command(
     hash: &[u8],
 ) -> Result<Option<Value>, SubscriptionError> {
     let inserted = sqlx::query(
-        "INSERT INTO platform_product_catalog.saas_subscription_commands \
+        "INSERT INTO platform_saas_subscriptions.saas_subscription_commands \
          (tenant_id, idempotency_key, request_hash) VALUES ($1, $2, $3) \
          ON CONFLICT DO NOTHING RETURNING idempotency_key",
     )
@@ -455,7 +436,7 @@ async fn replay_command(
     }
 
     let row = sqlx::query(
-        "SELECT request_hash, response FROM platform_product_catalog.saas_subscription_commands \
+        "SELECT request_hash, response FROM platform_saas_subscriptions.saas_subscription_commands \
          WHERE tenant_id = $1 AND idempotency_key = $2",
     )
     .bind(tenant_id)
@@ -480,7 +461,7 @@ async fn store_command(
 ) -> Result<(), SubscriptionError> {
     let response = serde_json::to_value(snapshot).map_err(|_| SubscriptionError::Storage)?;
     sqlx::query(
-        "UPDATE platform_product_catalog.saas_subscription_commands \
+        "UPDATE platform_saas_subscriptions.saas_subscription_commands \
          SET subscription_id = $3, response = $4 \
          WHERE tenant_id = $1 AND idempotency_key = $2 AND request_hash = $5",
     )
@@ -504,7 +485,7 @@ async fn load_snapshot(
         "SELECT id, tenant_id, product_id, offer_id, offer_version, entitlements_snapshot, \
                 status, extract(epoch FROM starts_at)::bigint AS starts_at_epoch, \
                 extract(epoch FROM ends_at)::bigint AS ends_at_epoch, version \
-         FROM platform_product_catalog.saas_subscriptions WHERE id = $1 AND tenant_id = $2",
+         FROM platform_saas_subscriptions.saas_subscriptions WHERE id = $1 AND tenant_id = $2",
     )
     .bind(subscription_id)
     .bind(tenant_id)
@@ -578,7 +559,7 @@ async fn write_effects(
     });
 
     sqlx::query(
-        "INSERT INTO platform_product_catalog.saas_subscription_audit \
+        "INSERT INTO platform_saas_subscriptions.saas_subscription_audit \
          (audit_id, subscription_id, tenant_id, actor_id, action, previous_status, new_status, \
           previous_version, new_version, reason_code) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
@@ -602,7 +583,7 @@ async fn write_effects(
     .map_err(|_| SubscriptionError::Storage)?;
 
     sqlx::query(
-        "INSERT INTO platform_product_catalog.saas_subscription_outbox \
+        "INSERT INTO platform_saas_subscriptions.saas_subscription_outbox \
          (event_id, tenant_id, subscription_id, aggregate_version, event_type, payload) \
          VALUES ($1, $2, $3, $4, $5, $6)",
     )

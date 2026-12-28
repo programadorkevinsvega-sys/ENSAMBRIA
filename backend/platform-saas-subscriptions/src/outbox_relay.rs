@@ -25,12 +25,12 @@ pub async fn publish_pending_once(
     let mut transaction = pool.begin().await?;
     let rows = sqlx::query_as::<_, (Uuid, String, i64, Json<Value>, i32)>(
         "WITH candidates AS (
-            SELECT event_id FROM platform_product_catalog.saas_subscription_outbox
+            SELECT event_id FROM platform_saas_subscriptions.saas_subscription_outbox
              WHERE (status IN ('pending', 'retry_wait') AND available_at <= clock_timestamp())
                 OR (status='leased' AND lease_until < clock_timestamp())
              ORDER BY occurred_at, event_id LIMIT $2 FOR UPDATE SKIP LOCKED
          )
-         UPDATE platform_product_catalog.saas_subscription_outbox o
+         UPDATE platform_saas_subscriptions.saas_subscription_outbox o
             SET status='leased', lease_owner=$1,
                 lease_until=clock_timestamp()+make_interval(secs=>$3),
                 attempts=o.attempts+1
@@ -70,7 +70,7 @@ pub async fn publish_pending_once(
         match publish_confirmed(jetstream, subject, &event.event_id.to_string(), bytes).await {
             Ok(()) => {
                 let changed = sqlx::query(
-                    "UPDATE platform_product_catalog.saas_subscription_outbox
+                    "UPDATE platform_saas_subscriptions.saas_subscription_outbox
                         SET status='published', published_at=clock_timestamp(),
                             lease_owner=NULL, lease_until=NULL, last_error_code=NULL
                       WHERE event_id=$1 AND status='leased' AND lease_owner=$2",
@@ -117,7 +117,7 @@ async fn mark_failed(
     let jitter_millis = f64::from(event_id.as_bytes()[0]) * 1000.0 / 255.0;
     let delay_seconds = base_delay + jitter_millis / 1000.0;
     sqlx::query(
-        "UPDATE platform_product_catalog.saas_subscription_outbox
+        "UPDATE platform_saas_subscriptions.saas_subscription_outbox
             SET status=CASE WHEN $3 THEN 'quarantined' ELSE 'retry_wait' END,
                 available_at=clock_timestamp()+make_interval(secs=>$4),
                 lease_owner=NULL, lease_until=NULL,

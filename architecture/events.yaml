@@ -12,20 +12,20 @@ events:
     inbox: platform_tenant_onboarding.inbox_messages
     status: implemented
   - id: platform.saas-subscription.created.v1
-    owner_module: platform.product-catalog
-    producer: backend/platform/src/saas_subscriptions.rs
-    outbox: platform_product_catalog.saas_subscription_outbox
-    relay: backend/platform/src/saas_subscription_relay.rs
+    owner_module: platform.saas-subscriptions
+    producer: backend/platform-saas-subscriptions/src/lib.rs
+    outbox: platform_saas_subscriptions.saas_subscription_outbox
+    relay: backend/platform-saas-subscriptions/src/outbox_relay.rs
     subject: ensambria.platform.saas-subscription.created.v1
     consumer_module: null
     consumer: null
     inbox: null
     status: producer_only
   - id: platform.saas-subscription.changed.v1
-    owner_module: platform.product-catalog
-    producer: backend/platform/src/saas_subscriptions.rs
-    outbox: platform_product_catalog.saas_subscription_outbox
-    relay: backend/platform/src/saas_subscription_relay.rs
+    owner_module: platform.saas-subscriptions
+    producer: backend/platform-saas-subscriptions/src/lib.rs
+    outbox: platform_saas_subscriptions.saas_subscription_outbox
+    relay: backend/platform-saas-subscriptions/src/outbox_relay.rs
     subject: ensambria.platform.saas-subscription.changed.v1
     consumer_module: null
     consumer: null

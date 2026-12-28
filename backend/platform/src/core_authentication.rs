@@ -1,19 +1,19 @@
-use ensambria_core_identity_auth_contracts::grpc::{
-    AuthenticateBearerRequest, AuthenticatedIdentityResponse, IdentityAuthenticationClient,
+use std::sync::Arc;
+
+use ensambria_core_identity_auth_contracts::{
+    AuthenticatedIdentity, AuthenticationFailure, GrpcIdentityAuthentication,
+    IdentityAuthentication,
 };
-use ensambria_core_tenancy_contracts::grpc::{
-    ActiveTenantMembershipResponse, RequireActiveMembershipRequest, TenancyAccessClient,
+use ensambria_core_tenancy_contracts::{
+    ActiveTenantMembership, GrpcTenancyAccess, TenancyAccess, TenancyFailure,
 };
-use tonic::{
-    Code,
-    transport::{Certificate, ClientTlsConfig, Identity},
-};
+use tonic::transport::{Certificate, ClientTlsConfig, Identity};
 use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct CoreAuthenticationClient {
-    identity: IdentityAuthenticationClient,
-    tenancy: TenancyAccessClient,
+    identity: Arc<dyn IdentityAuthentication>,
+    tenancy: Arc<dyn TenancyAccess>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -45,13 +45,16 @@ impl CoreAuthenticationClient {
             if !dev_plaintext_endpoint_is_authorized(&endpoint) {
                 return Err(CoreAuthenticationError::InvalidConfiguration);
             }
-            let identity = IdentityAuthenticationClient::connect(endpoint.clone())
+            let identity = GrpcIdentityAuthentication::connect(&endpoint)
                 .await
                 .map_err(|_| CoreAuthenticationError::Unavailable)?;
-            let tenancy = TenancyAccessClient::connect(endpoint)
+            let tenancy = GrpcTenancyAccess::connect(&endpoint)
                 .await
                 .map_err(|_| CoreAuthenticationError::Unavailable)?;
-            return Ok(Self { identity, tenancy });
+            return Ok(Self {
+                identity: Arc::new(identity),
+                tenancy: Arc::new(tenancy),
+            });
         }
         if !endpoint.starts_with("https://") {
             return Err(CoreAuthenticationError::InvalidConfiguration);
@@ -77,52 +80,57 @@ impl CoreAuthenticationClient {
             .domain_name(domain_name)
             .ca_certificate(Certificate::from_pem(ca_certificate))
             .identity(Identity::from_pem(client_certificate, client_key));
-        let identity =
-            IdentityAuthenticationClient::connect_with_tls(endpoint.clone(), tls.clone())
-                .await
-                .map_err(|_| CoreAuthenticationError::Unavailable)?;
-        let tenancy = TenancyAccessClient::connect_with_tls(endpoint, tls)
+        let identity = GrpcIdentityAuthentication::connect_with_tls(&endpoint, tls.clone())
             .await
             .map_err(|_| CoreAuthenticationError::Unavailable)?;
-        Ok(Self { identity, tenancy })
+        let tenancy = GrpcTenancyAccess::connect_with_tls(&endpoint, tls)
+            .await
+            .map_err(|_| CoreAuthenticationError::Unavailable)?;
+        Ok(Self {
+            identity: Arc::new(identity),
+            tenancy: Arc::new(tenancy),
+        })
     }
 
     pub async fn authenticate_bearer(
         &mut self,
         bearer_token: &str,
-    ) -> Result<AuthenticatedIdentityResponse, CoreAuthenticationError> {
-        let response = self
-            .identity
-            .authenticate_bearer(AuthenticateBearerRequest {
-                bearer_token: bearer_token.to_owned(),
-            })
+    ) -> Result<AuthenticatedIdentity, CoreAuthenticationError> {
+        self.identity
+            .authenticate_bearer(bearer_token)
             .await
-            .map_err(map_status)?;
-        Ok(response.into_inner())
+            .map_err(map_identity_failure)
     }
 
     pub async fn require_active_membership(
         &mut self,
         identity_id: Uuid,
         tenant_id: Uuid,
-    ) -> Result<ActiveTenantMembershipResponse, CoreAuthenticationError> {
-        let response = self
-            .tenancy
-            .require_active_membership(RequireActiveMembershipRequest {
-                identity_id: identity_id.to_string(),
-                tenant_id: tenant_id.to_string(),
-            })
+    ) -> Result<ActiveTenantMembership, CoreAuthenticationError> {
+        self.tenancy
+            .require_active_membership(identity_id, tenant_id)
             .await
-            .map_err(map_status)?;
-        Ok(response.into_inner())
+            .map_err(map_tenancy_failure)
     }
 }
 
-fn map_status(status: tonic::Status) -> CoreAuthenticationError {
-    match status.code() {
-        Code::Unauthenticated => CoreAuthenticationError::InvalidCredential,
-        Code::PermissionDenied => CoreAuthenticationError::Forbidden,
-        _ => CoreAuthenticationError::Unavailable,
+fn map_identity_failure(failure: AuthenticationFailure) -> CoreAuthenticationError {
+    match failure {
+        AuthenticationFailure::InvalidAccessToken | AuthenticationFailure::InvalidCredentials => {
+            CoreAuthenticationError::InvalidCredential
+        }
+        AuthenticationFailure::InvalidConfiguration
+        | AuthenticationFailure::Cryptography
+        | AuthenticationFailure::Storage
+        | AuthenticationFailure::Unavailable => CoreAuthenticationError::Unavailable,
+        _ => CoreAuthenticationError::Forbidden,
+    }
+}
+
+fn map_tenancy_failure(failure: TenancyFailure) -> CoreAuthenticationError {
+    match failure {
+        TenancyFailure::Forbidden | TenancyFailure::NotFound => CoreAuthenticationError::Forbidden,
+        TenancyFailure::Unavailable => CoreAuthenticationError::Unavailable,
     }
 }
 /// Development-only plaintext CORE transport guard.

@@ -1287,6 +1287,173 @@ impl<D: EmailDelivery> AuthenticationService<D> {
 }
 
 impl<D: EmailDelivery> IdentityAuthentication for AuthenticationService<D> {
+    fn register<'a>(
+        &'a self,
+        email: &'a str,
+        display_name: Option<&'a str>,
+        password: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::register(self, email, display_name, password)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn login<'a>(
+        &'a self,
+        email: &'a str,
+        password: &'a str,
+    ) -> ContractFuture<
+        'a,
+        Result<ensambria_core_identity_auth_contracts::LoginOutcome, AuthenticationFailure>,
+    > {
+        Box::pin(async move {
+            AuthenticationService::login(self, email, password)
+                .await
+                .map(|outcome| match outcome {
+                    LoginOutcome::Authenticated(session) => {
+                        ensambria_core_identity_auth_contracts::LoginOutcome::Authenticated(
+                            contract_session(session),
+                        )
+                    }
+                    LoginOutcome::MfaRequired { challenge_token } => {
+                        ensambria_core_identity_auth_contracts::LoginOutcome::MfaRequired {
+                            challenge_token,
+                        }
+                    }
+                })
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn verify_email<'a>(
+        &'a self,
+        token: &'a str,
+    ) -> ContractFuture<'a, Result<Uuid, AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::verify_email(self, token)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn request_recovery<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::request_recovery(self, email)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn complete_recovery<'a>(
+        &'a self,
+        token: &'a str,
+        new_password: &'a str,
+    ) -> ContractFuture<'a, Result<Uuid, AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::complete_recovery(self, token, new_password)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn refresh_session<'a>(
+        &'a self,
+        refresh_token: &'a str,
+    ) -> ContractFuture<
+        'a,
+        Result<ensambria_core_identity_auth_contracts::AuthSession, AuthenticationFailure>,
+    > {
+        Box::pin(async move {
+            AuthenticationService::refresh_session(self, refresh_token)
+                .await
+                .map(contract_session)
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn verify_mfa_challenge<'a>(
+        &'a self,
+        challenge_token: &'a str,
+        factor: &'a str,
+    ) -> ContractFuture<
+        'a,
+        Result<ensambria_core_identity_auth_contracts::AuthSession, AuthenticationFailure>,
+    > {
+        Box::pin(async move {
+            AuthenticationService::verify_mfa_challenge(self, challenge_token, factor)
+                .await
+                .map(contract_session)
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn resend_verification<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::resend_verification(self, email)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn begin_totp_enrollment<'a>(
+        &'a self,
+        access_token: &'a str,
+        current_password: &'a str,
+    ) -> ContractFuture<'a, Result<String, AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::begin_totp_enrollment(self, access_token, current_password)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn confirm_totp_enrollment<'a>(
+        &'a self,
+        access_token: &'a str,
+        current_password: &'a str,
+        code: &'a str,
+    ) -> ContractFuture<'a, Result<Vec<String>, AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::confirm_totp_enrollment(
+                self,
+                access_token,
+                current_password,
+                code,
+            )
+            .await
+            .map_err(contract_authentication_failure)
+        })
+    }
+    fn disable_totp<'a>(
+        &'a self,
+        access_token: &'a str,
+        current_password: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::disable_totp(self, access_token, current_password)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn logout<'a>(
+        &'a self,
+        access_token: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::logout(self, access_token)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
+    fn logout_all<'a>(
+        &'a self,
+        access_token: &'a str,
+    ) -> ContractFuture<'a, Result<(), AuthenticationFailure>> {
+        Box::pin(async move {
+            AuthenticationService::logout_all(self, access_token)
+                .await
+                .map_err(contract_authentication_failure)
+        })
+    }
     fn authenticate_bearer<'a>(
         &'a self,
         bearer_token: &'a str,
@@ -1295,13 +1462,50 @@ impl<D: EmailDelivery> IdentityAuthentication for AuthenticationService<D> {
             self.authenticate_access_token(bearer_token)
                 .await
                 .map(|identity_id| AuthenticatedIdentity { identity_id })
-                .map_err(|error| match error {
-                    AuthenticationError::InvalidAccessToken => {
-                        AuthenticationFailure::InvalidCredential
-                    }
-                    _ => AuthenticationFailure::Unavailable,
-                })
+                .map_err(contract_authentication_failure)
         })
+    }
+}
+
+fn contract_session(session: AuthSession) -> ensambria_core_identity_auth_contracts::AuthSession {
+    use std::time::UNIX_EPOCH;
+    ensambria_core_identity_auth_contracts::AuthSession {
+        identity_id: session.identity_id,
+        session_id: session.session_id,
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        access_expires_at_unix: session
+            .access_expires_at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |value| value.as_secs() as i64),
+        refresh_expires_at_unix: session
+            .refresh_expires_at
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |value| value.as_secs() as i64),
+    }
+}
+
+fn contract_authentication_failure(error: AuthenticationError) -> AuthenticationFailure {
+    match error {
+        AuthenticationError::InvalidInput => AuthenticationFailure::InvalidInput,
+        AuthenticationError::InvalidCredentials => AuthenticationFailure::InvalidCredentials,
+        AuthenticationError::TemporarilyLocked => AuthenticationFailure::TemporarilyLocked,
+        AuthenticationError::InvalidAccessToken => AuthenticationFailure::InvalidAccessToken,
+        AuthenticationError::InvalidRefreshToken => AuthenticationFailure::InvalidRefreshToken,
+        AuthenticationError::RefreshReuseDetected => AuthenticationFailure::RefreshReuseDetected,
+        AuthenticationError::InvalidRecoveryToken => AuthenticationFailure::InvalidRecoveryToken,
+        AuthenticationError::InvalidVerificationToken => {
+            AuthenticationFailure::InvalidVerificationToken
+        }
+        AuthenticationError::InvalidChallenge => AuthenticationFailure::InvalidChallenge,
+        AuthenticationError::InvalidMfaFactor => AuthenticationFailure::InvalidMfaFactor,
+        AuthenticationError::MfaNotEnabled => AuthenticationFailure::MfaNotEnabled,
+        AuthenticationError::MfaAlreadyEnabled => AuthenticationFailure::MfaAlreadyEnabled,
+        AuthenticationError::MfaEnrollmentNotFound => AuthenticationFailure::MfaEnrollmentNotFound,
+        AuthenticationError::RateLimited => AuthenticationFailure::RateLimited,
+        AuthenticationError::InvalidConfiguration
+        | AuthenticationError::Cryptography
+        | AuthenticationError::Storage => AuthenticationFailure::Unavailable,
     }
 }
 

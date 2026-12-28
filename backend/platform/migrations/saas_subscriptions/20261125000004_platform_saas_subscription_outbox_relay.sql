@@ -1,5 +1,5 @@
 -- Add relay lease/retry state to the transactional SaaS subscription Outbox.
-ALTER TABLE platform_product_catalog.saas_subscription_outbox
+ALTER TABLE platform_saas_subscriptions.saas_subscription_outbox
     ADD COLUMN status text NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'retry_wait', 'leased', 'published', 'quarantined')),
     ADD COLUMN available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -11,11 +11,11 @@ ALTER TABLE platform_product_catalog.saas_subscription_outbox
             AND (status <> 'leased') = (lease_owner IS NULL AND lease_until IS NULL)
         );
 
-UPDATE platform_product_catalog.saas_subscription_outbox
+UPDATE platform_saas_subscriptions.saas_subscription_outbox
    SET status = CASE WHEN published_at IS NULL THEN 'pending' ELSE 'published' END,
        available_at = occurred_at;
 
 CREATE INDEX saas_subscription_outbox_relay_idx
-    ON platform_product_catalog.saas_subscription_outbox
+    ON platform_saas_subscriptions.saas_subscription_outbox
        (status, available_at, occurred_at, event_id)
     WHERE status IN ('pending', 'retry_wait', 'leased');

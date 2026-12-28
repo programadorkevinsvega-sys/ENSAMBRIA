@@ -1046,12 +1046,14 @@ dependencies = [
  "axum",
  "ensambria-aws-runtime-config",
  "ensambria-business",
- "ensambria-core",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy-contracts",
  "ensambria-shared-cache",
  "serde",
  "serde_json",
  "sqlx",
  "tokio",
+ "tonic",
  "tracing",
  "uuid",
 ]
@@ -1172,9 +1174,13 @@ dependencies = [
  "ensambria-core-identity-auth-contracts",
  "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
+ "ensambria-platform-commercial-policies",
+ "ensambria-platform-commercial-policies-contracts",
  "ensambria-platform-contract",
  "ensambria-platform-product-catalog",
  "ensambria-platform-product-catalog-contracts",
+ "ensambria-platform-saas-subscriptions",
+ "ensambria-platform-saas-subscriptions-contracts",
  "ensambria-platform-tenant-onboarding",
  "ensambria-platform-tenant-onboarding-contracts",
  "ensambria-shared-cache",
@@ -1189,6 +1195,28 @@ dependencies = [
  "tonic",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-commercial-policies"
+version = "0.1.0"
+dependencies = [
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-product-catalog-contracts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-commercial-policies-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "uuid",
 ]
 
@@ -1219,6 +1247,31 @@ dependencies = [
 
 [[package]]
 name = "ensambria-platform-product-catalog-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-saas-subscriptions"
+version = "0.1.0"
+dependencies = [
+ "ensambria-event-bus",
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-saas-subscriptions-contracts",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-saas-subscriptions-contracts"
 version = "0.1.0"
 dependencies = [
  "serde",

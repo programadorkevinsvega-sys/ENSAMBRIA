@@ -40,6 +40,19 @@ artifacts:
     binary: platform
     source: backend/platform/src/bin/platform.rs
     unit: backend/platform/deployment/ensambria-platform.service
+    module_pools:
+      - module: platform.product-catalog
+        runtime_role: platform_product_catalog_runtime
+        database_url_env: PLATFORM_PRODUCT_CATALOG_DATABASE_URL
+        max_connections_env: PLATFORM_PRODUCT_CATALOG_DATABASE_MAX_CONNECTIONS
+      - module: platform.commercial-policies-monetization
+        runtime_role: platform_commercial_policies_runtime
+        database_url_env: PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL
+        max_connections_env: PLATFORM_COMMERCIAL_POLICIES_DATABASE_MAX_CONNECTIONS
+      - module: platform.saas-subscriptions
+        runtime_role: platform_saas_subscriptions_runtime
+        database_url_env: PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL
+        max_connections_env: PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_MAX_CONNECTIONS
     status: declared
   - id: platform-migrate
     backend: PLATFORM

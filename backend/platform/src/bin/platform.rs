@@ -1,4 +1,4 @@
-use std::{env, error::Error, io, net::SocketAddr, str::FromStr, time::Duration};
+use std::{env, error::Error, io, net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
 use ensambria_platform::{
@@ -6,9 +6,10 @@ use ensambria_platform::{
     http::{PlatformHttpState, serve},
     product_catalog::ProductCatalog,
     product_catalog_rpc::ProductCatalogRpc,
-    saas_subscriptions::SaaSSubscriptions,
 };
+use ensambria_platform_commercial_policies::CommercialOffers;
 use ensambria_platform_contract::platform::product_catalog::v1::ProductCatalogServer;
+use ensambria_platform_saas_subscriptions::SaaSSubscriptions;
 use ensambria_shared_cache::TtlCache;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::TcpListener;
@@ -17,37 +18,52 @@ use tonic::transport::{Certificate, Identity, Server, ServerTlsConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let database_url = resolve_postgres_url_for_role(
+    let product_pool = module_pool(
         "platform_product_catalog_runtime",
         "PLATFORM_PRODUCT_CATALOG_DATABASE_URL",
-        "backend-platform",
+        "PLATFORM_PRODUCT_CATALOG_DATABASE_MAX_CONNECTIONS",
     )
     .await?;
-    let max_connections = resolve_postgres_pool_limit(
-        "client-pool-max",
-        "PLATFORM_DATABASE_MAX_CONNECTIONS",
-        "PLATFORM_PRODUCT_CATALOG_DATABASE_URL",
-        10,
+    let commercial_pool = module_pool(
+        "platform_commercial_policies_runtime",
+        "PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL",
+        "PLATFORM_COMMERCIAL_POLICIES_DATABASE_MAX_CONNECTIONS",
+    )
+    .await?;
+    let subscriptions_pool = module_pool(
+        "platform_saas_subscriptions_runtime",
+        "PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL",
+        "PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_MAX_CONNECTIONS",
     )
     .await?;
     let listen_address = env::var("PLATFORM_GRPC_LISTEN_ADDRESS")
         .map_err(|_| io::Error::other("PLATFORM_GRPC_LISTEN_ADDRESS is required"))?
         .parse::<SocketAddr>()?;
 
-    let pool = PgPoolOptions::new()
-        .max_connections(max_connections)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_with(
-            PgConnectOptions::from_str(&database_url)
-                .map_err(|_| io::Error::other("PLATFORM_DATABASE_URL is invalid"))?,
-        )
-        .await?;
     let http_listen_address = env::var("PLATFORM_HTTP_LISTEN_ADDRESS")
         .map_err(|_| io::Error::other("PLATFORM_HTTP_LISTEN_ADDRESS is required"))?
         .parse::<SocketAddr>()?;
     let core_authentication = CoreAuthenticationClient::from_env().await?;
-    let http_state =
-        PlatformHttpState::new(SaaSSubscriptions::new(pool.clone()), core_authentication);
+    let catalog = if env::var("PLATFORM_REDIS_URL").is_ok() {
+        match TtlCache::connect_from_env("platform").await {
+            Ok(cache) => ProductCatalog::with_cache(product_pool.clone(), cache),
+            Err(_) => {
+                eprintln!("event=cache.redis.startup_failed result=postgres_fallback");
+                ProductCatalog::new(product_pool.clone())
+            }
+        }
+    } else {
+        ProductCatalog::new(product_pool.clone())
+    };
+    let commercial_policies = Arc::new(CommercialOffers::new(
+        commercial_pool,
+        Arc::new(catalog.clone()),
+    ));
+    let subscriptions = Arc::new(SaaSSubscriptions::new(
+        subscriptions_pool,
+        commercial_policies,
+    ));
+    let http_state = PlatformHttpState::new(subscriptions, core_authentication);
     let http_task = tokio::spawn(serve(http_listen_address, http_state));
 
     // gRPC server: mutual TLS when all three cert vars are present, dev plaintext
@@ -90,18 +106,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             }
         }
     };
-    let catalog = if env::var("PLATFORM_REDIS_URL").is_ok() {
-        match TtlCache::connect_from_env("platform").await {
-            Ok(cache) => ProductCatalog::with_cache(pool, cache),
-            Err(_) => {
-                eprintln!("event=cache.redis.startup_failed result=postgres_fallback");
-                ProductCatalog::new(pool)
-            }
-        }
-    } else {
-        ProductCatalog::new(pool)
-    };
-
     let listener = TcpListener::bind(listen_address).await?;
     let bound_address = listener.local_addr()?;
     eprintln!("event=platform.product_catalog.started address={bound_address}");
@@ -128,6 +132,26 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     };
     result?;
     Ok(())
+}
+
+async fn module_pool(
+    role: &'static str,
+    database_url_env: &'static str,
+    max_connections_env: &'static str,
+) -> Result<sqlx::PgPool, Box<dyn Error + Send + Sync>> {
+    let database_url =
+        resolve_postgres_url_for_role(role, database_url_env, "backend-platform").await?;
+    let max_connections =
+        resolve_postgres_pool_limit("client-pool-max", max_connections_env, database_url_env, 10)
+            .await?;
+    Ok(PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(
+            PgConnectOptions::from_str(&database_url)
+                .map_err(|_| io::Error::other("PLATFORM module database URL is invalid"))?,
+        )
+        .await?)
 }
 
 async fn shutdown_signal() {

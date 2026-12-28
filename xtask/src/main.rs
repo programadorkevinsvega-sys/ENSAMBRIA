@@ -95,6 +95,21 @@ fn architecture() -> Result<(), Vec<String>> {
                 "{source} does not implement its declared public contract"
             ));
         }
+        if let (Some(contract_package), Some(manifest)) = (
+            inventory_string(module, "contract_package"),
+            inventory_string(module, "implementation_manifest"),
+        ) {
+            let implementation_manifest = read(root.join(manifest), &mut errors);
+            if !implementation_manifest.lines().any(|line| {
+                line.trim_start()
+                    .starts_with(&format!("{contract_package} ="))
+            }) {
+                errors.push(format!(
+                    "{} implementation crate does not depend on its published contract {contract_package}",
+                    inventory_string(module, "id").unwrap_or_default()
+                ));
+            }
+        }
     }
 
     let forbidden = [
@@ -148,6 +163,14 @@ fn architecture() -> Result<(), Vec<String>> {
             "backend/platform/Cargo.toml",
             "ensambria-platform-tenant-onboarding-contracts =",
         ),
+        (
+            "backend/platform/Cargo.toml",
+            "ensambria-platform-commercial-policies-contracts =",
+        ),
+        (
+            "backend/platform/Cargo.toml",
+            "ensambria-platform-saas-subscriptions-contracts =",
+        ),
     ];
     for (manifest, dependency) in required_contract_dependencies {
         let content = read(root.join(manifest), &mut errors);
@@ -160,6 +183,8 @@ fn architecture() -> Result<(), Vec<String>> {
             ));
         }
     }
+
+    validate_business_core_boundary(root, surfaces.as_ref(), &mut errors);
 
     let grpc_adapter = read(
         root.join("backend/core/src/platform_product_catalog_grpc.rs"),
@@ -490,6 +515,245 @@ fn architecture() -> Result<(), Vec<String>> {
     }
 }
 
+fn validate_business_core_boundary(
+    root: &Path,
+    surfaces: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let manifest = read(root.join("backend/business-runtime/Cargo.toml"), errors);
+    for required in [
+        "ensambria-core-identity-auth-contracts =",
+        "ensambria-core-tenancy-contracts =",
+    ] {
+        if !manifest
+            .lines()
+            .any(|line| line.trim_start().starts_with(required))
+        {
+            errors.push(format!(
+                "backend/business-runtime/Cargo.toml must depend on CORE contract {required}"
+            ));
+        }
+    }
+    if manifest
+        .lines()
+        .any(|line| line.trim_start().starts_with("ensambria-core ="))
+    {
+        errors
+            .push("backend/business-runtime/Cargo.toml depends on CORE implementation".to_owned());
+    }
+
+    let routes = read(root.join("backend/business-runtime/src/http.rs"), errors);
+    for operation in [
+        "register",
+        "login",
+        "verify_email",
+        "request_recovery",
+        "complete_recovery",
+        "refresh_session",
+        "verify_mfa_challenge",
+        "resend_verification",
+        "begin_totp_enrollment",
+        "confirm_totp_enrollment",
+        "disable_totp",
+        "logout",
+        "logout_all",
+        "authenticate_bearer",
+    ] {
+        if !routes.contains(&format!(".{operation}(")) {
+            errors.push(format!(
+                "BUSINESS authentication route is missing CORE contract operation {operation}"
+            ));
+        }
+    }
+    let identity_proto = read(root.join("contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto"), errors);
+    let identity_adapter = read(
+        root.join("backend/core-identity-auth/src/identity_authentication/grpc.rs"),
+        errors,
+    );
+    let identity_contract = read(
+        root.join("backend/contracts/core-identity-auth-contracts/src/lib.rs"),
+        errors,
+    );
+    let platform_core_consumer = read(
+        root.join("backend/platform/src/core_authentication.rs"),
+        errors,
+    );
+    for current_contract_type in ["IdentityAuthentication", "TenancyAccess"] {
+        if !platform_core_consumer.contains(current_contract_type) {
+            errors.push(format!(
+                "PLATFORM CORE adapter does not consume the current typed {current_contract_type} contract"
+            ));
+        }
+    }
+    for obsolete_type in [
+        "AuthenticatedIdentityResponse",
+        "ActiveTenantMembershipResponse",
+        "ActiveOrganizationResponse",
+        "ActiveBranchResponse",
+    ] {
+        if backend_source_contains(root, obsolete_type, errors) {
+            errors.push(format!(
+                "obsolete CORE transport type {obsolete_type} remains in backend Rust sources"
+            ));
+        }
+    }
+    let identity_operations =
+        inventory_surface_operations(root, surfaces, "core.identity-auth.grpc", errors);
+    for operation in identity_operations {
+        if !identity_proto.contains(&operation)
+            || !identity_adapter.contains(&format!("Operation::{operation}"))
+            || !identity_contract.contains(&format!("fn {}<'a>", to_snake_case(&operation)))
+        {
+            errors.push(format!("CORE identity operation {operation} is missing a versioned protobuf or server transport adapter"));
+        }
+    }
+    let tenancy_proto = read(
+        root.join("contracts/protobuf/ensambria/core/tenancy/v2/tenancy.proto"),
+        errors,
+    );
+    let tenancy_adapter = read(
+        root.join("backend/core-tenancy/src/tenancy_grpc.rs"),
+        errors,
+    );
+    let tenancy_contract = read(
+        root.join("backend/contracts/core-tenancy-contracts/src/lib.rs"),
+        errors,
+    );
+    for operation in inventory_surface_operations(root, surfaces, "core.tenancy.grpc", errors) {
+        let wire_name = to_pascal_case(&operation);
+        if !tenancy_contract.contains(&format!("fn {operation}<'a>"))
+            || !tenancy_adapter.contains(&operation)
+            || !tenancy_proto.contains(&wire_name)
+        {
+            errors.push(format!("CORE tenancy operation {operation} is missing a contract, protobuf or server adapter"));
+        }
+    }
+    for surface_id in [
+        "business.core-identity-auth.grpc-client",
+        "business.core-tenancy.grpc-client",
+    ] {
+        let Some(surface) = surfaces
+            .and_then(|inventory| inventory.get("surfaces"))
+            .and_then(serde_json::Value::as_array)
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|item| inventory_string(item, "id") == Some(surface_id))
+            })
+        else {
+            errors.push(format!(
+                "canonical surfaces inventory is missing {surface_id}"
+            ));
+            continue;
+        };
+        let Some(source) = inventory_string(surface, "source") else {
+            errors.push(format!("{surface_id} is missing source"));
+            continue;
+        };
+        let adapter = read(root.join(source), errors);
+        let expected_adapter = if surface_id.contains("identity-auth") {
+            "GrpcIdentityAuthentication"
+        } else {
+            "GrpcTenancyAccess"
+        };
+        if !adapter.contains(expected_adapter) {
+            errors.push(format!(
+                "{surface_id} has no CORE transport adapter in {source}"
+            ));
+        }
+        let Some(contract_source) = inventory_string(surface, "contract_source") else {
+            errors.push(format!("{surface_id} is missing contract_source"));
+            continue;
+        };
+        let contract = read(root.join(contract_source), errors);
+        for operation in surface_operations(surface, errors) {
+            let contract_file = inventory_string(surface, "contract_proto").unwrap_or_default();
+            let proto = read(root.join(contract_file), errors);
+            let method = to_snake_case(&operation);
+            if !proto.contains(&to_pascal_case(&operation))
+                || !contract.contains(&format!("fn {method}<'a>"))
+            {
+                errors.push(format!("{surface_id} operation {operation} is missing from its adapter or versioned protobuf"));
+            }
+        }
+    }
+}
+
+fn backend_source_contains(root: &Path, needle: &str, errors: &mut Vec<String>) -> bool {
+    rust_files(root.join("backend"), errors)
+        .into_iter()
+        .any(|path| read(path, errors).contains(needle))
+}
+
+fn inventory_surface_operations(
+    root: &Path,
+    surfaces: Option<&serde_json::Value>,
+    id: &str,
+    errors: &mut Vec<String>,
+) -> Vec<String> {
+    let Some(surface) = surfaces
+        .and_then(|inventory| inventory.get("surfaces"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| inventory_string(item, "id") == Some(id))
+        })
+    else {
+        errors.push(format!("canonical surfaces inventory is missing {id}"));
+        return Vec::new();
+    };
+    let Some(adapter_source) = inventory_string(surface, "adapter_source") else {
+        errors.push(format!("{id} is missing adapter_source"));
+        return Vec::new();
+    };
+    if !root.join(adapter_source).is_file() {
+        errors.push(format!("{id} adapter source is missing: {adapter_source}"));
+    }
+    surface_operations(surface, errors)
+}
+
+fn surface_operations(surface: &serde_json::Value, errors: &mut Vec<String>) -> Vec<String> {
+    let Some(operations) = surface
+        .get("operations")
+        .and_then(serde_json::Value::as_array)
+    else {
+        errors.push(format!(
+            "{} is missing its canonical operations list",
+            inventory_string(surface, "id").unwrap_or("surface")
+        ));
+        return Vec::new();
+    };
+    operations
+        .iter()
+        .filter_map(|operation| operation.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn to_snake_case(value: &str) -> String {
+    let mut result = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if character.is_uppercase() && index > 0 {
+            result.push('_');
+        }
+        result.extend(character.to_lowercase());
+    }
+    result
+}
+
+fn to_pascal_case(value: &str) -> String {
+    value
+        .split('_')
+        .map(|part| {
+            let mut characters = part.chars();
+            characters
+                .next()
+                .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
 fn require_file(root: &Path, relative: impl AsRef<Path>, errors: &mut Vec<String>) {
     let path = root.join(relative.as_ref());
     if !path.is_file() {
@@ -566,6 +830,65 @@ fn validate_canonical_inventories(
         .into_iter()
         .filter_map(|module| inventory_string(module, "id"))
         .collect();
+    if let Some(platform) = runtime
+        .and_then(|inventory| inventory.get("artifacts"))
+        .and_then(serde_json::Value::as_array)
+        .and_then(|artifacts| {
+            artifacts
+                .iter()
+                .find(|artifact| inventory_string(artifact, "id") == Some("platform"))
+        })
+    {
+        let pools = platform
+            .get("module_pools")
+            .and_then(serde_json::Value::as_array);
+        let mut pool_modules = std::collections::BTreeSet::new();
+        if let Some(pools) = pools {
+            for pool in pools {
+                let module = inventory_string(pool, "module").unwrap_or_default();
+                if !module_ids.contains(module) {
+                    errors.push(format!(
+                        "PLATFORM runtime pool references unknown owner module {module}"
+                    ));
+                }
+                if !pool_modules.insert(module) {
+                    errors.push(format!(
+                        "PLATFORM runtime declares duplicate pool for {module}"
+                    ));
+                }
+                for field in ["runtime_role", "database_url_env", "max_connections_env"] {
+                    if inventory_string(pool, field).is_none() {
+                        errors.push(format!(
+                            "PLATFORM runtime pool for {module} is missing {field}"
+                        ));
+                    }
+                }
+                if let Some(owner) = ownership_modules(ownership)
+                    .into_iter()
+                    .find(|owner| inventory_string(owner, "id") == Some(module))
+                    && inventory_string(owner, "runtime_role")
+                        != inventory_string(pool, "runtime_role")
+                {
+                    errors.push(format!(
+                        "PLATFORM runtime pool for {module} uses a role different from canonical SQL ownership"
+                    ));
+                }
+            }
+        } else {
+            errors.push("PLATFORM runtime is missing its module_pools inventory".to_owned());
+        }
+        for module in [
+            "platform.product-catalog",
+            "platform.commercial-policies-monetization",
+            "platform.saas-subscriptions",
+        ] {
+            if !pool_modules.contains(module) {
+                errors.push(format!(
+                    "PLATFORM runtime is missing the dedicated pool for {module}"
+                ));
+            }
+        }
+    }
     for module in ownership_modules(ownership) {
         let Some(id) = inventory_string(module, "id") else {
             continue;
@@ -702,9 +1025,18 @@ fn validate_canonical_inventories(
                         }
                     }
                     if inventory_string(entry, "status") == Some("verified") {
-                        errors.push(format!(
-                            "trace {id} cannot be verified without CI execution evidence"
-                        ));
+                        let evidence = inventory_string(entry, "evidence").unwrap_or_default();
+                        let has_sha = evidence.split_whitespace().any(|part| {
+                            part.len() == 40 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+                        });
+                        let has_run = evidence.split_whitespace().any(|part| {
+                            part.len() >= 8 && part.bytes().all(|byte| byte.is_ascii_digit())
+                        });
+                        if !has_sha || !has_run {
+                            errors.push(format!(
+                                "trace {id} is verified without a CI run number and exact SHA"
+                            ));
+                        }
                     }
                 }
                 _ => unreachable!(),
@@ -927,7 +1259,22 @@ fn rust_files(path: PathBuf, errors: &mut Vec<String>) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_ownership_inventory;
+    use super::{validate_business_core_boundary, validate_ownership_inventory};
+    use std::path::Path;
+
+    #[test]
+    fn business_runtime_uses_all_core_contract_adapters_and_preserves_routes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root");
+        let surfaces_content = std::fs::read_to_string(root.join("architecture/surfaces.yaml"))
+            .expect("canonical surfaces inventory");
+        let surfaces = yaml_serde::from_str::<serde_json::Value>(&surfaces_content)
+            .expect("valid canonical surfaces inventory");
+        let mut errors = Vec::new();
+        validate_business_core_boundary(root, Some(&surfaces), &mut errors);
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
 
     #[test]
     fn ownership_inventory_rejects_unknown_contract_dependencies() {
@@ -941,10 +1288,11 @@ mod tests {
                 "schema_owner_role": "core_identity_auth_schema_owner",
                 "runtime_role": "core_identity_auth_runtime",
                 "contract_package": "ensambria-core-identity-auth-contracts",
-                "contract_manifest": "backend/core-identity-auth-contracts",
-                "contract_proto": "contracts/identity.proto",
-                "contract_implementation_file": "backend/core/src/identity.rs",
-                "contract_implementation": "impl IdentityAuthentication",
+                "contract_manifest": "backend/contracts/core-identity-auth-contracts",
+                "contract_proto": "contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto",
+                "contract_implementation_file": "backend/core-identity-auth/src/identity_authentication/service.rs",
+                "contract_implementation": "IdentityAuthentication for AuthenticationService",
+                "implementation_manifest": "backend/core-identity-auth/Cargo.toml",
                 "contract_dependencies": ["missing.module"]
             }]
         });

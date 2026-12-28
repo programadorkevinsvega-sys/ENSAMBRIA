@@ -20,7 +20,7 @@ Esta decisión debe definir además cómo se aíslan las filas multi-tenant, qu�
 2. Cada backend/módulo es dueño de sus schemas, tablas, secuencias, vistas, funciones y migraciones conforme al mapa de ownership. El backend propietario mantiene sus contratos de acceso. Ningún backend consulta o modifica tablas de otro backend ni realiza joins SQL entre dominios.
 3. Las proyecciones de PUBLIC son datos propios de PUBLIC, minimizados y publicados mediante contrato por el owner del dato fuente. Una ficha pública no autoriza a PUBLIC a leer la tabla privada de BUSINESS.
 4. Compartir base, host, pool de infraestructura o herramienta de migraciones no transfiere ownership ni otorga permisos.
-5. Cada proceso/backend mantiene un pool PostgreSQL acotado y una identidad de runtime propias. Los módulos co-residentes reciben el pool de su proceso; cada proceso independiente, incluidos workers desplegados independientemente, mantiene el suyo. No se crean pools por módulo, petición o tenant.
+5. Cada módulo propietario de datos mantiene un pool PostgreSQL acotado y un usuario runtime propio, incluso cuando comparte proceso con otros módulos. Cada worker independiente mantiene su pool/identidad según el ownership que procesa. No se crean pools por petición o tenant.
 
 ### Aislamiento multi-tenant y autorización
 
@@ -43,13 +43,13 @@ RLS se considera defensa en profundidad: PostgreSQL no autentica por sí mismo l
 ### Ownership de schemas y separación de credenciales
 
 - Un rol propietario `NOLOGIN` por schema/módulo mantiene ownership de objetos y migraciones. Las cuentas de migración son distintas de las de runtime, limitadas al schema propietario, usadas de forma coordinada y nunca configuradas en una aplicación.
-- Cada backend y workload usa identidad PostgreSQL distinta por entorno, sin secretos compartidos entre entornos, backends o procesos. Los grants de runtime son mínimos para el schema/dominio que el proceso necesita; no se concede `CREATE`, `ALTER`, `DROP`, ownership, `BYPASSRLS` ni acceso de superusuario a roles de aplicación.
+- Cada módulo y workload usa un usuario PostgreSQL distinto por entorno. El propietario permite que la contraseña coincida entre usuarios, pero los nombres de usuario/roles y sus grants permanecen separados; no se comparte una identidad SQL ni se amplían permisos por compartir contraseña. No se comparten contraseñas entre entornos. Los grants de runtime se limitan al schema/objetos de su módulo; no se concede `CREATE`, `ALTER`, `DROP`, ownership, `BYPASSRLS` ni superusuario a roles de aplicación.
 - Workers usan identidades propias con acceso acotado a las tablas/operaciones que requieren. Los relays pueden recibir acceso de lectura/actualización limitado al Outbox y no a las tablas de dominio de otros backends.
 - Las credenciales y grants por backend/dominio se inventarían antes de implementar. La decisión no define proveedor, región, versión de PostgreSQL, número de réplicas, valores de pool ni instalación de PgBouncer.
 
 ### Pool y fronteras de acceso
 
-El pool compartido por los módulos de un proceso/backend es una obligación arquitectónica, no una alternativa de ratificación. Las credenciales y grants se mantienen separados por backend y workload; el pool de un backend no accede a schemas de otro backend. Dentro del backend, la separación de módulos se aplica mediante APIs públicas internas, repositorios de propiedad exclusiva, dependencias verificables y pruebas que prohíben SQL, joins e imports de implementación cruzados. El pool compartido no es una frontera SQL entre módulos co-residentes y no debe describirse como tal.
+Cada módulo propietario usa un pool creado con su usuario runtime exclusivo. El pool no tiene grants sobre schemas de otros módulos. Una contraseña coincidente no cambia la identidad PostgreSQL ni los grants vinculados al usuario. La inyección del pool permite reutilizar mecanismos técnicos, pero no compartir conexiones entre módulos con distintos permisos.
 
 ## Pruebas negativas de aceptación requeridas
 
@@ -71,7 +71,7 @@ La decisión no se considera implementada hasta que pruebas automatizadas contra
 1. Una base distinta por backend/módulo: descartada para el diseño solicitado; contradice el requisito de una base compartida.
 2. Compartir solo un clúster con bases separadas: descartada; no satisface la definición de base única.
 3. Base única, schemas y roles por owner, RLS obligatoria en cada tabla tenant-scoped y autorización en el owner: arquitectura requerida por el producto.
-4. Un rol/pool SQL exclusivo por módulo además de los cuatro backends: descartado; contradice el pool compartido por proceso/backend establecido en el requerimiento.
+4. Un rol/pool SQL compartido por backend: descartado; no puede demostrar que PostgreSQL deniegue acceso entre módulos co-residentes, requisito de ownership por rol/schema.
 5. Filtrar por `tenant_id` únicamente en la aplicación: insuficiente; no ofrece defensa ante una consulta omitida y contradice la exigencia de RLS.
 
 ## Consecuencias y riesgos
@@ -80,16 +80,20 @@ La decisión no se considera implementada hasta que pruebas automatizadas contra
 - Un error en roles, migraciones o políticas puede ampliar impacto. Se requieren tests negativos con privilegios reales, migraciones versionadas y revisión de cada nueva tabla/columna tenant-scoped.
 - RLS puede bloquear datos legítimos si falta contexto; debe fallar cerrado y diagnosticar el error sin filtrar PII.
 - RLS no protege ante superuser, `BYPASSRLS`, un owner sin `FORCE`, credenciales de migración expuestas o ejecución SQL arbitraria; esos roles se excluyen del runtime y se revisa el riesgo residual.
-- El pool compartido de módulos co-residentes no constituye aislamiento SQL entre ellos; sus límites se imponen mediante ownership modular, contratos, dependencias y pruebas.
+- Cada pool mantiene el presupuesto de su módulo y el total se suma globalmente por réplicas, módulos y workers. Las contraseñas coincidentes no sustituyen la identidad/grants exclusivos por módulo.
 - Backups, restauración, HA, RPO/RTO y plan de contingencia quedan para diseño operacional; no se afirman ni implementan aquí.
 
 ## Ratificación y aspectos pendientes
 
-El requerimiento ya determina la base física compartida, ownership separado, pool por proceso/backend compartido por módulos co-residentes, credenciales segregadas, RLS en tablas tenant-scoped y contexto de seguridad transaccional. Esta ADR no propone opciones alternativas ni solicita reabrir esas decisiones.
+El requerimiento determina la base física compartida, ownership separado, pools/usuarios por módulo propietario, RLS en tablas tenant-scoped y contexto de seguridad transaccional. La aclaración del propietario permite coincidir la contraseña entre usuarios de módulo, manteniendo usernames/roles y grants exclusivos. Los documentos de pooling y topología deben mantenerse alineados con esta decisión.
 
 El propietario aceptó expresamente este diseño documental el 2026-11-11. La aceptación confirma coherencia con el requerimiento; no habilita otra topología, runtime ni una excepción a RLS. No hay excepciones solicitadas. Antes de la implementación, cada backend deberá completar su inventario de schemas, roles, grants, parámetros del pool y casos reales de RLS. Cualquier excepción futura —por ejemplo, una tabla sin alcance tenant o una política distinta de `FORCE ROW LEVEL SECURITY`— requiere justificación concreta, owner y aprobación previa conforme a las fuentes normativas. El dimensionamiento requiere datos del entorno y no es una decisión arquitectónica alternativa.
 
 En la fecha de aprobación de esta ADR todavía no existían PostgreSQL runtime ni pruebas reales ejecutadas. La evidencia de implementación y validación posterior debe registrarse en CI sobre el SHA exacto; este estado histórico no equivale a una aceptación actual.
+
+## Enmienda aprobada — identidad y pool por módulo (2026-12-28)
+
+El propietario confirmó que cada módulo debe conservar un username/rol PostgreSQL exclusivo, grants limitados a su schema y su propio pool SQLx, incluso si módulos viven en el mismo proceso de backend. Se permite que la contraseña coincida entre usuarios de módulos; la identidad y autorización SQL dependen del username/rol y sus grants. No se comparte usuario, pool, grants, contraseña entre entornos ni credenciales del migrador/worker. La guía de pooling, el requerimiento, el contrato arquitectónico y los inventarios deben reflejar esta topología. El presupuesto de conexiones suma pools por módulo, réplicas y workers; sus valores requieren capacidad medida y no quedan aprobados por esta enmienda.
 
 ## Referencias
 

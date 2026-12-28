@@ -192,6 +192,14 @@ pub async fn run_platform_migrations_from_path(
                 "platform_tenant_onboarding_schema_owner",
                 "platform_tenant_onboarding",
             ),
+            (
+                "platform_commercial_policies_schema_owner",
+                "platform_commercial_policies",
+            ),
+            (
+                "platform_saas_subscriptions_schema_owner",
+                "platform_saas_subscriptions",
+            ),
         ];
         for (owner_role, schema_name) in owner_roles {
             let (
@@ -236,7 +244,8 @@ pub async fn run_platform_migrations_from_path(
         let schema_owners: Vec<(String, String)> = sqlx::query_as(
             "SELECT n.nspname::text, pg_catalog.pg_get_userbyid(n.nspowner)::text \
              FROM pg_catalog.pg_namespace n \
-             WHERE n.nspname IN ('platform_product_catalog', 'platform_tenant_onboarding') \
+             WHERE n.nspname IN ('platform_product_catalog', 'platform_tenant_onboarding', \
+                                 'platform_commercial_policies', 'platform_saas_subscriptions') \
              ORDER BY n.nspname",
         )
         .fetch_all(&mut connection)
@@ -251,8 +260,16 @@ pub async fn run_platform_migrations_from_path(
         if schema_owners
             != vec![
                 (
+                    "platform_commercial_policies".to_owned(),
+                    "platform_commercial_policies_schema_owner".to_owned(),
+                ),
+                (
                     "platform_product_catalog".to_owned(),
                     "platform_product_catalog_schema_owner".to_owned(),
+                ),
+                (
+                    "platform_saas_subscriptions".to_owned(),
+                    "platform_saas_subscriptions_schema_owner".to_owned(),
                 ),
                 (
                     "platform_tenant_onboarding".to_owned(),
@@ -270,12 +287,21 @@ pub async fn run_platform_migrations_from_path(
         let (
             migrator_can_assume_product_owner,
             migrator_can_assume_onboarding_owner,
-            migrator_can_assume_runtime,
-        ): (bool, bool, bool) = sqlx::query_as(
+            migrator_can_assume_commercial_owner,
+            migrator_can_assume_subscriptions_owner,
+            migrator_can_assume_product_runtime,
+            migrator_can_assume_onboarding_runtime,
+            migrator_can_assume_commercial_runtime,
+            migrator_can_assume_subscriptions_runtime,
+        ): (bool, bool, bool, bool, bool, bool, bool, bool) = sqlx::query_as(
             "SELECT pg_has_role('core_migrator', 'platform_product_catalog_schema_owner', 'MEMBER'), \
                     pg_has_role('core_migrator', 'platform_tenant_onboarding_schema_owner', 'MEMBER'), \
-                    pg_has_role('core_migrator', 'platform_product_catalog_runtime', 'MEMBER') \
-                        OR pg_has_role('core_migrator', 'platform_tenant_onboarding_runtime', 'MEMBER')",
+                    pg_has_role('core_migrator', 'platform_commercial_policies_schema_owner', 'MEMBER'), \
+                    pg_has_role('core_migrator', 'platform_saas_subscriptions_schema_owner', 'MEMBER'), \
+                    pg_has_role('core_migrator', 'platform_product_catalog_runtime', 'MEMBER'), \
+                    pg_has_role('core_migrator', 'platform_tenant_onboarding_runtime', 'MEMBER'), \
+                    pg_has_role('core_migrator', 'platform_commercial_policies_runtime', 'MEMBER'), \
+                    pg_has_role('core_migrator', 'platform_saas_subscriptions_runtime', 'MEMBER')",
         )
         .fetch_one(&mut connection)
         .await
@@ -288,7 +314,12 @@ pub async fn run_platform_migrations_from_path(
         })?;
         if !migrator_can_assume_product_owner
             || !migrator_can_assume_onboarding_owner
-            || migrator_can_assume_runtime
+            || !migrator_can_assume_commercial_owner
+            || !migrator_can_assume_subscriptions_owner
+            || migrator_can_assume_product_runtime
+            || migrator_can_assume_onboarding_runtime
+            || migrator_can_assume_commercial_runtime
+            || migrator_can_assume_subscriptions_runtime
         {
             return Err(PlatformMigrationError::new(
                 PlatformMigrationFailureKind::OwnerRole,
@@ -310,27 +341,41 @@ pub async fn run_platform_migrations_from_path(
                 )
             })?;
 
-        let product_catalog_migrations = migrations_path.join("product_catalog");
-        let tenant_onboarding_migrations = migrations_path.join("tenant_onboarding");
-        let product_catalog_result = apply_platform_migration_batch(
-            &mut connection,
-            "SET ROLE platform_product_catalog_schema_owner",
-            product_catalog_migrations.as_path(),
-            "platform_product_catalog._sqlx_migrations",
-        )
-        .await;
-        let migration_result = match product_catalog_result {
-            Ok(()) => {
+        let batches = [
+            (
+                "SET ROLE platform_product_catalog_schema_owner",
+                "product_catalog",
+                "platform_product_catalog._sqlx_migrations",
+            ),
+            (
+                "SET ROLE platform_tenant_onboarding_schema_owner",
+                "tenant_onboarding",
+                "platform_tenant_onboarding._sqlx_migrations",
+            ),
+            (
+                "SET ROLE platform_commercial_policies_schema_owner",
+                "commercial_policies",
+                "platform_commercial_policies._sqlx_migrations",
+            ),
+            (
+                "SET ROLE platform_saas_subscriptions_schema_owner",
+                "saas_subscriptions",
+                "platform_saas_subscriptions._sqlx_migrations",
+            ),
+        ];
+        let migration_result = async {
+            for (set_role, directory, migrations_table) in batches {
                 apply_platform_migration_batch(
                     &mut connection,
-                    "SET ROLE platform_tenant_onboarding_schema_owner",
-                    tenant_onboarding_migrations.as_path(),
-                    "platform_tenant_onboarding._sqlx_migrations",
+                    set_role,
+                    migrations_path.join(directory).as_path(),
+                    migrations_table,
                 )
-                .await
+                .await?;
             }
-            Err(error) => Err(error),
-        };
+            Ok(())
+        }
+        .await;
         let lock_released: bool = sqlx::query_scalar("SELECT pg_advisory_unlock($1, $2)")
             .bind(PLATFORM_MIGRATION_LOCK_NAMESPACE)
             .bind(PLATFORM_MIGRATION_LOCK_RESOURCE)

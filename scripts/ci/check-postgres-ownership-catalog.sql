@@ -1,4 +1,4 @@
--- Run after all five module migrations. This is an authoritative catalog-level
+-- Run after all seven domain module migration batches. This is an authoritative catalog-level
 -- check: effective privileges include PUBLIC, inherited memberships and object ACLs.
 DO $ownership_catalog$
 DECLARE
@@ -15,7 +15,9 @@ BEGIN
             ('core_tenancy', 'core_tenancy_schema_owner', 'core_tenancy_runtime'),
             ('business_establishment_catalog', 'business_establishment_catalog_schema_owner', 'business_establishment_catalog_runtime'),
             ('platform_product_catalog', 'platform_product_catalog_schema_owner', 'platform_product_catalog_runtime'),
-            ('platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner', 'platform_tenant_onboarding_runtime')
+            ('platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner', 'platform_tenant_onboarding_runtime'),
+            ('platform_commercial_policies', 'platform_commercial_policies_schema_owner', 'platform_commercial_policies_runtime'),
+            ('platform_saas_subscriptions', 'platform_saas_subscriptions_schema_owner', 'platform_saas_subscriptions_runtime')
         ) AS modules(schema_name, owner_role, runtime_role)
     LOOP
         SELECT pg_get_userbyid(nspowner)
@@ -75,7 +77,8 @@ BEGIN
              WHERE nspname IN (
                  'core_identity_auth', 'core_tenancy',
                  'business_establishment_catalog',
-                 'platform_product_catalog', 'platform_tenant_onboarding'
+                 'platform_product_catalog', 'platform_tenant_onboarding',
+                 'platform_commercial_policies', 'platform_saas_subscriptions'
              )
         LOOP
             IF role_record.nspname <> expected.schema_name
@@ -95,7 +98,8 @@ BEGIN
              WHERE n.nspname IN (
                  'core_identity_auth', 'core_tenancy',
                  'business_establishment_catalog',
-                 'platform_product_catalog', 'platform_tenant_onboarding'
+                 'platform_product_catalog', 'platform_tenant_onboarding',
+                 'platform_commercial_policies', 'platform_saas_subscriptions'
              )
                AND n.nspname <> expected.schema_name
                AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -120,7 +124,8 @@ BEGIN
              WHERE n.nspname IN (
                  'core_identity_auth', 'core_tenancy',
                  'business_establishment_catalog',
-                 'platform_product_catalog', 'platform_tenant_onboarding'
+                 'platform_product_catalog', 'platform_tenant_onboarding',
+                 'platform_commercial_policies', 'platform_saas_subscriptions'
              )
                AND n.nspname <> expected.schema_name
                AND c.relkind = 'S'
@@ -141,7 +146,8 @@ BEGIN
              WHERE n.nspname IN (
                  'core_identity_auth', 'core_tenancy',
                  'business_establishment_catalog',
-                 'platform_product_catalog', 'platform_tenant_onboarding'
+                 'platform_product_catalog', 'platform_tenant_onboarding',
+                 'platform_commercial_policies', 'platform_saas_subscriptions'
              )
                AND n.nspname <> expected.schema_name
                AND has_function_privilege(expected.runtime_role, p.oid, 'EXECUTE')
@@ -175,12 +181,14 @@ BEGIN
                'core_tenancy_schema_owner',
                'business_establishment_catalog_schema_owner',
                'platform_product_catalog_schema_owner',
-               'platform_tenant_onboarding_schema_owner'
+               'platform_tenant_onboarding_schema_owner',
+               'platform_commercial_policies_schema_owner',
+               'platform_saas_subscriptions_schema_owner'
            )
            AND NOT m.inherit_option
            AND m.set_option
-    ) <> 5 THEN
-        RAISE EXCEPTION 'core_migrator must have exactly five explicit NOINHERIT/SET ROLE owner memberships';
+    ) <> 7 THEN
+        RAISE EXCEPTION 'core_migrator must have exactly seven explicit NOINHERIT/SET ROLE owner memberships';
     END IF;
 
     IF EXISTS (
@@ -194,7 +202,9 @@ BEGIN
                'core_tenancy_schema_owner',
                'business_establishment_catalog_schema_owner',
                'platform_product_catalog_schema_owner',
-               'platform_tenant_onboarding_schema_owner'
+               'platform_tenant_onboarding_schema_owner',
+               'platform_commercial_policies_schema_owner',
+               'platform_saas_subscriptions_schema_owner'
            )
            AND m.inherit_option
     ) THEN
@@ -208,7 +218,8 @@ BEGIN
          WHERE n.nspname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
            AND acl.grantee = 0
            AND acl.privilege_type IN ('USAGE', 'CREATE')
@@ -227,7 +238,8 @@ BEGIN
          WHERE n.nspname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
            AND acl.grantee = 0
     ) THEN
@@ -242,7 +254,8 @@ BEGIN
          WHERE n.nspname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
            AND acl.grantee = 0
            AND acl.privilege_type = 'EXECUTE'
@@ -258,7 +271,8 @@ BEGIN
          WHERE n.nspname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
            AND owner_role.rolname <> CASE n.nspname
                WHEN 'core_identity_auth' THEN 'core_identity_auth_schema_owner'
@@ -266,6 +280,8 @@ BEGIN
                WHEN 'business_establishment_catalog' THEN 'business_establishment_catalog_schema_owner'
                WHEN 'platform_product_catalog' THEN 'platform_product_catalog_schema_owner'
                WHEN 'platform_tenant_onboarding' THEN 'platform_tenant_onboarding_schema_owner'
+               WHEN 'platform_commercial_policies' THEN 'platform_commercial_policies_schema_owner'
+               WHEN 'platform_saas_subscriptions' THEN 'platform_saas_subscriptions_schema_owner'
            END
            AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
     ) THEN
@@ -280,7 +296,8 @@ BEGIN
          WHERE n.nspname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
            AND owner_role.rolname <> CASE n.nspname
                WHEN 'core_identity_auth' THEN 'core_identity_auth_schema_owner'
@@ -288,6 +305,8 @@ BEGIN
                WHEN 'business_establishment_catalog' THEN 'business_establishment_catalog_schema_owner'
                WHEN 'platform_product_catalog' THEN 'platform_product_catalog_schema_owner'
                WHEN 'platform_tenant_onboarding' THEN 'platform_tenant_onboarding_schema_owner'
+               WHEN 'platform_commercial_policies' THEN 'platform_commercial_policies_schema_owner'
+               WHEN 'platform_saas_subscriptions' THEN 'platform_saas_subscriptions_schema_owner'
            END
     ) THEN
         RAISE EXCEPTION 'a module function is not owned by its canonical schema owner';
@@ -304,12 +323,14 @@ BEGIN
            AND source_schema.nspname IN (
                'core_identity_auth', 'core_tenancy',
                'business_establishment_catalog',
-               'platform_product_catalog', 'platform_tenant_onboarding'
+               'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
            )
            AND target_schema.nspname IN (
                'core_identity_auth', 'core_tenancy',
                'business_establishment_catalog',
-               'platform_product_catalog', 'platform_tenant_onboarding'
+               'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
            )
            AND source_schema.nspname <> target_schema.nspname
     ) THEN
@@ -339,10 +360,10 @@ BEGIN
             ('core_tenancy', 'tenant_products'),
             ('core_tenancy', 'outbox_events'),
             ('business_establishment_catalog', 'establishments'),
-            ('platform_product_catalog', 'saas_subscriptions'),
-            ('platform_product_catalog', 'saas_subscription_audit'),
-            ('platform_product_catalog', 'saas_subscription_commands'),
-            ('platform_product_catalog', 'saas_subscription_outbox'),
+            ('platform_saas_subscriptions', 'saas_subscriptions'),
+            ('platform_saas_subscriptions', 'saas_subscription_audit'),
+            ('platform_saas_subscriptions', 'saas_subscription_commands'),
+            ('platform_saas_subscriptions', 'saas_subscription_outbox'),
             ('platform_tenant_onboarding', 'inbox_messages'),
             ('platform_tenant_onboarding', 'tenant_onboardings')
         ) AS expected(schema_name, table_name)
@@ -365,13 +386,13 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'platform_product_catalog'
+        WHERE n.nspname = 'platform_commercial_policies'
           AND c.relname = 'commercial_offers'
           AND c.relrowsecurity
     ) OR NOT EXISTS (
         SELECT 1 FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'platform_product_catalog'
+        WHERE n.nspname = 'platform_commercial_policies'
           AND c.relname = 'commercial_offer_versions'
           AND c.relrowsecurity
     ) THEN
@@ -405,7 +426,8 @@ BEGIN
          WHERE schemaname IN (
              'core_identity_auth', 'core_tenancy',
              'business_establishment_catalog',
-             'platform_product_catalog', 'platform_tenant_onboarding'
+             'platform_product_catalog', 'platform_tenant_onboarding',
+             'platform_commercial_policies', 'platform_saas_subscriptions'
          )
     ),
     missing AS (
@@ -449,4 +471,4 @@ BEGIN
 END
 $worker_catalog$;
 
-\echo 'PASS: five PostgreSQL owners, schemas, effective ACLs, memberships, object ownership, foreign-key boundaries, forced RLS and exact static/dynamic policy catalog verified.'
+\echo 'PASS: seven PostgreSQL owners, schemas, effective ACLs, memberships, object ownership, foreign-key boundaries, forced RLS and exact static/dynamic policy catalog verified.'

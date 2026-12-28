@@ -1,4 +1,4 @@
--- Idempotently provision five non-login schema owners and verify existing login identities.
+-- Idempotently provision seven non-login schema owners and verify existing login identities.
 -- Run only through the PostgreSQL administrative channel, against the intended database.
 -- Login passwords are secret-managed and are deliberately never created or rotated here.
 DO $guard$
@@ -31,6 +31,8 @@ BEGIN
           'business_establishment_catalog_runtime',
           'platform_product_catalog_runtime',
           'platform_tenant_onboarding_runtime',
+          'platform_commercial_policies_runtime',
+          'platform_saas_subscriptions_runtime',
           'core_email_worker',
           'core_outbox_relay'
       ]::text[]) AS required(role_name)
@@ -53,6 +55,8 @@ BEGIN
           'business_establishment_catalog_runtime',
           'platform_product_catalog_runtime',
           'platform_tenant_onboarding_runtime',
+          'platform_commercial_policies_runtime',
+          'platform_saas_subscriptions_runtime',
           'core_email_worker',
           'core_outbox_relay'
      ])
@@ -75,7 +79,9 @@ DECLARE
         'core_tenancy_schema_owner',
         'business_establishment_catalog_schema_owner',
         'platform_product_catalog_schema_owner',
-        'platform_tenant_onboarding_schema_owner'
+        'platform_tenant_onboarding_schema_owner',
+        'platform_commercial_policies_schema_owner',
+        'platform_saas_subscriptions_schema_owner'
     ];
 BEGIN
     FOREACH role_name IN ARRAY owner_roles LOOP
@@ -103,9 +109,11 @@ GRANT core_tenancy_schema_owner TO core_migrator;
 GRANT business_establishment_catalog_schema_owner TO core_migrator;
 GRANT platform_product_catalog_schema_owner TO core_migrator;
 GRANT platform_tenant_onboarding_schema_owner TO core_migrator;
+GRANT platform_commercial_policies_schema_owner TO core_migrator;
+GRANT platform_saas_subscriptions_schema_owner TO core_migrator;
 
 SELECT format(
-    'GRANT CONNECT ON DATABASE %I TO core_migrator, core_identity_auth_runtime, core_tenancy_runtime, business_establishment_catalog_runtime, platform_product_catalog_runtime, platform_tenant_onboarding_runtime, core_email_worker, core_outbox_relay',
+    'GRANT CONNECT ON DATABASE %I TO core_migrator, core_identity_auth_runtime, core_tenancy_runtime, business_establishment_catalog_runtime, platform_product_catalog_runtime, platform_tenant_onboarding_runtime, platform_commercial_policies_runtime, platform_saas_subscriptions_runtime, core_email_worker, core_outbox_relay',
     current_database()
 ) \gexec
 
@@ -119,19 +127,25 @@ CREATE SCHEMA IF NOT EXISTS core_tenancy AUTHORIZATION core_tenancy_schema_owner
 CREATE SCHEMA IF NOT EXISTS business_establishment_catalog AUTHORIZATION business_establishment_catalog_schema_owner;
 CREATE SCHEMA IF NOT EXISTS platform_product_catalog AUTHORIZATION platform_product_catalog_schema_owner;
 CREATE SCHEMA IF NOT EXISTS platform_tenant_onboarding AUTHORIZATION platform_tenant_onboarding_schema_owner;
+CREATE SCHEMA IF NOT EXISTS platform_commercial_policies AUTHORIZATION platform_commercial_policies_schema_owner;
+CREATE SCHEMA IF NOT EXISTS platform_saas_subscriptions AUTHORIZATION platform_saas_subscriptions_schema_owner;
 
 ALTER SCHEMA core_identity_auth OWNER TO core_identity_auth_schema_owner;
 ALTER SCHEMA core_tenancy OWNER TO core_tenancy_schema_owner;
 ALTER SCHEMA business_establishment_catalog OWNER TO business_establishment_catalog_schema_owner;
 ALTER SCHEMA platform_product_catalog OWNER TO platform_product_catalog_schema_owner;
 ALTER SCHEMA platform_tenant_onboarding OWNER TO platform_tenant_onboarding_schema_owner;
+ALTER SCHEMA platform_commercial_policies OWNER TO platform_commercial_policies_schema_owner;
+ALTER SCHEMA platform_saas_subscriptions OWNER TO platform_saas_subscriptions_schema_owner;
 
 REVOKE ALL ON SCHEMA
     core_identity_auth,
     core_tenancy,
     business_establishment_catalog,
     platform_product_catalog,
-    platform_tenant_onboarding
+    platform_tenant_onboarding,
+    platform_commercial_policies,
+    platform_saas_subscriptions
 FROM PUBLIC;
 
 -- CORE identity DDL references the tenancy-owned security namespace. This grants
@@ -142,7 +156,7 @@ GRANT USAGE ON SCHEMA core_tenancy TO core_identity_auth_schema_owner;
 -- migrations grant only the exact schema/table/sequence/function privileges required.
 
 
--- Fail closed if the catalog does not match the intended five-owner boundary.
+-- Fail closed if the catalog does not match the intended seven-owner boundary.
 DO $verify$
 DECLARE
     actual_memberships text[];
@@ -150,7 +164,9 @@ DECLARE
         'business_establishment_catalog_schema_owner',
         'core_identity_auth_schema_owner',
         'core_tenancy_schema_owner',
+        'platform_commercial_policies_schema_owner',
         'platform_product_catalog_schema_owner',
+        'platform_saas_subscriptions_schema_owner',
         'platform_tenant_onboarding_schema_owner'
     ];
     invalid_roles text[];
@@ -163,7 +179,7 @@ BEGIN
      WHERE member.rolname = 'core_migrator';
 
     IF COALESCE(actual_memberships, ARRAY[]::text[]) <> expected_memberships THEN
-        RAISE EXCEPTION 'core_migrator membership set is not the five schema-owner roles'
+        RAISE EXCEPTION 'core_migrator membership set is not the seven schema-owner roles'
             USING ERRCODE = '42501',
                   DETAIL = 'actual memberships: ' || COALESCE(array_to_string(actual_memberships, ','), '<none>');
     END IF;
@@ -204,7 +220,9 @@ BEGIN
              'core_tenancy_schema_owner',
              'business_establishment_catalog_schema_owner',
              'platform_product_catalog_schema_owner',
-             'platform_tenant_onboarding_schema_owner'
+             'platform_tenant_onboarding_schema_owner',
+             'platform_commercial_policies_schema_owner',
+             'platform_saas_subscriptions_schema_owner'
          )
            AND (role.rolcanlogin OR role.rolsuper OR role.rolcreatedb
                 OR role.rolcreaterole OR role.rolinherit OR role.rolbypassrls)
@@ -220,7 +238,9 @@ BEGIN
               ('core_tenancy', 'core_tenancy_schema_owner'),
               ('business_establishment_catalog', 'business_establishment_catalog_schema_owner'),
               ('platform_product_catalog', 'platform_product_catalog_schema_owner'),
-              ('platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner')
+              ('platform_tenant_onboarding', 'platform_tenant_onboarding_schema_owner'),
+              ('platform_commercial_policies', 'platform_commercial_policies_schema_owner'),
+              ('platform_saas_subscriptions', 'platform_saas_subscriptions_schema_owner')
           ) expected(schema_name, owner_name)
           LEFT JOIN pg_catalog.pg_namespace namespace
             ON namespace.nspname = expected.schema_name

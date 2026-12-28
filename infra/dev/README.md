@@ -22,7 +22,7 @@ stacks del mismo host (p. ej. Restaurant OS en 5432/6379/4222/8222).
 ```bash
 ENSAMBRIA_ENV=development
 
-# PostgreSQL (todos los roles usan ensambria_dev/ensambria_dev en el puerto 5433)
+# PostgreSQL (usuarios/runtime roles distintos; la contraseña dev coincide y el pool es propio por módulo)
 MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
 DATABASE_URL=postgres://core_identity_auth_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 CORE_TENANCY_DATABASE_URL=postgres://core_tenancy_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
@@ -30,7 +30,9 @@ CORE_OUTBOX_DATABASE_URL=postgres://core_outbox_relay:ensambria_dev@127.0.0.1:54
 CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
 BUSINESS_DATABASE_URL=postgres://business_establishment_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 PLATFORM_PRODUCT_CATALOG_DATABASE_URL=postgres://platform_product_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
-PLATFORM_DATABASE_URL=postgres://platform_product_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL=postgres://platform_commercial_policies_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL=postgres://platform_saas_subscriptions_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
+PLATFORM_TENANT_ONBOARDING_DATABASE_URL=postgres://platform_tenant_onboarding_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 
 # Health/metrics/gRPC de CORE en claro (listener solo acepta loopback sin certs)
 CORE_HEALTH_LISTEN_ADDRESS=127.0.0.1:22080

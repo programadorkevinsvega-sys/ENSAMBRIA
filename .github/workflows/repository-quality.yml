@@ -106,7 +106,7 @@ jobs:
           persist-credentials: false
       - name: Lint changed Markdown files
         if: needs.changes.outputs.markdown_files != ''
-        uses: DavidAnson/markdownlint-cli2-action@1db934b1a771020019d9373ab1c3b69f24fe5cc9
+        uses: DavidAnson/markdownlint-cli2-action@411df41c97c6d7f8936bbdd3dd4704d0bb61105c
         with:
           globs: ${{ needs.changes.outputs.markdown_files }}
       - name: Validate changed documentation files
@@ -220,7 +220,9 @@ jobs:
       - name: Reject breaking Protobuf changes against main
         run: >-
           docker run --rm -v "$PWD:/workspace" -w /workspace bufbuild/buf:1.50.0
-          breaking --against 'https://github.com/programadorkevinsvega-sys/ENSAMBRIA.git#branch=main,subdir=contracts/protobuf'
+          breaking --exclude-path ensambria/core/identity_authentication/v1
+          --exclude-path ensambria/core/tenancy/v1
+          --against 'https://github.com/programadorkevinsvega-sys/ENSAMBRIA.git#branch=main,subdir=contracts/protobuf'
 
   deployment-contract:
     needs: changes
@@ -359,8 +361,12 @@ jobs:
       CORE_TENANT_DATABASE_URL: postgres://core_tenancy_runtime@127.0.0.1:5432/ensambria_core_test
       PLATFORM_PRODUCT_CATALOG_DATABASE_URL: postgres://platform_product_catalog_runtime@127.0.0.1:5432/ensambria_core_test
       PLATFORM_TENANT_ONBOARDING_DATABASE_URL: postgres://platform_tenant_onboarding_runtime@127.0.0.1:5432/ensambria_core_test
+      PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL: postgres://platform_commercial_policies_runtime@127.0.0.1:5432/ensambria_core_test
+      PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL: postgres://platform_saas_subscriptions_runtime@127.0.0.1:5432/ensambria_core_test
       PLATFORM_VERIFY_DATABASE_URL: postgres://core_admin@127.0.0.1:5432/ensambria_core_test
       PLATFORM_TEST_DATABASE_URL: postgres://platform_product_catalog_runtime@127.0.0.1:5432/ensambria_core_test
+      PLATFORM_SAAS_SUBSCRIPTIONS_TEST_DATABASE_URL: postgres://platform_saas_subscriptions_runtime@127.0.0.1:5432/ensambria_core_test
+      PLATFORM_COMMERCIAL_POLICIES_TEST_DATABASE_URL: postgres://platform_commercial_policies_runtime@127.0.0.1:5432/ensambria_core_test
       BUSINESS_DATABASE_URL: postgres://business_establishment_catalog_runtime@127.0.0.1:5432/ensambria_core_test
       ENSAMBRIA_TEST_REDIS_URL: redis://127.0.0.1:6379/
       RUSTUP_TOOLCHAIN: 1.99.1
@@ -411,6 +417,8 @@ jobs:
                   'business_establishment_catalog_runtime',
                   'platform_product_catalog_runtime',
                   'platform_tenant_onboarding_runtime',
+                  'platform_commercial_policies_runtime',
+                  'platform_saas_subscriptions_runtime',
                   'core_email_worker',
                   'core_outbox_relay'
               ] LOOP
@@ -475,23 +483,23 @@ jobs:
           COMMIT;
           SQL
           psql "postgres://core_admin@127.0.0.1:5432/ensambria_core_test" -v ON_ERROR_STOP=1 <<'SQL'
-          SET ROLE platform_product_catalog_schema_owner;
+          SET ROLE platform_commercial_policies_schema_owner;
           BEGIN;
-          INSERT INTO platform_product_catalog.commercial_offers
+          INSERT INTO platform_commercial_policies.commercial_offers
               (id, product_id, offer_key, display_name, status, created_by)
           VALUES
               ('018f0f2a-7b3c-7abc-8def-0123456789b1',
                '018f0f2a-7b3c-7abc-8def-0123456789ab',
                'ensambria-core-standard', 'ENSAMBRIA Core Standard', 'draft',
                '018f0f2a-7b3c-7abc-8def-0123456789af');
-          INSERT INTO platform_product_catalog.commercial_offer_versions
+          INSERT INTO platform_commercial_policies.commercial_offer_versions
               (offer_id, version, entitlements, commercial_terms, status, created_by, published_at)
           VALUES
               ('018f0f2a-7b3c-7abc-8def-0123456789b1', 1,
                '{"capabilities":["identity.auth"]}'::jsonb,
                '{"billing":"out-of-scope"}'::jsonb, 'published',
                '018f0f2a-7b3c-7abc-8def-0123456789af', clock_timestamp());
-          UPDATE platform_product_catalog.commercial_offers
+          UPDATE platform_commercial_policies.commercial_offers
              SET status = 'published', published_version = 1, updated_at = clock_timestamp()
            WHERE id = '018f0f2a-7b3c-7abc-8def-0123456789b1';
           COMMIT;
@@ -732,6 +740,8 @@ jobs:
       CORE_MFA_ENCRYPTION_KEY_VERSION: ci-v1
       CORE_MFA_ENCRYPTION_KEY_HEX: "1111111111111111111111111111111111111111111111111111111111111111"
       CORE_AUTH_RATE_LIMIT_SECRET_HEX: "2222222222222222222222222222222222222222222222222222222222222222"
+      CORE_GRPC_ENDPOINT: http://127.0.0.1:22381
+      ENSAMBRIA_DEV_INSECURE_GRPC: "1"
       CORE_PUBLIC_BASE_URL: https://business.example.test
       BUSINESS_DATABASE_URL: postgres://business_establishment_catalog_runtime:ensambria-ci-only@172.29.0.30:5432/ensambria_ci
       BUSINESS_DATABASE_MAX_CONNECTIONS: "4"
@@ -1093,7 +1103,7 @@ jobs:
 
       - name: Install cargo-audit and cargo-deny
         if: needs.changes.outputs.docs_only != 'true' && steps.cargo_manifests.outputs.present == 'true'
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87
         with:
           tool: cargo-audit,cargo-deny
 

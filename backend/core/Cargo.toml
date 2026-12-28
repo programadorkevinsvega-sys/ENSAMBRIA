@@ -6,11 +6,14 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
-ensambria-platform-product-catalog-contracts = { path = "../platform-product-catalog-contracts" }
-ensambria-core-identity-auth-contracts = { path = "../core-identity-auth-contracts" }
-ensambria-core-tenancy-contracts = { path = "../core-tenancy-contracts" }
+ensambria-core-identity-auth = { path = "../core-identity-auth" }
+ensambria-core-tenancy = { path = "../core-tenancy" }
+ensambria-postgres-context = { path = "../libs/postgres-context" }
+ensambria-platform-product-catalog-contracts = { path = "../contracts/platform-product-catalog-contracts" }
+ensambria-core-identity-auth-contracts = { path = "../contracts/core-identity-auth-contracts" }
+ensambria-core-tenancy-contracts = { path = "../contracts/core-tenancy-contracts" }
 ensambria-shared-cache = { path = "../shared-cache" }
-ensambria-platform-contract = { path = "../platform-contract" }
+ensambria-platform-contract = { path = "../contracts/platform-contract" }
 ensambria-event-bus = { path = "../event-bus" }
 ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }

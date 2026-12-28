@@ -1,5 +1,5 @@
 use ensambria_aws_runtime_config::{resolve_postgres_pool_limit, resolve_postgres_url_for_role};
-use ensambria_core::outbox_relay;
+use ensambria_core_tenancy::outbox_relay;
 use ensambria_event_bus::connect_jetstream;
 use sqlx::postgres::PgPoolOptions;
 use std::{env, error::Error, time::Duration};

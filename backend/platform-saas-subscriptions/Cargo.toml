@@ -1,0 +1,18 @@
+[package]
+name = "ensambria-platform-saas-subscriptions"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[dependencies]
+ensambria-event-bus = { path = "../event-bus" }
+ensambria-platform-saas-subscriptions-contracts = { path = "../contracts/platform-saas-subscriptions-contracts" }
+ensambria-platform-commercial-policies-contracts = { path = "../contracts/platform-commercial-policies-contracts" }
+ring = "0.17.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "json"] }
+tokio = { version = "1", features = ["time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v7", "serde"] }

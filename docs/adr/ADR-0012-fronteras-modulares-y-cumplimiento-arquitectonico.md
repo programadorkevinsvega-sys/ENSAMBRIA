@@ -35,6 +35,10 @@ Esta decisión concreta cómo imponer esos límites con el compilador, PostgreSQ
 
 Se adopta Buf como control normativo: `buf lint` y `buf breaking` contra la referencia base aprobada se ejecutan en CI. Los cambios incompatibles requieren nueva versión y estrategia de coexistencia. Se prueban equivalencia y compatibilidad entre traits/DTO y mensajes protobuf.
 
+#### Enmienda del propietario — retiro de contratos CORE v1 internos (2026-12-28)
+
+Tras completar la migración de todos los consumidores internos de BUSINESS y PLATFORM a `identity_authentication.v2` y `tenancy.v2`, se retiraron los contratos CORE v1. La auditoría del workspace no encontró consumidores v1 y estos contratos no son una API pública de frontend. Para esta retirada autorizada, el check Buf `breaking` excluye únicamente los dos directorios v1 eliminados; lint y breaking siguen aplicándose a los contratos presentes y a todos los demás archivos frente a `main`. No se crea alias ni shim v1. Esta excepción específica registra la decisión del propietario de no conservar una superficie interna sin consumidores; no habilita exclusiones generales de breaking ni omite el versionado de futuros cambios incompatibles.
+
 ### 4. Dependencias
 
 El compilador y el grafo Cargo son la defensa primaria. CI usa `cargo metadata` y herramientas mantenidas como cargo-deny/cargo-modules para validar dependencias directas/transitivas y políticas; no crea un analizador Rust duplicado. El validador de arquitectura verifica el inventario y las reglas adicionales de imports.
@@ -76,8 +80,9 @@ El mapa de requisitos/casos/pruebas se versiona sin SHA/resultados manuales. CI 
 
 ## Implementación PostgreSQL por fases
 
-El inventario canónico es [architecture/data-ownership.yaml](../../architecture/data-ownership.yaml) y el procedimiento de transición está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
+Los inventarios canónicos versionados son [data-ownership.yaml](../../architecture/data-ownership.yaml), [surfaces.yaml](../../architecture/surfaces.yaml), [events.yaml](../../architecture/events.yaml), [runtime.yaml](../../architecture/runtime.yaml) y [traceability.yaml](../../architecture/traceability.yaml). El gate único los carga y valida; cada archivo conserva una sola responsabilidad. El mapa runtime distingue artefactos/unidades declarados de evidencia de instalación o actividad. SHA y resultados de ejecución solo proceden de CI/release.
 
+El procedimiento de transición PostgreSQL está en [module-ownership-cutover.md](../postgres/module-ownership-cutover.md). La primera fase solo provisiona roles/schemas aislados y prueba que no tienen permisos implícitos; no mueve tablas ni revoca todavía los grants legacy. La aceptación del ownership requiere completar las fases de contratos, movimiento de objetos, roles runtime, revocación legacy y pruebas negativas reales descritas en el plan.
 
 ## Enmienda — evidencia de ownership PostgreSQL en Fase 0 (2026-11-25)
 

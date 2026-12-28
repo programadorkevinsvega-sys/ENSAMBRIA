@@ -1,5 +1,5 @@
 version: 1
-description: "Canonical PostgreSQL module ownership target. A fresh bootstrap provisions five schemas; owner migrations activate minimal runtime grants."
+description: "Canonical PostgreSQL module ownership target. A fresh bootstrap provisions one schema/runtime user per implemented context; each owner migration grants only its module permissions."
 modules:
   - id: core.identity-authentication
     backend: CORE
@@ -7,6 +7,14 @@ modules:
     schema: core_identity_auth
     schema_owner_role: core_identity_auth_schema_owner
     runtime_role: core_identity_auth_runtime
+    contract_package: ensambria-core-identity-auth-contracts
+    contract_manifest: backend/contracts/core-identity-auth-contracts
+    contract_proto: contracts/protobuf/ensambria/core/identity_authentication/v2/identity_authentication.proto
+    contract_implementation_file: backend/core-identity-auth/src/identity_authentication/service.rs
+    implementation_package: ensambria-core-identity-auth
+    implementation_manifest: backend/core-identity-auth/Cargo.toml
+    implementation_entry: backend/core-identity-auth/src/identity_authentication/mod.rs
+    contract_implementation: "impl<D: EmailDelivery> IdentityAuthentication for AuthenticationService<D>"
     sequences:
     tables:
       - identities
@@ -72,6 +80,14 @@ modules:
     schema: core_tenancy
     schema_owner_role: core_tenancy_schema_owner
     runtime_role: core_tenancy_runtime
+    contract_package: ensambria-core-tenancy-contracts
+    contract_manifest: backend/contracts/core-tenancy-contracts
+    contract_proto: contracts/protobuf/ensambria/core/tenancy/v2/tenancy.proto
+    contract_implementation_file: backend/core-tenancy/src/tenancy_access.rs
+    implementation_package: ensambria-core-tenancy
+    implementation_manifest: backend/core-tenancy/Cargo.toml
+    implementation_entry: backend/core-tenancy/src/lib.rs
+    contract_implementation: "impl TenancyAccess for CoreTenancyAccess"
     sequences:
     tables:
       - tenants
@@ -118,6 +134,14 @@ modules:
     schema: business_establishment_catalog
     schema_owner_role: business_establishment_catalog_schema_owner
     runtime_role: business_establishment_catalog_runtime
+    contract_package: ensambria-business-establishment-catalog-contracts
+    contract_manifest: backend/contracts/business-establishment-catalog-contracts
+    contract_proto: contracts/protobuf/ensambria/business/establishment_catalog/v1/establishment_catalog.proto
+    contract_implementation_file: backend/business-establishment-catalog/src/lib.rs
+    implementation_package: ensambria-business-establishment-catalog
+    implementation_manifest: backend/business-establishment-catalog/Cargo.toml
+    implementation_entry: backend/business-establishment-catalog/src/lib.rs
+    contract_implementation: "impl EstablishmentCatalog for BusinessService"
     sequences:
     tables:
       - establishments
@@ -132,6 +156,14 @@ modules:
     schema: platform_product_catalog
     schema_owner_role: platform_product_catalog_schema_owner
     runtime_role: platform_product_catalog_runtime
+    contract_package: ensambria-platform-product-catalog-contracts
+    contract_manifest: backend/contracts/platform-product-catalog-contracts
+    contract_proto: contracts/protobuf/platform/product_catalog/v1/product_catalog.proto
+    contract_implementation_file: backend/platform-product-catalog/src/product_catalog.rs
+    implementation_package: ensambria-platform-product-catalog
+    implementation_manifest: backend/platform-product-catalog/Cargo.toml
+    implementation_entry: backend/platform-product-catalog/src/lib.rs
+    contract_implementation: "impl ProductCatalogPort for ProductCatalog"
     sequences:
     tables:
       - products
@@ -141,12 +173,6 @@ modules:
       - product_surfaces
       - capability_catalog
       - product_capabilities
-      - commercial_offers
-      - commercial_offer_versions
-      - saas_subscriptions
-      - saas_subscription_audit
-      - saas_subscription_commands
-      - saas_subscription_outbox
     views:
       - active_product_catalog
     functions:
@@ -155,36 +181,94 @@ modules:
       - validate_active_product_configuration
       - validate_product_surface_configuration
       - validate_product_capability
-      - prevent_published_offer_version_mutation
-      - validate_published_offer
-      - prevent_published_offer_deletion
-      - protect_published_offer_identity
-      - validate_subscription_transition
     triggers:
       - product_configuration_immutable
       - product_configuration_no_delete
       - product_active_configuration_required
       - product_surface_published_configuration
       - product_capability_available_only
+    policies:
+    contract_dependencies: []
+  - id: platform.commercial-policies-monetization
+    backend: PLATFORM
+    context: commercial-policies-monetization
+    schema: platform_commercial_policies
+    schema_owner_role: platform_commercial_policies_schema_owner
+    runtime_role: platform_commercial_policies_runtime
+    contract_package: ensambria-platform-commercial-policies-contracts
+    contract_manifest: backend/contracts/platform-commercial-policies-contracts
+    contract_proto: contracts/protobuf/ensambria/platform/commercial_policies/v1/commercial_policies.proto
+    contract_implementation_file: backend/platform-commercial-policies/src/lib.rs
+    implementation_package: ensambria-platform-commercial-policies
+    implementation_manifest: backend/platform-commercial-policies/Cargo.toml
+    implementation_entry: backend/platform-commercial-policies/src/lib.rs
+    contract_implementation: "impl CommercialPolicies for CommercialOffers"
+    sequences:
+    tables:
+      - commercial_offers
+      - commercial_offer_versions
+    functions:
+      - prevent_published_offer_version_mutation
+      - validate_published_offer
+      - prevent_published_offer_deletion
+      - protect_published_offer_identity
+    triggers:
       - commercial_offer_version_immutable
       - commercial_offer_publication_required
       - commercial_offer_version_no_delete
       - commercial_offer_identity_immutable
+    policies:
+      - commercial_offers.commercial_offers_published_read
+      - commercial_offers.commercial_offers_runtime_manage
+      - commercial_offer_versions.commercial_offer_versions_published_read
+      - commercial_offer_versions.commercial_offer_versions_runtime_manage
+    contract_dependencies:
+      - platform.product-catalog
+  - id: platform.saas-subscriptions
+    backend: PLATFORM
+    context: saas-subscriptions
+    schema: platform_saas_subscriptions
+    schema_owner_role: platform_saas_subscriptions_schema_owner
+    runtime_role: platform_saas_subscriptions_runtime
+    contract_package: ensambria-platform-saas-subscriptions-contracts
+    contract_manifest: backend/contracts/platform-saas-subscriptions-contracts
+    contract_proto: contracts/protobuf/ensambria/platform/saas_subscriptions/v1/saas_subscriptions.proto
+    contract_implementation_file: backend/platform-saas-subscriptions/src/lib.rs
+    implementation_package: ensambria-platform-saas-subscriptions
+    implementation_manifest: backend/platform-saas-subscriptions/Cargo.toml
+    implementation_entry: backend/platform-saas-subscriptions/src/lib.rs
+    contract_implementation: "impl SaaSSubscriptionPort for SaaSSubscriptions"
+    sequences:
+    tables:
+      - saas_subscriptions
+      - saas_subscription_audit
+      - saas_subscription_commands
+      - saas_subscription_outbox
+    functions:
+      - validate_subscription_transition
+    triggers:
       - saas_subscription_transition_guard
     policies:
-      - commercial_offers.commercial_offers_read_published
-      - commercial_offer_versions.commercial_offer_versions_read_published
       - saas_subscriptions.tenant_scope
       - saas_subscription_audit.tenant_scope
       - saas_subscription_commands.tenant_scope
       - saas_subscription_outbox.tenant_scope
-    contract_dependencies: []
+    contract_dependencies:
+      - platform.commercial-policies-monetization
   - id: platform.tenant-onboarding
     backend: PLATFORM
     context: commercial-account-onboarding
     schema: platform_tenant_onboarding
     schema_owner_role: platform_tenant_onboarding_schema_owner
     runtime_role: platform_tenant_onboarding_runtime
+    contract_package: ensambria-platform-tenant-onboarding-contracts
+    contract_manifest: backend/contracts/platform-tenant-onboarding-contracts
+    contract_proto: contracts/protobuf/ensambria/platform/tenant_onboarding/v1/tenant_onboarding.proto
+    contract_implementation_file: backend/platform-tenant-onboarding/src/tenant_onboarding.rs
+    implementation_package: ensambria-platform-tenant-onboarding
+    implementation_manifest: backend/platform-tenant-onboarding/Cargo.toml
+    implementation_entry: backend/platform-tenant-onboarding/src/lib.rs
+    contract_implementation: "impl TenantOnboarding for PlatformTenantOnboarding"
     sequences:
     tables:
       - inbox_messages
@@ -198,5 +282,6 @@ modules:
 notes:
   - "IDs crossing module boundaries are opaque references; no cross-module foreign keys."
   - "No runtime role receives access to another module schema."
-  - "The fresh bootstrap provisions only the five canonical module schemas; no legacy schema or compatibility grants are created."
+  - "The fresh bootstrap provisions a separate schema/runtime user per implemented context; no legacy schema or compatibility grants are created."
   - "No compatibility view may bypass module ownership."
+  - "F0.2-ARCH-GATE-03 remains pending until crates, SQL ownership, adapters, canonical inventories and PostgreSQL integration evidence pass on the exact CI SHA. Commercial policies and SaaS subscriptions use distinct schemas, runtime users and pools; external references are IDs validated through contracts, never cross-context FKs."

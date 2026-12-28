@@ -53,9 +53,10 @@
 #   SecureString   /ensambria/<env>/postgres/credentials/core_migrator
 #   SecureString   /ensambria/<env>/postgres/credentials/core_tenancy_runtime
 #   SecureString   /ensambria/<env>/postgres/credentials/business_establishment_catalog_runtime
-#   Explicit targeted mode only:
 #   SecureString   /ensambria/<env>/postgres/credentials/platform_product_catalog_runtime
 #   SecureString   /ensambria/<env>/postgres/credentials/platform_tenant_onboarding_runtime
+#   SecureString   /ensambria/<env>/postgres/credentials/platform_commercial_policies_runtime
+#   SecureString   /ensambria/<env>/postgres/credentials/platform_saas_subscriptions_runtime
 #   String         /ensambria/<env>/postgres/capacity/client-pool-max
 #   String         /ensambria/<env>/postgres/capacity/worker-pool-max
 #
@@ -130,11 +131,13 @@ DEFAULT_RUNTIME_ROLES=(
     core_migrator
     core_tenancy_runtime
     business_establishment_catalog_runtime
+    platform_product_catalog_runtime
+    platform_tenant_onboarding_runtime
+    platform_commercial_policies_runtime
+    platform_saas_subscriptions_runtime
 )
 ALLOWED_RUNTIME_ROLES=(
     "${DEFAULT_RUNTIME_ROLES[@]}"
-    platform_product_catalog_runtime
-    platform_tenant_onboarding_runtime
 )
 if [[ "$CREDENTIALS_ONLY" == true ]]; then
     [[ -n "$ROLE_LIST" ]] || die "--credentials-only requires --roles"
@@ -245,6 +248,18 @@ WORK_DIR=$(mktemp -d /dev/shm/ensambria-pg-creds.XXXXXX)
 chmod 0700 "$WORK_DIR"
 cleanup() { rm -rf -- "$WORK_DIR"; }
 trap cleanup EXIT
+MODULE_SHARED_PASSWORD=$(openssl rand -hex 32)
+
+module_runtime_role() {
+    case "$1" in
+        core_identity_auth_runtime|core_tenancy_runtime|business_establishment_catalog_runtime|platform_product_catalog_runtime|platform_tenant_onboarding_runtime|platform_commercial_policies_runtime|platform_saas_subscriptions_runtime)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
 
 for role in "${RUNTIME_ROLES[@]}"; do
     parameter_name="${CREDENTIALS_PREFIX}/${role}"
@@ -271,7 +286,11 @@ for role in "${RUNTIME_ROLES[@]}"; do
         [[ "$role_login" == "t" ]] || die "PostgreSQL role ${role} is missing or cannot log in"
     fi
 
-    pw=$(openssl rand -hex 32)
+    if module_runtime_role "$role"; then
+        pw="$MODULE_SHARED_PASSWORD"
+    else
+        pw=$(openssl rand -hex 32)
+    fi
     credential_json=$(python3 -c '
 import json
 import sys
@@ -327,6 +346,7 @@ print(json.dumps({
     rm -f -- "$request_file"
     unset pw credential_json parameter_request request_file
 done
+unset MODULE_SHARED_PASSWORD
 
 # ------------------------------------------------------------------ step 4: capacity parameters
 if [[ "$CREDENTIALS_ONLY" != true ]]; then

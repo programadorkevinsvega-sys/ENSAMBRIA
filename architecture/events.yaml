@@ -1,0 +1,33 @@
+version: 1
+description: "Durable event chains implemented in source; no runtime acceptance is implied."
+events:
+  - id: core.tenant.created.v1
+    owner_module: core.tenancy-membership-organization-branch-product
+    producer: backend/core-tenancy/src/tenant_lifecycle.rs
+    outbox: core_tenancy.outbox_events
+    relay: backend/core-tenancy/src/outbox_relay.rs
+    subject: ensambria.core.tenant.created.v1
+    consumer_module: platform.tenant-onboarding
+    consumer: backend/platform-tenant-onboarding/src/tenant_onboarding_consumer.rs
+    inbox: platform_tenant_onboarding.inbox_messages
+    status: implemented
+  - id: platform.saas-subscription.created.v1
+    owner_module: platform.saas-subscriptions
+    producer: backend/platform-saas-subscriptions/src/lib.rs
+    outbox: platform_saas_subscriptions.saas_subscription_outbox
+    relay: backend/platform-saas-subscriptions/src/outbox_relay.rs
+    subject: ensambria.platform.saas-subscription.created.v1
+    consumer_module: null
+    consumer: null
+    inbox: null
+    status: producer_only
+  - id: platform.saas-subscription.changed.v1
+    owner_module: platform.saas-subscriptions
+    producer: backend/platform-saas-subscriptions/src/lib.rs
+    outbox: platform_saas_subscriptions.saas_subscription_outbox
+    relay: backend/platform-saas-subscriptions/src/outbox_relay.rs
+    subject: ensambria.platform.saas-subscription.changed.v1
+    consumer_module: null
+    consumer: null
+    inbox: null
+    status: producer_only

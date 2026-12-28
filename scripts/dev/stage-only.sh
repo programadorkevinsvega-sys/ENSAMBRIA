@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 git add \
-  backend/core/src/identity_authentication/service.rs \
+  backend/core-identity-auth/src/identity_authentication/service.rs \
   backend/core/src/bin/core.rs \
   backend/platform/src/bin/platform.rs \
   infra/dev/README.md \

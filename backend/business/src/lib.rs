@@ -1,1 +1,1 @@
-pub mod service;
+pub use ensambria_business_establishment_catalog as service;

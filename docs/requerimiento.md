@@ -1,9 +1,10 @@
 # ENSAMBRIA
+
 ## PROMPT MAESTRO — DISEÑO, ARQUITECTURA E IMPLEMENTACIÓN DE UNA PLATAFORMA SAAS MULTIPRODUCTO Y MULTIVERTICAL, CON PRODUCTO INICIAL DE BELLEZA, ESTÉTICA Y BIENESTAR
 
 ---
 
-# 1. IDENTIDAD Y VISIÓN DEL PRODUCTO
+## 1. IDENTIDAD Y VISIÓN DEL PRODUCTO
 
 El proyecto se llamará **ENSAMBRIA**. ENSAMBRIA es la plataforma tecnológica compartida desde la cual se construyen y operan productos SaaS comerciales independientes. El producto funcional inicial se orienta a belleza, estética y bienestar; no se afirma que la plataforma multiproducto o sus productos futuros ya estén implementados.
 
@@ -26,7 +27,7 @@ El objetivo es desarrollar un ecosistema empresarial que permita a cada establec
 
 ENSAMBRIA debe poder atender desde un pequeño establecimiento independiente hasta cadenas comerciales con múltiples sucursales, franquicias y operaciones internacionales.
 
-## Visión a largo plazo
+### Visión a largo plazo
 
 ENSAMBRIA debe evolucionar hacia:
 
@@ -45,7 +46,7 @@ Todas las decisiones arquitectónicas iniciales deben considerar esta visión.
 
 No se debe desarrollar una primera versión que obligue a reescribir el núcleo cuando se incorporen peluquerías, spas, centros de estética o franquicias.
 
-### Evolución multiproducto y multindustria
+#### Evolución multiproducto y multindustria
 
 La arquitectura objetivo es **una plataforma tecnológica compartida, un monorepo, cuatro backends centrales y múltiples productos SaaS comerciales**, con marcas, dominios, experiencias, configuraciones comerciales y ciclos de versión/despliegue propios cuando corresponda. Cada producto puede incorporar un vertical especializado, capacidades compartidas explícitamente habilitadas y un frontend y una superficie BFF propios. Esta decisión establece diseño y límites; no habilita runtime, lanzamiento ni la implementación anticipada de productos futuros.
 
@@ -63,10 +64,10 @@ El catálogo canónico de productos, sus identificadores estables, marcas/config
 
 Cada producto define su propia configuración declarativa/versionada, superficies de frontend, contrato/API de BFF, branding, navegación, mercados, idiomas/monedas, SEO/Open Graph, documentos aplicables, capacidades e integraciones autorizadas. Una configuración no puede habilitar una capacidad no implementada ni omitir autorización. Los dominios resuelven una configuración de producto aprobada, pero nunca son prueba de identidad, pertenencia o permiso.
 
-## Garantías empresariales objetivo
+### Garantías empresariales objetivo
 
 | Característica | Cómo se garantiza |
-|---|---|
+| --- | --- |
 | Multi-tenancy | Aislamiento efectivo entre organizaciones, validado en cada frontera |
 | Escalabilidad | Cuatro backends desplegables de forma independiente y extracción selectiva de módulos solo cuando se justifique |
 | Extensibilidad | Módulos, proveedores y extensiones controladas mediante contratos desacoplados |
@@ -82,13 +83,13 @@ Cada producto define su propia configuración declarativa/versionada, superficie
 
 Estas son garantías de diseño que requieren implementación y evidencia en las fases correspondientes; no se consideran cumplidas por estar descritas en la arquitectura.
 
-## Escenarios de escala ilustrativos
+### Escenarios de escala ilustrativos
 
 Para orientar decisiones futuras se pueden considerar escenarios como 1.000 establecimientos, 10.000 empleados, 100.000 clientes y miles de reservas diarias, con evolución eventual a cadenas internacionales, millones de clientes, Marketplace multi-país, múltiples proveedores de pago e integraciones/módulos adicionales. Son ejemplos de dimensionamiento, **no objetivos comprometidos ni capacidades de rendimiento demostradas**. Los límites reales requieren pruebas de carga, mediciones y dimensionamiento documentados.
 
 ---
 
-# 2. PRINCIPIO ARQUITECTÓNICO FUNDAMENTAL
+## 2. PRINCIPIO ARQUITECTÓNICO FUNDAMENTAL
 
 ENSAMBRIA debe diseñarse desde el principio con una arquitectura de:
 
@@ -107,13 +108,14 @@ Cada módulo de dominio posee sus modelos de dominio y persistencia, casos de us
 
 Los contratos REST/OpenAPI, gRPC/Protobuf y eventos se versionan y mantienen compatibilidad explícita para permitir evolucionar backends, frontends e integraciones de manera independiente. Las extensiones/plugins se permiten únicamente como capacidades controladas: registro y contratos explícitos, permisos, aislamiento, límites, revisión/auditoría y habilitación por entitlement. No se ejecuta código arbitrario ni se permite que una extensión se apropie de datos/reglas de otro dominio.
 
-## 2.1 ENSAMBRIA CORE
+### 2.1 ENSAMBRIA CORE
 
 El CORE contiene las capacidades fundamentales compartidas por toda la plataforma.
 
 Debe incluir:
 
-### Identidad y seguridad
+#### Identidad y seguridad
+
 - Autenticación.
 - Autorización.
 - Gestión de sesiones.
@@ -124,7 +126,8 @@ Debe incluir:
 - Gestión de credenciales.
 - Auditoría de seguridad.
 
-### Tenancy
+#### Tenancy
+
 - Identidad técnica e identificador inmutable del tenant.
 - Contexto tenant autenticado, aislamiento entre organizaciones y validación de pertenencia.
 - Relaciones de identidad entre tenant, organización, sucursales y usuarios cuando estén autorizadas.
@@ -135,22 +138,25 @@ CORE es propietario de la identidad y contexto de seguridad del tenant. PLATFORM
 
 El alta y el inicio de sesión de los operadores de un tenant son autoservicio en la superficie tenant del producto correspondiente; la identidad y el tenant pertenecen a CORE. Los clientes de cada establecimiento también disponen de páginas propias de registro e inicio de sesión asociadas a ese tenant en la superficie de cliente del producto: CORE autentica la cuenta y BUSINESS posee su ficha CRM. Ninguna identidad, por sí sola, concede membresía, acceso a otro tenant/producto ni acceso a datos CRM. Los formularios pasan por el BFF especializado de producto y contratos del backend propietario; ningún frontend accede directamente a CORE, PostgreSQL, Redis o NATS. Los administradores de PLATFORM no registran manualmente tenants, operadores o clientes finales.
 
-### Identificadores y pertenencia a tenants
+#### Identificadores y pertenencia a tenants
 
 UUID v7 es el estándar canónico predeterminado de ENSAMBRIA para IDs de entidades distribuidas o referenciadas entre backends. La misma entidad conserva el mismo UUID en PostgreSQL, contratos y eventos; no se crean IDs de traducción locales en cada backend. CORE posee la identidad global de la persona y las relaciones de membresía por tenant, que contienen su propio estado y permisos. Una persona puede pertenecer a varios tenants; identidad, membresía, organización y ficha CRM son conceptos distintos.
 
 `BIGINT` solo se admite como dato local adicional cuando mediciones demuestren una ventaja técnica concreta; no se expone en APIs/eventos ni se considera secreto o control de autorización. No se duplican IDs por convención. Un identificador público distinto (slug u otra representación) requiere necesidad y ownership documentados; el UUID público tampoco reemplaza la autorización. Cada entidad tiene una sola autoridad de generación: por defecto, la aplicación Rust del backend propietario. Generación en PostgreSQL depende de verificar la versión exacta desplegada y documentar su soporte. UUID v4 u otra excepción requiere justificación específica, como ocultar temporalidad en una presentación.
 
-### Organización y sucursales
+#### Organización y sucursales
+
 - Identidades centrales de organizaciones, establecimientos y sucursales, así como sus relaciones estructurales.
 - Ubicaciones y jerarquía organizacional de referencia.
 
 BUSINESS es propietario de la operación de cada establecimiento: configuración operativa, horarios, recursos físicos, personal y reglas comerciales. CORE conserva las relaciones centrales y el contexto de seguridad; no duplica las reglas operativas de BUSINESS.
 
-### Evaluación de entitlements y capacidades contratadas (CORE)
+#### Evaluación de entitlements y capacidades contratadas (CORE)
+
 Construir desde el principio en CORE la evaluación runtime de entitlements y capacidades contratadas.
 
 Debe permitir:
+
 - Activar y desactivar módulos.
 - Asignar funcionalidades según el plan SaaS.
 - Controlar límites de uso.
@@ -167,10 +173,12 @@ Debe permitir:
 La activación de un módulo debe validarse en el backend. Ocultar una pantalla en el frontend nunca debe considerarse una medida de seguridad suficiente.
 El catálogo de planes, las suscripciones y las excepciones comerciales son propiedad de PLATFORM; CORE no los define ni administra. CORE valida y aplica los entitlements autenticados que recibe mediante el contrato aprobado. El plan SaaS llamado **Franquicia** es una oferta comercial y no equivale por sí mismo al módulo funcional de gestión de franquicias/cadenas de BUSINESS.
 
-### Motor de reservas y disponibilidad
+#### Motor de reservas y disponibilidad
+
 El CORE debe proporcionar la infraestructura común para gestionar disponibilidad y reservas.
 
 Debe soportar:
+
 - Horarios.
 - Calendarios.
 - Disponibilidad.
@@ -197,10 +205,12 @@ Debe soportar:
 Las reglas particulares de cada sector se implementarán mediante módulos verticales.
 La asignación automática debe ser explicable y respetar las preferencias del cliente, permisos, disponibilidad, especialidades y restricciones de cada tenant; no puede confirmar una reserva imposible ni sobreescribir bloqueos.
 
-### Pagos y transacciones
+#### Pagos y transacciones
+
 El CORE debe proporcionar las abstracciones compartidas de pagos y transacciones.
 
 Debe diferenciar:
+
 - Cobros del SaaS a sus establecimientos.
 - Cobros de establecimientos a sus clientes.
 - Pagos de reservas.
@@ -219,11 +229,11 @@ No asumir que una pasarela permite dividir pagos, cuentas independientes o cobro
 
 CORE es propietario del procesamiento de pagos, idempotencia, cargos transaccionales aprobados, reembolsos, ledger inmutable, liquidaciones y conciliación. PLATFORM es propietario de suscripciones/facturación SaaS y define las políticas comerciales de ENSAMBRIA; BUSINESS es propietario de ventas, caja y facturación comercial de cada establecimiento. BUSINESS y PLATFORM solicitan operaciones de pago a CORE mediante contratos autorizados; no mantienen ledgers paralelos ni alteran sus reglas. No se mezclan cuentas, credenciales, callbacks, documentos, saldos ni titularidad de ENSAMBRIA y los establecimientos.
 
-## 2.2 Modelo empresarial multimodal y servicios móviles
+### 2.2 Modelo empresarial multimodal y servicios móviles
 
 ENSAMBRIA admite personas naturales y jurídicas, actividades profesionales individuales, negocios sin sede física, negocios con establecimientos y organizaciones que prestan servicios en una o varias modalidades. Todos utilizan la misma identidad, tenancy, seguridad y topología de cuatro backends. La modalidad declarada durante el registro guía la incorporación inicial; no fija el tipo del tenant ni limita su evolución.
 
-### Persona, tenant, organización y establecimiento
+#### Persona, tenant, organización y establecimiento
 
 - **Persona:** una persona natural es un sujeto humano cuya identidad global y autenticación pertenecen a CORE. Una persona jurídica es una entidad legal distinta de la cuenta de cualquier usuario humano; sus datos de identificación y representación solo se recogen cuando los requieran el mercado, la operación o una obligación aplicable. CORE conserva la referencia estructural y la relación de representación/autorización pertinentes; los atributos legales/fiscales los posee el dominio que los necesita (BUSINESS en la operación tenant, PLATFORM en la relación SaaS), sin duplicarlos. La persona que inicia sesión no se transforma por ello en la organización ni en el tenant.
 - **Titular y participantes:** CORE registra la relación explícita de titularidad y las membresías/permisos pertinentes entre identidad, tenant y estructura autorizada. El titular, representante, administrador, empleado, colaborador o profesional obtiene únicamente los permisos concedidos para ese tenant, organización, sucursal, función y recurso. Una identidad puede participar en varios tenants con permisos distintos; ninguna relación concede roles globales de PLATFORM.
@@ -234,7 +244,7 @@ ENSAMBRIA admite personas naturales y jurídicas, actividades profesionales indi
 
 Ningún dato enviado por el cliente, identificador, nombre de empresa, dominio o dirección demuestra titularidad ni concede acceso. Los mecanismos de verificación de identidad, representación o datos fiscales se determinan por mercado y caso; no se exige universalmente una persona jurídica, NIT de persona jurídica, matrícula, dirección comercial, sucursal, empleado o inventario.
 
-### Incorporación autoservicio y evolución
+#### Incorporación autoservicio y evolución
 
 El inicio de la incorporación presenta las modalidades informativas:
 
@@ -248,7 +258,7 @@ CORE autentica al usuario, crea el tenant y las membresías autorizadas, y conce
 
 La operación evoluciona con el mismo tenant, identidad, clientes, reservas, historial y trazabilidad: trabajar individualmente; incorporar colaboradores; abrir el primer establecimiento; añadir sucursales o modalidades. Cada ampliación crea únicamente las relaciones y recursos reales que el usuario autoriza. No migra datos artificialmente entre tenants/organizaciones, no reinicia una suscripción por inferencia ni produce pérdida, duplicación o privilegios implícitos. Si un cambio requiere una transformación de datos, su fase define migración versionada, transaccional y reversible cuando sea viable, junto con verificación y recuperación.
 
-### Servicios, modalidades y ubicaciones
+#### Servicios, modalidades y ubicaciones
 
 BUSINESS posee el catálogo operativo, las condiciones del servicio, sus profesionales y las reglas específicas de cada vertical. Un servicio declara explícitamente las modalidades que admite:
 
@@ -271,7 +281,7 @@ La asignación manual puede usar permisos, especialidad, modalidad, disponibilid
 
 CORE conserva el ciclo de vida común de la reserva, sus transiciones autorizadas y su historia. BUSINESS conserva por separado el estado operativo de la prestación cuando exista (por ejemplo, profesional asignado, preparación, desplazamiento iniciado, llegada, servicio iniciado/finalizado o incidencia); las listas concretas se delimitan con el caso de uso y no se duplican en estados de reserva. Cada transición valida actor, permiso, estado previo, versión e idempotencia. Confirmar, reprogramar o cancelar no debe dejar cargos, reservas o asignaciones parciales.
 
-### Profesionales, clientes, finanzas y privacidad
+#### Profesionales, clientes, finanzas y privacidad
 
 CORE posee identidad humana, autenticación, membresías y contexto de autorización; BUSINESS posee perfiles operativos, especialidades, disponibilidad, servicios y asignaciones de workforce. Una membresía del tenant y una relación operativa/laboral/contractual son conceptos distintos. Incorporar un colaborador no presume que sea empleado laboral, representante legal o titular; sus permisos se delimitan por producto, tenant, organización, sucursal, función y recurso. La misma persona puede prestar servicios en varios ámbitos autorizados sin duplicar identidad.
 
@@ -281,10 +291,10 @@ Los pagos SaaS al proveedor ENSAMBRIA siguen siendo propiedad comercial de PLATF
 
 El modelo es reutilizable por otros sectores sin declararlos soportados: cada vertical de BUSINESS decide qué modalidades, requisitos, restricciones y datos utiliza. Mobile/Home Services describe la prestación de servicios por profesionales móviles; no es logística de reparto de productos.
 
-### Ownership, contratos y criterios por fase
+#### Ownership, contratos y criterios por fase
 
 | Dominio/capacidad | Owner y frontera | Contratos/dependencias | Fase prevista |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Identidad, tenant, titularidad, membresía, organización/sucursal y contexto | CORE conserva identidades globales, tenant estable, relaciones estructurales y autorización; organización/sucursal no acreditan forma jurídica ni local físico. | CORE valida producto/actor y propaga scope; BUSINESS consume identificadores y scopes autorizados. Alta CORE→PLATFORM conserva ADR-0002. | Diseño Fase 0; identidad/tenancy/aislamiento y alta operativa Fase 1. |
 | Reserva y ubicación de atención | CORE posee reserva, transiciones comunes, concurrencia, idempotencia e historial mínimo de ubicación. | Consulta síncrona de elegibilidad con BUSINESS; cambios durables/realtime solo desde el owner persistente, según necesidad documentada. No hay lecturas de tablas ajenas. | Contratos y núcleo Fase 1; modalidades se introducen con el servicio vertical Fase 2. |
 | Catálogo y perfil de negocio | BUSINESS posee actividad, servicios, modalidades permitidas, condiciones comerciales, establecimientos y contenido operativo. | Referencias CORE para tenant/organización/sucursal; CORE para reserva/pago; PUBLIC solo por publicación explícita. | Modalidades iniciales y verticales Fase 2. |
@@ -297,15 +307,16 @@ Fase 0 documenta el diseño y los casos, sin implementar formularios, esquemas, 
 
 ---
 
-# 3. MÓDULOS VERTICALES POR TIPO DE NEGOCIO
+## 3. MÓDULOS VERTICALES POR TIPO DE NEGOCIO
 
 Cada vertical debe aprovechar ENSAMBRIA CORE y proporcionar sus propias configuraciones, entidades, reglas de negocio, pantallas y funcionalidades.
 
 Los verticales no deben duplicar identidad, tenancy, usuarios, pagos, sucursales ni el motor común de reservas.
 
-## 3.1 Módulo BARBERÍAS
+### 3.1 Módulo BARBERÍAS
 
 Funcionalidades:
+
 - Gestión de barberos.
 - Servicios de barbería.
 - Cortes.
@@ -329,9 +340,10 @@ Funcionalidades:
 - Estadísticas por barbero.
 - Rentabilidad por servicio.
 
-## 3.2 Módulo PELUQUERÍAS
+### 3.2 Módulo PELUQUERÍAS
 
 Funcionalidades:
+
 - Estilistas.
 - Servicios capilares.
 - Cortes.
@@ -360,9 +372,10 @@ El registro de fórmulas debe permitir consultar información histórica y prese
 
 La evaluación capilar es un registro operativo para personal autorizado, no una historia clínica, diagnóstico médico ni sustituto de valoración profesional regulada. Debe limitarse a información necesaria para prestar y dar seguimiento al servicio, aplicar permisos por tenant/sucursal y conservar trazabilidad de acceso y cambios. Antes de registrar información que pueda ser dato sensible o de salud, el alcance debe contar con finalidad, base aplicable, clasificación, minimización, controles de acceso, retención y derechos documentados y validados por los responsables de Privacidad/Legal para la jurisdicción correspondiente. Si esa validación o los controles necesarios están pendientes, la captura de esos datos permanece deshabilitada; no se presume que el consentimiento sea la única base posible ni que una evaluación cosmética esté automáticamente exenta.
 
-## 3.3 Módulo SALONES DE BELLEZA
+### 3.3 Módulo SALONES DE BELLEZA
 
 Funcionalidades:
+
 - Manicura.
 - Pedicura.
 - Uñas acrílicas.
@@ -383,9 +396,10 @@ Funcionalidades:
 - Costos por servicio.
 - Comisiones.
 
-## 3.4 Módulo SPAS Y ESTÉTICA
+### 3.4 Módulo SPAS Y ESTÉTICA
 
 Funcionalidades:
+
 - Masajes.
 - Tratamientos corporales.
 - Tratamientos faciales.
@@ -413,12 +427,12 @@ Para centros de estética que realicen procedimientos sujetos a regulación sani
 
 Los datos de salud, contraindicaciones y demás información sensible deben tener tratamiento, permisos, protección y retención específicos. No convertir el sistema en una historia clínica sin una definición regulatoria y funcional expresa.
 
-## 3.5 Diseño de los módulos verticales
+### 3.5 Diseño de los módulos verticales
 
 ENSAMBRIA debe atender desde su núcleo común, sin crear una aplicación independiente por sector:
 
 | Sector | Ejemplos de capacidades verticales |
-|---|---|
+| --- | --- |
 | Barberías | Cortes, barba, membresías, barberos, sillas y turnos |
 | Peluquerías y tratamientos capilares | Cortes, tintes, tratamientos, estilistas, lavacabezas, fórmulas y tiempos de servicio |
 | Salones de belleza y centros de uñas | Uñas, maquillaje, pestañas, cejas, depilación, paquetes, estaciones y materiales |
@@ -427,6 +441,7 @@ ENSAMBRIA debe atender desde su núcleo común, sin crear una aplicación indepe
 La arquitectura debe permitir incorporar o activar centros de estética, estudios de maquillaje, centros de uñas, centros de bienestar y negocios especializados en tratamientos capilares. Pueden comenzar como configuraciones/capacidades de un vertical existente; se separan como módulos de dominio cuando sus reglas y ownership lo justifiquen. No se fuerza a todos los sectores a usar formularios, recursos o flujos idénticos. Los datos de salud o sensibles siguen sujetos a las salvaguardas y límites de la sección de privacidad; un vertical de estética no se convierte implícitamente en historia clínica.
 
 Cada módulo vertical debe poder:
+
 - Instalarse o activarse por tenant.
 - Configurarse independientemente.
 - Utilizar los servicios del CORE.
@@ -440,7 +455,7 @@ Un establecimiento puede tener más de un vertical cuando su modelo comercial lo
 
 Por ejemplo, un negocio puede ofrecer barbería y tratamientos capilares.
 
-### Separación de capacidades compartidas y reglas por industria
+#### Separación de capacidades compartidas y reglas por industria
 
 El diseño objetivo mantiene en `backend/business/modules/` las capacidades operativas reutilizables cuya semántica sea común a más de una industria, y agrupa las reglas, datos y casos de uso específicos en `backend/business/verticals/<industria>/`. `backend/business/verticals/beauty-wellness/README.md` es la carta documental del vertical principal; su presencia no significa que exista runtime ni que sus subtipos sean módulos separados. Las futuras carpetas verticales se crean cuando haya un alcance aceptado y contenido propio, no como placeholders. La agrupación por industria no crea otro backend, despliegue o crate automáticamente; cada bounded context y paquete se delimita por ownership y necesidad verificable.
 
@@ -452,17 +467,18 @@ No imponer exclusividad artificial entre categorías.
 
 ---
 
-# 4. MÓDULOS ADICIONALES DE ENSAMBRIA
+## 4. MÓDULOS ADICIONALES DE ENSAMBRIA
 
 Estos módulos deben ser independientes y activables según las capacidades contratadas.
 
 El CRM debe ser un módulo independiente, NO una parte inseparable del CORE.
 
-## 4.1 CRM — Gestión de relaciones con clientes
+### 4.1 CRM — Gestión de relaciones con clientes
 
 Construir un CRM especializado en belleza y bienestar.
 
 Funcionalidades:
+
 - Perfiles de clientes.
 - Datos de contacto.
 - Consentimientos.
@@ -493,9 +509,10 @@ Cuando el cliente autorice, conservar fotografías de resultados vinculadas a vi
 
 Los recordatorios de mantenimiento y las campañas de reactivación deben usar el ciclo del servicio, las preferencias y los consentimientos del cliente. El umbral de inactividad se configura por tenant/campaña; un número de días ilustrativo no es una política global fija.
 
-## 4.2 Membresías y fidelización
+### 4.2 Membresías y fidelización
 
 Funcionalidades:
+
 - Membresías mensuales.
 - Membresías anuales.
 - Planes de beneficios.
@@ -515,6 +532,7 @@ Funcionalidades:
 - Historial inmutable de consumos.
 
 Ejemplos ilustrativos para barberías:
+
 - Básico: $20.000 / 1 corte.
 - Premium: $50.000 / 3 cortes.
 - VIP: $70.000 / 4 cortes.
@@ -524,6 +542,7 @@ Estos valores son ejemplos, no políticas comerciales definitivas.
 El sistema debe permitir que cada establecimiento configure sus propios precios y beneficios.
 
 Diseñar correctamente:
+
 - Saldo disponible.
 - Consumo concurrente.
 - Idempotencia.
@@ -534,9 +553,10 @@ Diseñar correctamente:
 - Reversión autorizada.
 - Prevención de consumos duplicados.
 
-## 4.3 Inventario y compras
+### 4.3 Inventario y compras
 
 Debe incluir:
+
 - Productos para venta.
 - Productos de consumo interno.
 - Insumos.
@@ -567,9 +587,10 @@ Debe incluir:
 
 Las operaciones de inventario deben mantener integridad transaccional y trazabilidad. BUSINESS coordina el costo de materiales con sus reglas y registros de comisiones laborales mediante contratos internos del dominio; no accede a tablas de otros módulos ni modifica el ledger de CORE. Los ajustes de consumos, costos, comisiones o reglas deben ser autorizados y auditables, y los reportes deben distinguir importes calculados de importes efectivamente registrados.
 
-## 4.4 Marketing y automatización comercial
+### 4.4 Marketing y automatización comercial
 
 Debe incluir:
+
 - Campañas.
 - Segmentación.
 - Promociones.
@@ -592,6 +613,7 @@ Debe incluir:
 - Exclusión de usuarios.
 
 Integraciones potenciales:
+
 - WhatsApp Business Cloud API.
 - Correo electrónico.
 - SMS.
@@ -602,11 +624,12 @@ Respetar las políticas de cada proveedor, las ventanas de mensajería, plantill
 
 BUSINESS es propietario de las audiencias, reglas comerciales y campañas de venta cruzada de los establecimientos. Cualquier comunicación saliente debe respetar la finalidad, base o consentimiento aplicable, preferencias, exclusiones, límites de frecuencia y políticas del canal en la jurisdicción correspondiente. La recomendación en una interfaz no autoriza por sí sola el envío de marketing.
 
-## 4.5 Inteligencia artificial
+### 4.5 Inteligencia artificial
 
 Construir un módulo independiente de IA.
 
 Capacidades futuras:
+
 - Asistente empresarial.
 - Consultas en lenguaje natural sobre ventas, reservas, clientes y rentabilidad.
 - Análisis de ventas.
@@ -635,6 +658,7 @@ La IA debe responder utilizando datos reales, autorizados y correspondientes al 
 No permitir que un modelo acceda directamente a toda la base de datos sin controles.
 
 Implementar:
+
 - Autorización por tenant y usuario.
 - Herramientas limitadas.
 - Consultas controladas.
@@ -647,9 +671,10 @@ Implementar:
 
 La IA no debe inventar resultados, realizar cobros, modificar registros financieros ni ejecutar operaciones críticas sin autorización.
 
-## 4.6 Analítica y BI
+### 4.6 Analítica y BI
 
 Debe incluir:
+
 - Dashboard ejecutivo.
 - Ventas.
 - Ingresos.
@@ -675,9 +700,10 @@ Debe incluir:
 
 Construir indicadores con definiciones consistentes. Diferenciar ingresos, recaudos, ventas, margen y utilidad.
 
-## 4.7 Franquicias y cadenas
+### 4.7 Franquicias y cadenas
 
 Debe permitir:
+
 - Empresas matrices.
 - Franquiciados.
 - Sucursales.
@@ -699,11 +725,12 @@ Debe permitir:
 
 Una cadena debe poder administrar todas sus sucursales sin comprometer el aislamiento de otros tenants.
 
-## 4.8 Marketplace — backend PUBLIC
+### 4.8 Marketplace — backend PUBLIC
 
 PUBLIC es propietario del canal Marketplace y del descubrimiento público. No es propietario del catálogo operativo, los servicios, empleados, inventario ni operaciones privadas de los establecimientos.
 
 Funcionalidades:
+
 - Directorio de establecimientos.
 - Búsqueda por ubicación.
 - Descubrimiento de establecimientos cercanos usando una ubicación elegida por la persona o una señal de ubicación autorizada, con controles de privacidad y sin tratar la ubicación aproximada como prueba de residencia o jurisdicción.
@@ -738,6 +765,7 @@ Como alternativas de monetización que requieren decisión y aprobación comerci
 Las reservas iniciadas en Marketplace pueden ofrecer pago anticipado solo cuando el backend propietario confirme disponibilidad, elegibilidad, precio y políticas aplicables, y CORE valide el pago. Los anticipos, cancelaciones y reembolsos deben seguir las políticas aprobadas del servicio/establecimiento y los contratos del proveedor; el Marketplace no inventa términos ni confirma una operación basándose únicamente en información de proyección.
 
 Debe diferenciar:
+
 - Clientes originados directamente por el establecimiento.
 - Clientes adquiridos por ENSAMBRIA.
 - Clientes procedentes de campañas externas.
@@ -745,11 +773,12 @@ Debe diferenciar:
 
 No monetizar reservas del Marketplace hasta que PLATFORM haya definido y aprobado las políticas, su acumulación o sustitución frente a otras comisiones, y CORE pueda validar y registrar de manera transaccional su aplicación.
 
-## 4.9 Commerce y comercio electrónico — backend BUSINESS
+### 4.9 Commerce y comercio electrónico — backend BUSINESS
 
 BUSINESS es propietario de los productos/servicios comerciales, precios, inventario, promociones del establecimiento, carritos, pedidos, checkout, gift cards, paquetes, membresías comercializadas, entregas y devoluciones conforme a sus políticas. Este dominio es distinto del Marketplace: PUBLIC descubre y atribuye; BUSINESS mantiene las operaciones y datos privados del comercio.
 
 Permitir que cada establecimiento venda:
+
 - Productos.
 - Bonos.
 - Gift cards.
@@ -760,6 +789,7 @@ Permitir que cada establecimiento venda:
 - Productos profesionales.
 
 Debe incluir:
+
 - Catálogo.
 - Carrito.
 - Checkout.
@@ -776,9 +806,10 @@ Debe incluir:
 
 CORE procesa los pagos y reembolsos autorizados solicitados por BUSINESS y conserva los cargos transaccionales y el ledger. PLATFORM define las políticas de comisiones de ENSAMBRIA; BUSINESS no las recalcula ni modifica. Las membresías que representan derechos, saldos, renovaciones y consumos pertenecen al dominio de fidelización de BUSINESS, aunque Commerce gestione su venta.
 
-## 4.10 API e integraciones
+### 4.10 API e integraciones
 
 Diseñar un ecosistema abierto con:
+
 - API pública.
 - API privada.
 - Webhooks.
@@ -797,7 +828,7 @@ Preparar integraciones futuras con sistemas contables, plataformas comerciales, 
 
 ---
 
-# 5. ADMINISTRACIÓN GLOBAL SAAS
+## 5. ADMINISTRACIÓN GLOBAL SAAS
 
 ENSAMBRIA debe tener un panel administrativo global independiente de los paneles de los establecimientos.
 
@@ -845,9 +876,10 @@ El acceso excepcional debe ser autorizado, limitado, justificado y auditado.
 
 ---
 
-# 6. PANEL ADMINISTRATIVO DE CADA ESTABLECIMIENTO
+## 6. PANEL ADMINISTRATIVO DE CADA ESTABLECIMIENTO
 
 Cada tenant debe tener un panel propio con:
+
 - Dashboard.
 - Sucursales.
 - Usuarios.
@@ -878,7 +910,7 @@ El sistema debe permitir una experiencia sencilla para un negocio pequeño y una
 
 ---
 
-# 7. CALCULADORA DE CAPACIDAD Y RENTABILIDAD
+## 7. CALCULADORA DE CAPACIDAD Y RENTABILIDAD
 
 Construir un módulo de planificación empresarial que permita calcular:
 
@@ -913,15 +945,17 @@ No presentar estimaciones como resultados financieros reales.
 
 ---
 
-# 8. APLICACIÓN PARA CLIENTES
+## 8. APLICACIÓN PARA CLIENTES
 
 Desarrollar una aplicación móvil para clientes.
 
 Tecnología:
+
 - Flutter y Dart para Android e iOS, con interfaces adaptativas para tablets.
 - Swift para módulos nativos de iOS cuando sea necesario.
 
 Funcionalidades:
+
 - Registro.
 - Inicio de sesión.
 - Perfil.
@@ -950,11 +984,12 @@ No duplicar toda la lógica del negocio en la aplicación. Las reglas, validacio
 
 ---
 
-# 9. PORTAL PARA EMPLEADOS
+## 9. PORTAL PARA EMPLEADOS
 
 Preparar una experiencia específica para empleados.
 
 Funcionalidades:
+
 - Agenda.
 - Reservas asignadas.
 - Disponibilidad.
@@ -972,7 +1007,7 @@ Funcionalidades:
 
 Cada empleado debe acceder exclusivamente a la información permitida por su rol y establecimiento.
 
-## 9.1 Gestión avanzada de personal y operación
+### 9.1 Gestión avanzada de personal y operación
 
 BUSINESS debe soportar la gestión operativa de empleados sin confundir identidad/autenticación —propiedad de CORE— con su relación laboral/operativa:
 
@@ -988,11 +1023,12 @@ BUSINESS es propietario de las reglas, cálculos, saldos por pagar y reportes de
 
 ---
 
-# 10. WEB PÚBLICA PERSONALIZADA POR ESTABLECIMIENTO
+## 10. WEB PÚBLICA PERSONALIZADA POR ESTABLECIMIENTO
 
 Cada establecimiento debe poder disponer de una web pública personalizada.
 
 Debe incluir:
+
 - Plantillas.
 - Constructor visual.
 - Identidad de marca.
@@ -1029,9 +1065,9 @@ La arquitectura y criterios SEO se fijan en Fase 0 según [ENSAMBRIA_Open_Graph_
 
 ---
 
-# 11. FACTURACIÓN Y PAGOS
+## 11. FACTURACIÓN Y PAGOS
 
-## 11.1 Pagos con Wompi
+### 11.1 Pagos con Wompi
 
 CORE es el único propietario del procesamiento de pagos y del registro transaccional financiero. Atiende operaciones iniciadas por PLATFORM (suscripciones SaaS) y BUSINESS (ventas, servicios y reservas de establecimientos), siempre con contextos de cuenta, titularidad, credenciales, callbacks e idempotencia separados. PLATFORM conserva la regla comercial y facturación SaaS; BUSINESS conserva pedidos, caja y facturación comercial tenant.
 
@@ -1039,11 +1075,12 @@ Wompi es el proveedor inicial previsto, no exclusivo. Verificar la documentació
 
 La titularidad de las cuentas de liquidación y el modelo de credenciales para los cobros de los tenants se definirá según los productos/condiciones de Wompi vigentes; no se presume que los tenants compartan la cuenta de ENSAMBRIA.
 
-## 11.2 Facturación electrónica con Factus
+### 11.2 Facturación electrónica con Factus
 
 Factus es el proveedor inicial previsto, no exclusivo. Usarlo en dos bounded contexts separados: PLATFORM emite los documentos correspondientes a obligaciones de ENSAMBRIA; BUSINESS emite las facturas electrónicas de cada establecimiento. La integración de un establecimiento no reutiliza la configuración, credenciales, callbacks, documentos ni historial fiscal de ENSAMBRIA. Los adapters deben permitir agregar otros proveedores sin acoplar las reglas del dominio a Factus.
 
 Debe contemplar:
+
 - Credenciales/conexiones, configuración tributaria, datos del emisor y resoluciones independientes por dueño y emisor.
 - Facturas, notas crédito y notas débito cuando correspondan.
 - Estados, referencias externas, documentos, eventos, reintentos seguros y trazabilidad.
@@ -1055,15 +1092,17 @@ La facturación electrónica debe ser configurable por país y jurisdicción par
 
 PLATFORM puede comercializar a sus tenants capacidad de facturación electrónica Factus como una oferta/capacidad de producto. PLATFORM mantiene la oferta y las condiciones comerciales aprobadas; BUSINESS conserva la operación fiscal y los documentos de cada establecimiento. La reventa no convierte a ENSAMBRIA en emisor ni centraliza credenciales o configuración de emisores. Antes de habilitarla, verificar la capacidad contractual/técnica de partner o reventa con Factus y aprobar las condiciones comerciales y fiscales aplicables; no asumir cuotas, precios, capacidad agrupada ni un modelo de credenciales no documentado. La separación y las condiciones de esta capacidad se rigen por [ADR-0009](adr/ADR-0009-proveedores-iniciales-y-reventa-factus.md).
 
-## 11.3 Separación financiera
+### 11.3 Separación financiera
 
 Separar estrictamente:
+
 1. Los cobros de ENSAMBRIA a los establecimientos por el uso del SaaS.
 2. Los cobros de los establecimientos a sus clientes.
 3. Las comisiones que ENSAMBRIA pueda recibir por marketplace o intermediación.
 4. Los reembolsos y ajustes correspondientes.
 
 La separación contable y de ownership es:
+
 - **ENSAMBRIA SaaS:** PLATFORM es dueño de planes, suscripciones, obligaciones y facturación SaaS; CORE procesa el pago y registra su efecto financiero.
 - **ENSAMBRIA Payments:** PLATFORM define las políticas comerciales de comisión; CORE valida la política aplicable y registra los cargos/comisiones en el ledger. El costo cobrado por la pasarela es un cargo externo, no ingreso de ENSAMBRIA, y se registra separado según el contrato/liquidación verificados.
 - **ENSAMBRIA Marketplace:** PLATFORM define la política comercial; PUBLIC es dueño de la atribución de canal; CORE valida y registra el efecto financiero de una política aprobada. No se ha aprobado una tarifa ni se presume si se acumula con otra.
@@ -1073,13 +1112,14 @@ No mezclar saldos ni titularidades. Aunque Wompi y Factus sean proveedores comun
 
 ---
 
-# 12. WHATSAPP BUSINESS Y NOTIFICACIONES
+## 12. WHATSAPP BUSINESS Y NOTIFICACIONES
 
 Integrar WhatsApp Business Cloud API de forma multi-tenant.
 
 Cada establecimiento debe poder configurar su propia integración según las capacidades permitidas por Meta.
 
 Debe incluir:
+
 - Configuración por tenant.
 - Credenciales protegidas.
 - Números.
@@ -1106,13 +1146,14 @@ Preparar proveedores alternativos de comunicación sin acoplar todo el sistema a
 
 ---
 
-# 13. EXPERIENCIA DE USUARIO Y DISEÑO
+## 13. EXPERIENCIA DE USUARIO Y DISEÑO
 
 ENSAMBRIA debe tener una identidad visual premium, moderna y profesional.
 
 No utilizar una interfaz genérica de administración.
 
 Diseñar una experiencia coherente para:
+
 - Administración global.
 - Propietarios.
 - Gerentes.
@@ -1121,6 +1162,7 @@ Diseñar una experiencia coherente para:
 - Franquicias.
 
 Características:
+
 - Diseño responsive.
 - Accesibilidad.
 - Navegación intuitiva.
@@ -1147,13 +1189,14 @@ Mantener contratos tipados entre frontend y backend.
 
 ---
 
-# 14. ARQUITECTURA Y TECNOLOGÍAS
+## 14. ARQUITECTURA Y TECNOLOGÍAS
 
-## Backend
+### Backend
 
 Rust como lenguaje principal.
 
 Tecnologías a evaluar:
+
 - Tokio.
 - Axum.
 - SQLx.
@@ -1164,18 +1207,18 @@ Tecnologías a evaluar:
 
 Seleccionar dependencias estables y justificadas.
 
-## Infraestructura técnica compartida
+### Infraestructura técnica compartida
 
 Las capacidades transversales se implementan como bibliotecas Rust neutrales reutilizables por los módulos y procesos que las necesiten: PostgreSQL/SQLx y configuración de pools, transacciones/contexto autenticado para RLS, Tonic/Protobuf, TLS y seguridad de servicio, errores técnicos, observabilidad, Redis con TTL, NATS Core, JetStream/Outbox y adapters de AWS Systems Manager Parameter Store, AWS Secrets Manager, AWS Private CA e IAM Roles Anywhere conforme a ADR-0013. Su granularidad (módulos internos o crates separados) se decide por cohesión, ownership, dependencias, versionado y pruebas; no se crea un crate omnisciente ni un crate por responsabilidad sin necesidad. La frontera de cada bounded context funcional implementado sí sigue la granularidad obligatoria de crate definida en ADR-0012.
 
-Cada proceso crea y configura sus propias conexiones, identidad y ciclo de vida mediante su composition root. Un backend comparte un único pool entre los módulos co-residentes en ese proceso; procesos independientes (incluidos los cuatro backends, el BFF público y workers separados) no comparten pools en memoria. Los módulos de dominio conservan sus repositorios, SQL, schemas, migraciones, contratos, errores de negocio y autorización. La infraestructura común solo proporciona mecanismos técnicos. El contexto para RLS procede de identidad verificada, tiene alcance de transacción y no puede quedar en una conexión reutilizada del pool. Cada bounded context es propietario de sus contratos Protobuf versionados; no se comparte un proto monolítico ni entidades/DTOs de dominio.
+Cada proceso crea y configura sus propias conexiones, identidad y ciclo de vida mediante su composition root. Cada módulo propietario de datos co-residente mantiene un pool SQLx acotado y un usuario PostgreSQL exclusivo con grants mínimos; procesos independientes no comparten pools en memoria. Los usuarios PostgreSQL pueden tener la misma contraseña, pero nunca se comparte el nombre de usuario/rol ni se conceden grants cruzados. Los módulos de dominio conservan sus repositorios, SQL, schemas, migraciones, contratos, errores de negocio y autorización. La infraestructura común solo proporciona mecanismos técnicos. El contexto para RLS procede de identidad verificada, tiene alcance de transacción y no puede quedar en una conexión reutilizada del pool. Cada bounded context es propietario de sus contratos Protobuf versionados; no se comparte un proto monolítico ni entidades/DTOs de dominio.
 
-## Topología de cuatro backends y ownership
+### Topología de cuatro backends y ownership
 
 ENSAMBRIA se implementará con cuatro backends independientes, organizados como monolitos modulares. **Cada funcionalidad tiene un único backend propietario de sus reglas de negocio y estado autoritativo**; los demás solo consumen contratos/eventos autorizados y nunca acceden a sus tablas.
 
 | Backend | Responsabilidades propietarias | Límites explícitos |
-|---|---|---|
+| --- | --- | --- |
 | **CORE (`backend-core`)** | Identidad/autenticación, tenancy y contexto de seguridad —incluidos el contexto de producto validado y la asociación técnica tenant–producto—, organizaciones/sucursales centrales, evaluación runtime de entitlements, reservas, procesamiento de pagos, comisiones transaccionales aprobadas, ledger inmutable, liquidaciones y conciliación | No administra el catálogo/registro comercial de productos SaaS, marcas comerciales, Commerce/pedidos ni el descubrimiento Marketplace |
 | **BUSINESS (`backend-business`)** | Operaciones de establecimientos, workforce, catálogo, clientes/CRM, membresías/fidelización, inventario, Commerce/carritos/pedidos, marketing comercial, facturación tenant, franquicias/regalías, comisiones de empleados y analítica operativa | No es dueño de identidad/contexto tenant, pagos/ledger, políticas de monetización ENSAMBRIA ni directorio Marketplace |
 | **PLATFORM (`backend-platform`)** | Administración global, catálogo/registro comercial de productos SaaS y sus marcas/configuración comercial versionada, dominios autorizados y capacidades declaradas, gestión comercial de tenants, planes/contratos/suscripciones y facturación SaaS, políticas comerciales de ENSAMBRIA y tarifas de pagos/Marketplace, soporte y auditoría administrativa | No posee la identidad ni el aislamiento técnico tenant–producto, ni opera reglas/datos privados de establecimientos o la atribución Marketplace |
@@ -1186,6 +1229,7 @@ Tenancy técnica y gestión comercial de tenants no son la misma responsabilidad
 Los cuatro backends comparten el repositorio/workspace de build, pero no procesos, composición, identidades, secretos, permisos ni despliegues. Cada uno tiene sus propios pools y ownership de schemas/migraciones; una base PostgreSQL física compartida no es un canal de comunicación. Ningún frontend accede directamente a un backend de dominio, gRPC interno o infraestructura.
 
 Frontends y BFF:
+
 - El ecosistema contiene seis proyectos de interfaz: ENSAMBRIA Business (Flutter), ENSAMBRIA Tenant Portal (Next.js), ENSAMBRIA App (Flutter), ENSAMBRIA Marketplace (Next.js), ENSAMBRIA Platform Admin (Next.js) y ENSAMBRIA Corporate (Next.js). Son clientes independientes de la misma plataforma, no backends adicionales. Sus responsabilidades, plataformas y contratos se formalizan en la matriz de aplicaciones de esta sección y en [ADR-0006](adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md).
 - ENSAMBRIA Business y Tenant Portal administran los mismos tenants y casos de uso empresariales autorizados. Usan los mismos contratos de backend y políticas de autorización; la paridad se mide por capacidad y permisos acordados, no por identidad visual. Ninguna regla de negocio ni autorización se delega al cliente.
 - Las seis experiencias tienen identidad, navegación, rutas, compilación/versionado y despliegue apropiados a su tecnología y propósito. No se crea un backend por aplicación ni se permite acceso frontend directo a módulos, datos o infraestructura.
@@ -1201,7 +1245,7 @@ La comunicación entre backends es solo cuando un caso de uso la necesita y se s
 
 Los contratos deben estar autenticados, autorizados y versionados. Los consumidores de eventos deben ser idempotentes. No se usa JetStream como RPC, gRPC como reemplazo de eventos durables, ni se genera tráfico entre backends sin necesidad funcional.
 
-### Capacidades tecnológicas transversales: definición desde Fase 0
+#### Capacidades tecnológicas transversales: definición desde Fase 0
 
 Las diez capacidades de la matriz deben tener alcance, terminología, ownership, límites, contratos, decisiones pendientes, dependencias, secuencia de implementación y criterios de aceptación definidos en la Fase 0. Esta fase es documental: no crea runtime, esquemas activos, migraciones, APIs, eventos, webhooks ni catálogo ejecutable de extensiones. Diseñar una capacidad no equivale a habilitarla ni a aprobar su política comercial o legal.
 
@@ -1209,7 +1253,7 @@ Los recorridos de registro e inicio de sesión forman parte del diseño C01 mult
 
 La Fase 1 implementa únicamente los cimientos compartidos requeridos para sus recorridos reales, incluido el aislamiento/autorización base de CORE. Outbox/Inbox se implementa en el primer flujo real que necesite integración durable; el flujo inicial ratificado es el alta operativa CORE→PLATFORM de la subfase 1.3, no un evento artificial en 1.1. La subfase 1.2 no habilita altas operativas de tenant antes de que 1.3 entregue ese flujo completo. Si otro caso real anterior requiere entrega durable, debe incluir Outbox/Inbox completo en el mismo corte. Cada fase posterior implementa el comportamiento completo en el backend propietario desde el primer caso de uso que lo necesite; no puede diferirse un control necesario a una fase de madurez. Las capacidades transversales no justifican un backend adicional, una base de datos separada, un motor central con reglas de todos los dominios ni ejecución de código de terceros dentro de los backends.
 
-### Arquitectura de productos y verticales desde Fase 0
+#### Arquitectura de productos y verticales desde Fase 0
 
 La estrategia multiproducto es una decisión arquitectónica adicional a las diez capacidades tecnológicas de C01–C10; no cambia su número ni las sustituye. Fase 0 documenta la matriz producto–industria–vertical–capacidad–frontend/BFF–backend owner–contrato–fase–aceptación y los límites de composición en [docs/arquitectura-dominios.md](arquitectura-dominios.md). No crea catálogo ejecutable, frontends, BFFs, carpetas ni productos runtime.
 
@@ -1220,7 +1264,7 @@ El producto inicial debe tener identidad/configuración de producto disponible y
 Las capacidades reutilizables mantienen el ownership actual: CRM, workforce, catálogo, inventario, Commerce, membresías, marketing y reglas operativas de vertical pertenecen a BUSINESS; identidad, contexto tenant/producto, autorización, reservas y pagos al CORE según su alcance vigente; catálogo comercial de productos, planes y suscripciones a PLATFORM; Discovery, canal Marketplace y proyecciones expresamente autorizadas a PUBLIC. Dentro de BUSINESS, el diseño objetivo mantiene capacidades comunes y neutrales en `modules/`, y agrupa comportamiento especializado por industria bajo `verticals/<industria>/`, conforme a [§3.5](#35-diseño-de-los-módulos-verticales) y [ADR-0008](adr/ADR-0008-modulos-compartidos-y-verticales-business.md). Los productos declaran referencias/versiones de contratos compartidos; las reglas específicas quedan en su vertical BUSINESS y no se distribuyen mediante condicionales de marca/industria por todos los backends.
 
 | Capacidad | Decisión arquitectónica y ownership | Implementación funcional |
-|---|---|---|
+| --- | --- | --- |
 | Multi-tenant avanzado | CORE autentica y valida actor, tenant, pertenencia, permisos y contexto; RLS y autorización protegen cada acceso. BUSINESS posee configuración operativa por negocio y overrides autorizados por sucursal. Cada módulo debe aislar sus datos, cachés, índices/búsquedas, objetos, jobs, eventos y telemetría. Un ID recibido no concede acceso; la identidad global y las membresías tenant-scoped son distintas. | Fase 0 define amenazas, matriz de autorización, datos/sistemas derivados y pruebas negativas. Fase 1 implementa y prueba la base de aislamiento/autorización; cada dominio completa y prueba sus fronteras en la fase que introduce el dato o acción. |
 | Multi-sucursal | CORE es dueño de las relaciones estructurales organización/sucursal y propaga el scope autenticado autorizado. BUSINESS es dueño de horarios, catálogo operativo, profesionales, recursos, inventario, caja y reglas por sucursal. La herencia de configuración desde organización, los overrides, la disponibilidad compartida y la consolidación requieren reglas explícitas; no se presumen. | Fase 0 define jerarquía, permisos, defaults, herencia/override, visibilidad y escenarios de aislamiento. Fase 1 establece relaciones/contexto; Fase 2 implementa recursos de vertical; Fase 4 workforce, inventario, caja y operación; Fase 10 consolida cadenas/franquicias. |
 | Multi-país y multi-moneda | PLATFORM administra mercados habilitados y sus condiciones comerciales; CORE verifica contexto operativo regional y procesa transacciones con moneda explícita; cada backend conserva importes en moneda original. Usar códigos ISO 3166-1/ISO 4217 y zonas IANA. No convertir importes implícitamente ni usar punto flotante; una conversión exige fuente, tasa, instante, precisión y regla aprobados y persistidos. Impuestos y obligaciones por país requieren decisión de Legal/Finanzas. | Fase 0 inventaría mercados iniciales, owners, moneda de cada flujo, zonas, dependencias de proveedores y decisiones legales/comerciales pendientes. Fase 1 define tipos/contratos compatibles; operación internacional y monedas adicionales se habilitan en Fase 10 tras pruebas y aprobaciones aplicables. |
@@ -1234,12 +1278,12 @@ Las capacidades reutilizables mantienen el ownership actual: CRM, workforce, cat
 
 Ejemplo de integración: un sistema contable o corporativo de una barbería/cadena consume las APIs y/o eventos/webhooks autorizados con scopes acotados, sin conectarse directamente a PostgreSQL, importar implementaciones internas ni apropiarse de reglas de reservas, ventas, pagos o inventario.
 
-## Ecosistema oficial de aplicaciones
+### Ecosistema oficial de aplicaciones
 
 Las seis aplicaciones son proyectos de interfaz con responsabilidades diferentes; su existencia en este diseño no implica que estén implementadas, desplegadas ni que se hayan creado seis repositorios. Pueden compartir el monorepo y bibliotecas de presentación neutrales cuando se justifique, sin compartir sesiones, permisos o autoridad de dominio.
 
 | Proyecto | Tecnología | Responsabilidad y usuarios | Plataformas / superficie | Contrato y BFF autorizado |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **ENSAMBRIA Business** | Flutter + Dart | Operación empresarial para titulares, administradores, empleados, profesionales y personal autorizado. | Android, iOS, tablets Android/iPad, Windows, Linux y macOS; UX adaptativa para móvil y escritorio. | BFF/API del producto; mismas operaciones empresariales y autorización que Tenant Portal. |
 | **ENSAMBRIA Tenant Portal** | React + TypeScript + Next.js | Portal web para administrar los mismos tenants que ENSAMBRIA Business, sin instalación. | Navegadores modernos en Windows, Linux, macOS, ChromeOS y sistemas compatibles. | Mismo BFF/API, contratos de backend, permisos y capacidades empresariales que ENSAMBRIA Business. |
 | **ENSAMBRIA App** | Flutter + Dart | Experiencia de clientes finales: perfil, descubrimiento y operaciones aprobadas como reservas. No incluye administración de tenants. | Android, iOS y tablets Android/iPad. | BFF/API del producto para operaciones de cliente; BFF público para Discovery cuando corresponda. |
@@ -1253,7 +1297,7 @@ La paridad funcional se acepta por capacidad aprobada, actor/rol, operación, re
 
 No se declara compatibilidad Smart TV. Android TV, Google TV, Apple TV, Samsung Tizen, LG webOS y Amazon Fire TV requieren evaluación y decisión específicas antes de entrar al alcance.
 
-## Frontend web
+### Frontend web
 
 - React + Next.js para Tenant Portal, Marketplace, Platform Admin y Corporate.
 - TypeScript estricto.
@@ -1265,14 +1309,14 @@ No se declara compatibilidad Smart TV. Android TV, Google TV, Apple TV, Samsung 
 - SEO técnico completo para cada superficie web pública y cada página pública indexable, incluidos contenido editorial, metadatos por ruta, canonical, robots, sitemap, Open Graph, datos estructurados y soporte multidioma cuando corresponda.
 - `noindex` explícito y ausencia de sitemap/datos estructurados públicos para administración, páginas autenticadas, borradores y datos privados.
 
-## Aplicaciones móviles
+### Aplicaciones móviles
 
 - Flutter + Dart para ENSAMBRIA Business y ENSAMBRIA App.
 - ENSAMBRIA Business también apunta a Windows, Linux y macOS; su experiencia de escritorio debe diseñarse para teclado, ratón, navegación y herramientas administrativas, no como una ampliación de la interfaz móvil.
 - ENSAMBRIA App apunta a Android, iOS y tablets; no incorpora capacidades administrativas de tenants.
 - Swift para integraciones nativas específicas de iOS.
 
-## Persistencia
+### Persistencia
 
 - PostgreSQL como base de datos principal.
 - Redis exclusivamente para caché efímera con TTL; no se usa para fan-out, coordinación ni como fuente de verdad.
@@ -1282,9 +1326,10 @@ No se declara compatibilidad Smart TV. Android TV, Google TV, Apple TV, Samsung 
 - El backend autoriza cargas/descargas de objetos después de validar permisos y emite autorizaciones temporales; el navegador transfiere los bytes directamente al almacenamiento. No se exponen credenciales permanentes.
 - gRPC para consultas y comandos síncronos entre módulos/backends cuando se necesita respuesta inmediata.
 
-## Arquitectura de software
+### Arquitectura de software
 
 Aplicar:
+
 - Domain-Driven Design.
 - Clean Architecture.
 - Arquitectura Hexagonal.
@@ -1296,7 +1341,7 @@ Aplicar:
 - Idempotencia.
 - Observabilidad.
 
-## Organización del repositorio
+### Organización del repositorio
 
 Monorepo modular.
 
@@ -1308,11 +1353,12 @@ La separación física debe justificarse por escalabilidad, despliegue, aislamie
 
 ---
 
-# 15. MODELO DE TENANCY Y SEGURIDAD
+## 15. MODELO DE TENANCY Y SEGURIDAD
 
 La seguridad multi-tenant debe ser una propiedad estructural del sistema.
 
 Implementar:
+
 - PostgreSQL Row-Level Security.
 - Contexto de tenant validado.
 - Políticas de autorización.
@@ -1347,11 +1393,12 @@ La autorización debe distinguir actor, tenant, organización, sucursal, product
 
 ---
 
-# 16. CONCURRENCIA E INTEGRIDAD OPERATIVA
+## 16. CONCURRENCIA E INTEGRIDAD OPERATIVA
 
 Diseñar correctamente las operaciones críticas.
 
 Especial atención a:
+
 - Reservas simultáneas.
 - Asignación de profesionales.
 - Asignación de cabinas.
@@ -1368,6 +1415,7 @@ Especial atención a:
 - Procesamiento de eventos.
 
 Implementar:
+
 - Transacciones.
 - Restricciones de base de datos.
 - Idempotencia.
@@ -1383,7 +1431,7 @@ No asumir que una operación es correcta porque el frontend impide realizarla do
 
 ---
 
-# 17. OBSERVABILIDAD Y OPERACIÓN
+## 17. OBSERVABILIDAD Y OPERACIÓN
 
 La arquitectura, instrumentación, controles de datos, monitoreo, alertas, SLI/SLO, pruebas y operación se rigen por [ENSAMBRIA_Observability_Monitoring_Alerting_SLO.md](rules/ENSAMBRIA_Observability_Monitoring_Alerting_SLO.md).
 
@@ -1391,7 +1439,7 @@ La Fase 0 documenta inventario, ownership, arquitectura, responsables, decisione
 
 ---
 
-# 18. PROTECCIÓN DE DATOS Y CUMPLIMIENTO
+## 18. PROTECCIÓN DE DATOS Y CUMPLIMIENTO
 
 Diseñar ENSAMBRIA contemplando Colombia como mercado inicial, pero sin limitar la arquitectura a ese país.
 
@@ -1406,6 +1454,7 @@ Cada página legal y punto de interacción pertinente debe presentar el aviso vi
 El texto no se muestra antes de que la documentación esté efectivamente implementada y disponible en esa superficie. No declarar aprobación legal ni certificación de cumplimiento por la existencia de documentos, aceptación de usuarios o pruebas técnicas.
 
 Evaluar:
+
 - Ley 1581 de 2012.
 - Reglamentación colombiana aplicable.
 - Obligaciones de protección de datos.
@@ -1431,9 +1480,10 @@ Los sorteos, concursos, premios y promociones sujetas a regulación deben perman
 
 ---
 
-# 19. SORTEOS, REFERIDOS Y FIDELIZACIÓN
+## 19. SORTEOS, REFERIDOS Y FIDELIZACIÓN
 
 Incluir como capacidad futura:
+
 - Sorteos trimestrales.
 - Programas de referidos.
 - Premios.
@@ -1443,6 +1493,7 @@ Incluir como capacidad futura:
 - Recompensas.
 
 Deben contar con:
+
 - Reglas configurables.
 - Elegibilidad.
 - Registro de participación.
@@ -1457,7 +1508,7 @@ No activar sorteos comerciales automáticamente sin aprobación legal.
 
 ---
 
-# 20. REQUISITOS DE CALIDAD DEL DESARROLLO
+## 20. REQUISITOS DE CALIDAD DEL DESARROLLO
 
 Estas condiciones son obligatorias.
 
@@ -1478,6 +1529,7 @@ Estas condiciones son obligatorias.
 15. No marcar funcionalidades como terminadas sin evidencia verificable.
 
 Para Rust:
+
 - Mantener cada archivo `.rs` en un máximo de 200 líneas con código.
 - Un archivo puede superar 200 y llegar como máximo a 300 líneas con código solo mediante una excepción técnicamente justificada y documentada.
 - Ningún archivo `.rs` puede superar 300 líneas con código. Para este límite se cuentan las líneas no vacías que contienen código; se excluyen líneas en blanco y las que contienen únicamente comentarios.
@@ -1489,6 +1541,7 @@ Para Rust:
 - Seguridad de concurrencia.
 
 Para TypeScript:
+
 - Strict mode.
 - Sin `any` injustificados.
 - Validación de contratos.
@@ -1499,11 +1552,12 @@ Para TypeScript:
 
 ---
 
-# 21. ESTRATEGIA DE PRUEBAS
+## 21. ESTRATEGIA DE PRUEBAS
 
 Cada caso de uso debe probarse con escenarios positivos y negativos.
 
 Incluir:
+
 - Validaciones.
 - Datos inválidos.
 - Tipos incorrectos.
@@ -1523,6 +1577,7 @@ Incluir:
 - Recuperación.
 
 Pruebas obligatorias:
+
 - Unitarias.
 - Integración.
 - Contratos.
@@ -1550,17 +1605,17 @@ Cada PR ejecuta los controles aplicables de formato/lint, build, unitarias, inte
 
 ---
 
-# 22. ROADMAP DE IMPLEMENTACIÓN
+## 22. ROADMAP DE IMPLEMENTACIÓN
 
 La implementación debe realizarse por fases completas.
 
 No avanzar a una fase posterior dejando incompletos los criterios obligatorios de la fase actual.
 
-## 22.1 Secuencia y subfases
+### 22.1 Secuencia y subfases
 
 La secuencia, los IDs de subfase, sus dependencias y la trazabilidad con los ADR se mantienen en el [ROADMAP.md](../ROADMAP.md). Esta sección del requerimiento conserva el alcance funcional detallado de cada fase; §23 define su aceptación. El roadmap complementa esos requisitos, no los reemplaza ni los declara implementados.
 
-## FASE 0 — Descubrimiento y arquitectura
+### FASE 0 — Descubrimiento y arquitectura
 
 Los estándares y reglas obligatorias de [`docs/rules/`](rules/) son requisitos de aceptación de ENSAMBRIA, no lecturas opcionales ni funcionalidades que deban implementarse todas simultáneamente. Esta sección define la secuencia del producto; cada fuente normativa define los controles de su especialidad. En Fase 0 se documentan y trazan los requisitos aplicables; durante la implementación se implementa y prueba cada control en la primera fase/subfase que introduce su comportamiento, sin aplazarlo a una fase posterior. La matriz de Fase 0 debe enlazar requisito de producto → regla normativa aplicable → fase/owner → control → caso y prueba → evidencia. Si no aplica, se justifica antes de implementar el alcance afectado.
 
@@ -1598,7 +1653,7 @@ Los estándares y reglas obligatorias de [`docs/rules/`](rules/) son requisitos 
 - Modelo de datos inicial.
 - Contratos.
 - Catálogo de infraestructura técnica compartida y mapa de dependencias permitidas por proceso/módulo.
-- Decisión de pool PostgreSQL por backend/proceso conforme a [ENSAMBRIA_Connection_Pooling_PostgreSQL.md](rules/ENSAMBRIA_Connection_Pooling_PostgreSQL.md), junto con contexto autenticado/RLS transaccional y ownership de contratos Protobuf.
+- Decisión de pool PostgreSQL por módulo propietario conforme a [ENSAMBRIA_Connection_Pooling_PostgreSQL.md](rules/ENSAMBRIA_Connection_Pooling_PostgreSQL.md), junto con contexto autenticado/RLS transaccional y ownership de contratos Protobuf.
 - Decisión de PostgreSQL compartido inicial: topología física, roles de runtime/migración, grants mínimos por backend/dominio, ownership de schemas y evidencia de que no existe acceso irrestricto ni consulta cruzada de tablas.
 - Catálogo de los seis proyectos de interfaz y mapeo de cada uno a sus BFF/backends autorizados, aclarando que no crean backends adicionales; paridad empresarial entre Flutter Business y Tenant Portal.
 - Contratos/versionado y política de extensiones controladas; criterios para una eventual extracción selectiva de módulos sin convertirlos en microservicios prematuramente.
@@ -1618,7 +1673,7 @@ Entregable: arquitectura y plan ejecutable, revisión técnica/documental de PDL
 
 La Fase 0 define la topología objetivo completa; no exige implementar simultáneamente los cuatro backends. Cada fase posterior implementa únicamente su alcance en el orden del roadmap, preservando ownership, contratos y criterios de aceptación.
 
-## FASE 1 — Fundación de ENSAMBRIA CORE
+### FASE 1 — Fundación de ENSAMBRIA CORE
 
 - Consumir los contratos, matriz de ownership, fases y decisiones aprobadas/documentadas para las diez capacidades transversales definidos en Fase 0 y sección 14. Resolver, antes de implementar cada comportamiento, cualquier pendiente que lo bloquee; no reabrir ni omitir decisiones por conveniencia.
 - Implementar y probar desde el primer corte de Fase 1 los controles de privacidad/cumplimiento aplicables a las capacidades que se construyen, alineados con [ENSAMBRIA_Privacy_Legal_Compliance.md](rules/ENSAMBRIA_Privacy_Legal_Compliance.md) y PDLM: autorización/aislamiento, minimización y redacción, auditoría, retención, preferencias/consentimiento cuando el tratamiento lo requiera, manejo seguro de errores y procedimientos de incidente aplicables. No activar tratamiento o lanzamiento con obligación crítica sin validación de Legal; la implementación técnica no implica certificación legal.
@@ -1630,7 +1685,7 @@ La Fase 0 define la topología objetivo completa; no exige implementar simultán
 - Definir contratos regionales compatibles con país, moneda, zona horaria y locale, usando identificadores normalizados y montos enteros asociados a moneda. No habilitar conversión automática, tributación internacional ni políticas comerciales/legal no aprobadas.
 - Definir la propagación y precedencia del contexto regional/configuración de tenant y sucursal, sin trasladar a CORE las reglas operativas de BUSINESS ni el catálogo comercial de PLATFORM.
 - Definir convenciones de versionado y compatibilidad para reglas/eventos/APIs, auditoría atribuible, credenciales/scopes, entrega de webhooks y extensiones controladas. La Fase 1 no implementa un motor genérico de reglas, un API de terceros completo, un Marketplace de extensiones ni capacidades propietarias de fases posteriores.
-- Implementar las bibliotecas técnicas compartidas requeridas por los primeros recorridos CORE, comenzando por PostgreSQL/SQLx, pool por proceso, transacciones, contexto/RLS y acceso gRPC/Protobuf.
+- Implementar las bibliotecas técnicas compartidas requeridas por los primeros recorridos CORE, comenzando por PostgreSQL/SQLx, pools por módulo propietario, transacciones, contexto/RLS y acceso gRPC/Protobuf.
 - Para cada flujo durable de Fase 1, implementar en el mismo módulo dueño la escritura atómica de estado + Outbox, publicación recuperable con confirmación y reintentos acotados, y consumo Inbox idempotente cuando otro módulo/proceso aplique; probar duplicados, fallos en ventanas de commit/ACK/publicación y recuperación con PostgreSQL y JetStream reales. No extender el alcance a eventos sin necesidad de integración documentada.
 - Verificar en los recorridos de implementación afectados los pools reales con PostgreSQL: límites concurrentes, timeouts, reutilización de conexiones, aislamiento de credenciales/grants, contexto RLS sin fuga entre tenants tras commit/rollback/cancelación y recuperación ante indisponibilidad/saturación. Evidenciar que los workers no agotan el presupuesto de operaciones críticas; PgBouncer, si se adopta, exige pruebas específicas de compatibilidad.
 - Integrar TLS/identidad de servicio, propagación de contexto, errores tipados y observabilidad desde los primeros recorridos. AWS es el proveedor seleccionado para configuración, secretos y mTLS. Toda subfase que consuma esos recursos aplica ADR-0013 y valida la integración real en ese mismo corte; 11.4 completa la automatización centralizada del ciclo de vida, no aplaza los controles del primer uso. No se declara AWS configurado antes de comprobarlo.
@@ -1658,9 +1713,10 @@ La Fase 0 define la topología objetivo completa; no exige implementar simultán
 
 Entregable: núcleo funcional, persistente y probado, con la infraestructura común efectivamente usada por los recorridos CORE aplicables, aislamiento tenant/sucursal validado y contratos arquitectónicos transversales documentados con ownership y trazabilidad hacia sus fases de implementación. La Fase 1 no se cierra si falta una prueba obligatoria con servicios reales o una integración bloqueada se declara validada. Toda configuración sensible, secreto o identidad mTLS usada por los recorridos aplica el proveedor AWS elegido y se integra/prueba cuando aparece esa dependencia; 11.4 completa el ciclo transversal de operación y gobierno.
 
-## FASE 2 — Primeros verticales
+### FASE 2 — Primeros verticales
 
 Implementar:
+
 - Catálogo de servicios con modalidades permitidas por servicio: establecimiento, domicilio del cliente, otra ubicación acordada o remoto cuando la actividad lo admita. Un servicio no se duplica solo por cambiar modalidad y se rechazan combinaciones no admitidas en backend.
 - Barberías: cortes/barba, barberos, sillas, turnos y recursos propios.
 - Peluquerías y tratamientos capilares: estilistas, fórmulas y productos usados, lavacabezas, tiempos de exposición y estaciones.
@@ -1679,7 +1735,7 @@ La aceptación prueba horarios, recursos simultáneos, duración/preparación, c
 En peluquerías, la valoración o diagnóstico capilar cosmético/no clínico debe poder registrarse por personal autorizado, vincularse con el cliente, servicio, fórmula y productos utilizados, y conservar fecha, autoría e historial de cambios. Las pruebas deben verificar autorización por tenant/sucursal, acceso mínimo y auditoría; los campos que impliquen datos sensibles o de salud no se habilitan hasta que su tratamiento y controles estén aprobados y probados para el alcance aplicable.
 La aceptación de los módulos de spa/estética verifica el historial y seguimiento de planes/sesiones y el control por tenant/sucursal. No se habilita el registro de fotografías de evolución ni de información sensible mientras no se hayan definido y validado su finalidad, autorización específica, permisos, retención, eliminación y requisitos legales aplicables; cuando se habilite, las pruebas deben verificar acceso indebido, revocación y ciclo de vida.
 
-## FASE 3 — CRM y fidelización
+### FASE 3 — CRM y fidelización
 
 - CRM independiente.
 - Clientes y su historial privados por tenant; una identidad global no fusiona fichas ni comparte historial entre negocios.
@@ -1698,7 +1754,7 @@ La aceptación de los módulos de spa/estética verifica el historial y seguimie
 - Historial de visitas/preferencias y fotografías de resultados solo con consentimiento y retención controlada.
 - Recordatorios de mantenimiento y reactivación según reglas configurables por tenant y permisos de comunicación.
 
-## FASE 4 — Operaciones comerciales
+### FASE 4 — Operaciones comerciales
 
 - Pagos, transacciones, comisiones de pagos y ledger inmutable en CORE.
 - Caja, ventas, comisiones de empleados y operaciones financieras propias del establecimiento en BUSINESS.
@@ -1720,7 +1776,7 @@ La aceptación de los módulos de spa/estética verifica el historial y seguimie
 
 La aceptación de los costos comprueba, con datos transaccionales reales, costos estimados frente a reales, cantidades y costos de materiales, cambios de fórmula/precio, comisiones laborales versionadas, sucursal, ajustes autorizados y concurrencia. Debe reproducir el cálculo histórico, impedir doble conteo y probar que los reportes distinguen costo directo, comisión laboral, cargos externos, ingresos y margen; las reglas de BUSINESS no escriben ni alteran el ledger de CORE.
 
-## FASE 5 — Web y aplicaciones
+### FASE 5 — Web y aplicaciones
 
 - Incorporar el onboarding progresivo de las tres modalidades descritas en §2.2; permitir guardar y reanudar el progreso, recuperación idempotente y configuración sin datos de local/sociedad/equipo innecesarios. Completar la superficie por BFF y owners reales; no declarar un formulario aislado como flujo aceptado.
 - ENSAMBRIA Tenant Portal (Next.js) entrega la experiencia empresarial web en 5.2. ENSAMBRIA Business (Flutter) se entrega en 5.4; ambos exponen las capacidades empresariales implementadas sobre el mismo BFF, contratos, roles y autorización, y prueban paridad por caso de uso sin duplicar reglas.
@@ -1736,7 +1792,7 @@ La aceptación de los costos comprueba, con datos transaccionales reales, costos
 - Dominios personalizados.
 - Integraciones nativas Swift.
 
-## FASE 6 — Comunicación y marketing
+### FASE 6 — Comunicación y marketing
 
 - WhatsApp.
 - Notificaciones.
@@ -1750,7 +1806,7 @@ La aceptación de los costos comprueba, con datos transaccionales reales, costos
 - Confirmación/cancelación de reservas y flujos conversacionales de reservas por WhatsApp cuando la capacidad oficial y el consentimiento lo permitan.
 - Venta cruzada por campañas o recomendaciones contextuales, con reglas de elegibilidad por tenant/sucursal y medición de impresiones, selecciones y conversiones. La aceptación verifica preferencias/exclusiones y permisos del canal, que no se envíen comunicaciones sin autorización aplicable y que una recomendación no cree una compra, reserva o cobro sin confirmación explícita.
 
-## FASE 7 — Facturación e integraciones
+### FASE 7 — Facturación e integraciones
 
 - Integración inicial de pagos Wompi mediante CORE para pagos SaaS solicitados por PLATFORM y ventas/reservas solicitadas por BUSINESS, con contextos de cuenta, credenciales, callbacks y ledger aislados; adapters extensibles a otros proveedores.
 - Integración inicial de facturación electrónica Factus en PLATFORM para documentos SaaS de ENSAMBRIA y en BUSINESS para cada establecimiento, con emisores/configuraciones separados y adapters extensibles a otros proveedores; comercialización de capacidad Factus conforme a ADR-0009 y tras validar sus condiciones oficiales.
@@ -1760,7 +1816,7 @@ La aceptación de los costos comprueba, con datos transaccionales reales, costos
 - Integraciones externas.
 - Conciliación.
 
-## FASE 8 — Inteligencia empresarial
+### FASE 8 — Inteligencia empresarial
 
 - Dashboard.
 - BI.
@@ -1774,7 +1830,7 @@ La aceptación de los costos comprueba, con datos transaccionales reales, costos
 - Modelos de predicción de demanda e inasistencias, con evaluación de calidad y límites por tenant.
 - Informes.
 
-## FASE 9 — Marketplace y comercio electrónico
+### FASE 9 — Marketplace y comercio electrónico
 
 - ENSAMBRIA Marketplace (Next.js) y PUBLIC: directorio, Discovery, búsqueda, geolocalización, fichas públicas, reseñas verificadas y atribución del canal. Se construyen sobre las proyecciones tenant autorizadas y aceptadas en Fase 5.3; esta dependencia es unidireccional y no requiere una superficie Marketplace previa.
 - Ampliar en PUBLIC las proyecciones autorizadas de BUSINESS para las fichas, filtros y datos de Marketplace; BUSINESS conserva el contenido fuente y puede retirar la publicación conforme al contrato versionado.
@@ -1788,7 +1844,7 @@ La aceptación de los costos comprueba, con datos transaccionales reales, costos
 
 La aceptación del Marketplace cubre resultados por ubicación elegida/autorizada, comparación de datos vigentes, ausencia de contenido privado/no publicado/revocado, identificación de publicidad y atribución directa frente a canal Marketplace. Para pagos anticipados debe probarse confirmación y rechazo del proveedor, duplicados/idempotencia, disponibilidad o precio que cambian antes de confirmar y cancelación/reembolso conforme a políticas aprobadas. Debe comprobarse que una modalidad de monetización no aprobada no genere cargos ni efectos en el ledger.
 
-## FASE 10 — Franquicias y expansión
+### FASE 10 — Franquicias y expansión
 
 - Gestión de cadenas.
 - Franquicias.
@@ -1805,7 +1861,7 @@ La aceptación del Marketplace cubre resultados por ubicación elegida/autorizad
 
 La aceptación de cadenas prueba permisos suficientes/insuficientes por sucursal, aislamiento entre sucursales y tenants, consistencia de catálogos/precios globales y locales, transferencias autorizadas, visibilidad de caja por rol y exactitud de reportes consolidados frente a los registros de cada establecimiento.
 
-## FASE 11 — Inteligencia artificial, ecosistema abierto y plataforma de seguridad
+### FASE 11 — Inteligencia artificial, ecosistema abierto y plataforma de seguridad
 
 - Asistente empresarial con consultas autorizadas sobre datos reales del tenant y definiciones de métricas consistentes.
 - IA comercial: promociones sugeridas para baja ocupación, análisis de rentabilidad y recomendaciones de inventario.
@@ -1824,7 +1880,7 @@ Las fases pueden ajustarse después del descubrimiento técnico, pero ningún re
 
 ---
 
-# 23. CRITERIOS DE CIERRE DE CADA FASE
+## 23. CRITERIOS DE CIERRE DE CADA FASE
 
 Los criterios de esta sección se aplican tanto a cada subfase del [ROADMAP.md](../ROADMAP.md) como a la fase completa. La aceptación de una subfase acredita únicamente su alcance; no sustituye la aceptación de las demás subfases ni autoriza a saltar una dependencia. Si aparece un bloqueo, se delimita al comportamiento dependiente y pueden continuar las subfases independientes cuya precedencia esté satisfecha.
 
@@ -1838,7 +1894,6 @@ La obligación transversal desde Fase 0 es **planificar** la estrategia, ownersh
 
 En subfase 1.2 solo se considera ejecutado el smoke k6 GET protegido con respuesta esperada HTTP 401 en las matrices Redis Sentinel/Cluster y post-failover de CI. No se ejecutaron pruebas de carga normal, estrés, picos, resistencia, breakpoint ni capacidad. Estas pruebas se asignan a las fases futuras que incorporen los recorridos y targets medibles. Antes de ejecutarlas deben aprobarse explícitamente target/entorno, workload, datos sintéticos aislados, tasa/VUs/duración, thresholds, límites de recursos, stop conditions, supervisión, observabilidad, limpieza y recuperación. Sin esas precondiciones se registran como no ejecutadas/bloqueadas, sin inventar parámetros ni convertir la ausencia de carga en fallo de CI funcional.
 
-
 Todo entregable entra mediante PR y los checks obligatorios de CI deben coincidir con las verificaciones locales documentadas. La fase no se cierra por checks omitidos/pendientes ni por haber fusionado sus PR: requiere evidencia de aceptación para todos los requisitos y suites aplicables.
 
 No marcar una fase como completa por tener interfaces visuales o endpoints que no persisten información.
@@ -1846,6 +1901,7 @@ No marcar una fase como completa por tener interfaces visuales o endpoints que n
 No declarar terminado un módulo que solamente tenga modelos de dominio sin integración operativa.
 
 Cada fase y subfase debe contar con:
+
 - Objetivos.
 - Alcance.
 - Entregables.
@@ -1860,7 +1916,7 @@ Cada fase y subfase debe contar con:
 
 ---
 
-# 24. INSTRUCCIONES PARA EL AGENTE DE DESARROLLO
+## 24. INSTRUCCIONES PARA EL AGENTE DE DESARROLLO
 
 Antes de modificar archivos:
 
@@ -1887,7 +1943,7 @@ No hagas cambios masivos sin un plan verificable.
 
 No avances directamente a desarrollar funcionalidades antes de definir los límites del dominio y sus contratos.
 
-## Decisiones que deben quedar definidas desde el principio
+### Decisiones que deben quedar definidas desde el principio
 
 - Arquitectura del CORE.
 - Separación de módulos verticales.
@@ -1916,9 +1972,10 @@ No se deben posponer decisiones estructurales que puedan producir acoplamiento o
 
 Las funcionalidades pueden implementarse por etapas, pero su encaje arquitectónico debe quedar definido desde el principio.
 
-## Documentación obligatoria
+### Documentación obligatoria
 
 Mantener actualizados:
+
 - README principal.
 - Arquitectura.
 - ADR.
@@ -1940,7 +1997,7 @@ Mantener actualizados:
 
 ---
 
-# 25. PRIMERA TAREA DEL AGENTE
+## 25. PRIMERA TAREA DEL AGENTE
 
 No comiences implementando todo el producto.
 
@@ -1979,11 +2036,12 @@ Una vez aprobado el diseño, implementar la fase correspondiente de forma comple
 
 ---
 
-# OBJETIVO FINAL
+## OBJETIVO FINAL
 
 Construir ENSAMBRIA como una plataforma SaaS empresarial de referencia para barberías, peluquerías, salones de belleza, centros de estética y spas.
 
 Una plataforma:
+
 - Modular.
 - Escalable.
 - Segura.
@@ -2003,8 +2061,7 @@ Una plataforma:
 
 Cada decisión técnica debe acercar el producto a esa visión sin sacrificar la calidad, la seguridad ni la integridad de las operaciones.
 
-
-## 26. Fronteras modulares y aceptación arquitectónica obligatoria
+### 26. Fronteras modulares y aceptación arquitectónica obligatoria
 
 La implementación de cada bounded context funcional se materializa en un crate Rust propietario y un crate `*-contracts` independiente. Los consumidores solo dependen del crate de contratos; dominio, casos de uso internos, adapters, repositorios y modelos de persistencia no se comparten. Las operaciones síncronas internas usan trait + DTO propios e inyección en memoria mientras los módulos co-residen. Cada contrato Protobuf versionado existe desde el inicio; Tonic es adapter cuando se separen procesos. La decisión y los controles obligatorios están en [ADR-0012](adr/ADR-0012-fronteras-modulares-y-cumplimiento-arquitectonico.md) y la [regla especializada](rules/ENSAMBRIA_Modular_Boundaries_and_Architecture_Compliance.md).
 

@@ -134,7 +134,9 @@ for role in \
   core_tenancy_runtime \
   core_outbox_relay \
   platform_product_catalog_runtime \
-  platform_tenant_onboarding_runtime; do
+  platform_tenant_onboarding_runtime \
+  platform_commercial_policies_runtime \
+  platform_saas_subscriptions_runtime; do
   parameter_type="$(aws_parameter_type "${ssm_prefix}/${role}")" ||
     fail "could not verify the type of credentials/${role}"
   [[ "$parameter_type" == "SecureString" ]] || fail "credentials/${role} is not a SecureString"
@@ -148,6 +150,10 @@ PLATFORM_PRODUCT_CREDENTIALS="$(aws_parameter_value "${ssm_prefix}/platform_prod
   fail "could not resolve PLATFORM product catalog credentials"
 PLATFORM_ONBOARDING_CREDENTIALS="$(aws_parameter_value "${ssm_prefix}/platform_tenant_onboarding_runtime" true)" ||
   fail "could not resolve PLATFORM onboarding credentials"
+PLATFORM_COMMERCIAL_CREDENTIALS="$(aws_parameter_value "${ssm_prefix}/platform_commercial_policies_runtime" true)" ||
+  fail "could not resolve PLATFORM commercial policies credentials"
+PLATFORM_SUBSCRIPTIONS_CREDENTIALS="$(aws_parameter_value "${ssm_prefix}/platform_saas_subscriptions_runtime" true)" ||
+  fail "could not resolve PLATFORM subscriptions credentials"
 
 run_dir="$(mktemp -d "${TMPDIR:-/tmp}/ensambria-manual-staging-e2e.XXXXXX")"
 chmod 0700 "$run_dir"

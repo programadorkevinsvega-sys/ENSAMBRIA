@@ -1,0 +1,53 @@
+syntax = "proto3";
+package ensambria.platform.saas_subscriptions.v1;
+
+service SaaSSubscriptions {
+  rpc CreateSubscription(CreateSubscriptionRequest) returns (SubscriptionSnapshot);
+  rpc ChangeSubscription(ChangeSubscriptionRequest) returns (SubscriptionSnapshot);
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+}
+
+enum SubscriptionAction {
+  SUBSCRIPTION_ACTION_UNSPECIFIED = 0;
+  SUBSCRIPTION_ACTION_SUSPEND = 1;
+  SUBSCRIPTION_ACTION_REACTIVATE = 2;
+  SUBSCRIPTION_ACTION_RENEW = 3;
+  SUBSCRIPTION_ACTION_CANCEL = 4;
+  SUBSCRIPTION_ACTION_EXPIRE = 5;
+}
+
+message CreateSubscriptionRequest {
+  string tenant_id = 1;
+  string product_id = 2;
+  string offer_id = 3;
+  int32 offer_version = 4;
+  string actor_id = 5;
+  string idempotency_key = 6;
+  optional int64 ends_at_epoch = 7;
+}
+
+message ChangeSubscriptionRequest {
+  string tenant_id = 1;
+  string subscription_id = 2;
+  string actor_id = 3;
+  string idempotency_key = 4;
+  int64 expected_version = 5;
+  SubscriptionAction action = 6;
+  optional int64 new_ends_at_epoch = 7;
+  optional string reason_code = 8;
+}
+
+message GetSubscriptionRequest { string tenant_id = 1; string subscription_id = 2; }
+message GetSubscriptionResponse { optional SubscriptionSnapshot subscription = 1; }
+message SubscriptionSnapshot {
+  string subscription_id = 1;
+  string tenant_id = 2;
+  string product_id = 3;
+  string offer_id = 4;
+  int32 offer_version = 5;
+  bytes entitlements_json = 6;
+  string status = 7;
+  int64 starts_at_epoch = 8;
+  optional int64 ends_at_epoch = 9;
+  int64 version = 10;
+}

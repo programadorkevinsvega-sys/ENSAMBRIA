@@ -1004,6 +1004,7 @@ name = "ensambria-business"
 version = "0.1.0"
 dependencies = [
  "ensambria-aws-runtime-config",
+ "ensambria-business-establishment-catalog",
  "ensambria-business-establishment-catalog-contracts",
  "ensambria-core-tenancy-contracts",
  "ensambria-shared-cache",
@@ -1013,6 +1014,20 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-business-establishment-catalog"
+version = "0.1.0"
+dependencies = [
+ "ensambria-business-establishment-catalog-contracts",
+ "ensambria-core-tenancy-contracts",
+ "ensambria-shared-cache",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tracing",
  "uuid",
 ]
 
@@ -1031,12 +1046,14 @@ dependencies = [
  "axum",
  "ensambria-aws-runtime-config",
  "ensambria-business",
- "ensambria-core",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy-contracts",
  "ensambria-shared-cache",
  "serde",
  "serde_json",
  "sqlx",
  "tokio",
+ "tonic",
  "tracing",
  "uuid",
 ]
@@ -1048,16 +1065,44 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "ensambria-aws-runtime-config",
+ "ensambria-core-identity-auth",
  "ensambria-core-identity-auth-contracts",
+ "ensambria-core-tenancy",
  "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
  "ensambria-platform-contract",
  "ensambria-platform-product-catalog-contracts",
+ "ensambria-postgres-context",
  "ensambria-shared-cache",
  "http 1.6.0",
  "lettre",
  "metrics",
  "metrics-exporter-prometheus",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-health",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "ensambria-core-identity-auth"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "base64 0.23.1",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-postgres-context",
+ "ensambria-shared-cache",
+ "lettre",
  "ring",
  "serde",
  "serde_json",
@@ -1081,6 +1126,22 @@ dependencies = [
  "serde",
  "tonic",
  "tonic-prost",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-core-tenancy"
+version = "0.1.0"
+dependencies = [
+ "ensambria-core-tenancy-contracts",
+ "ensambria-event-bus",
+ "ensambria-platform-product-catalog-contracts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tonic",
+ "tracing",
  "uuid",
 ]
 
@@ -1113,8 +1174,14 @@ dependencies = [
  "ensambria-core-identity-auth-contracts",
  "ensambria-core-tenancy-contracts",
  "ensambria-event-bus",
+ "ensambria-platform-commercial-policies",
+ "ensambria-platform-commercial-policies-contracts",
  "ensambria-platform-contract",
+ "ensambria-platform-product-catalog",
  "ensambria-platform-product-catalog-contracts",
+ "ensambria-platform-saas-subscriptions",
+ "ensambria-platform-saas-subscriptions-contracts",
+ "ensambria-platform-tenant-onboarding",
  "ensambria-platform-tenant-onboarding-contracts",
  "ensambria-shared-cache",
  "futures-util",
@@ -1132,12 +1199,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensambria-platform-commercial-policies"
+version = "0.1.0"
+dependencies = [
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-product-catalog-contracts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-commercial-policies-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "ensambria-platform-contract"
 version = "0.1.0"
 dependencies = [
  "prost",
  "tonic",
  "tonic-prost",
+]
+
+[[package]]
+name = "ensambria-platform-product-catalog"
+version = "0.1.0"
+dependencies = [
+ "ensambria-platform-contract",
+ "ensambria-platform-product-catalog-contracts",
+ "ensambria-shared-cache",
+ "http 1.6.0",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tonic",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -1150,10 +1255,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "ensambria-platform-saas-subscriptions"
+version = "0.1.0"
+dependencies = [
+ "ensambria-event-bus",
+ "ensambria-platform-commercial-policies-contracts",
+ "ensambria-platform-saas-subscriptions-contracts",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-saas-subscriptions-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-platform-tenant-onboarding"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ensambria-event-bus",
+ "ensambria-platform-product-catalog-contracts",
+ "ensambria-platform-tenant-onboarding-contracts",
+ "futures-util",
+ "ring",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "ensambria-platform-tenant-onboarding-contracts"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "uuid",
+]
+
+[[package]]
+name = "ensambria-postgres-context"
+version = "0.1.0"
+dependencies = [
+ "sqlx",
  "uuid",
 ]
 
@@ -1375,7 +1531,7 @@ dependencies = [
  "libc",
  "log",
  "rustversion",
- "windows-link",
+ "windows-link 0.2.1",
  "windows-result",
 ]
 
@@ -1940,6 +2096,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "libyaml-rs"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e126dda6f34391ab7b444f9922055facc83c07a910da3eb16f1e4d9c45dc777"
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2197,7 +2359,7 @@ dependencies = [
  "libc",
  "redox_syscall",
  "smallvec",
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3211,18 +3373,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3286,9 +3448,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
@@ -3297,7 +3459,7 @@ dependencies = [
  "signal-hook-registry",
  "socket2 0.6.5",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -3627,9 +3789,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
@@ -3789,12 +3951,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-result"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3812,7 +3980,7 @@ version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -3900,12 +4068,29 @@ checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
 [[package]]
 name = "xtask"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "yaml_serde",
+]
 
 [[package]]
 name = "xxhash-rust"
 version = "0.8.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
+
+[[package]]
+name = "yaml_serde"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33b729a08a9a6be689bbad3e2bf8015926db54b6622cc89c3a5f7dc174b9e918"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "libyaml-rs",
+ "ryu",
+ "serde",
+]
 
 [[package]]
 name = "yoke"

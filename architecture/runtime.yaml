@@ -1,0 +1,88 @@
+version: 1
+description: "Declared executables and service units. Active runtime and staging SHA are supplied only by release evidence."
+artifacts:
+  - id: core
+    backend: CORE
+    crate: ensambria-core
+    manifest: backend/core/Cargo.toml
+    binary: core
+    source: backend/core/src/bin/core.rs
+    unit: backend/core/deployment/ensambria-core.service
+    status: declared
+  - id: core-migrate
+    backend: CORE
+    crate: ensambria-core
+    manifest: backend/core/Cargo.toml
+    binary: core-migrate
+    source: backend/core/src/bin/core-migrate.rs
+    unit: backend/core/deployment/ensambria-core-migrate.service
+    status: declared
+  - id: core-outbox-relay
+    backend: CORE
+    crate: ensambria-core
+    manifest: backend/core/Cargo.toml
+    binary: core-outbox-relay
+    source: backend/core/src/bin/core-outbox-relay.rs
+    unit: null
+    status: declared
+  - id: core-email-worker
+    backend: CORE
+    crate: ensambria-core
+    manifest: backend/core/Cargo.toml
+    binary: core-email-worker
+    source: backend/core/src/bin/core-email-worker.rs
+    unit: backend/core/deployment/ensambria-core-email-worker.service
+    status: declared
+  - id: platform
+    backend: PLATFORM
+    crate: ensambria-platform
+    manifest: backend/platform/Cargo.toml
+    binary: platform
+    source: backend/platform/src/bin/platform.rs
+    unit: backend/platform/deployment/ensambria-platform.service
+    module_pools:
+      - module: platform.product-catalog
+        runtime_role: platform_product_catalog_runtime
+        database_url_env: PLATFORM_PRODUCT_CATALOG_DATABASE_URL
+        max_connections_env: PLATFORM_PRODUCT_CATALOG_DATABASE_MAX_CONNECTIONS
+      - module: platform.commercial-policies-monetization
+        runtime_role: platform_commercial_policies_runtime
+        database_url_env: PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL
+        max_connections_env: PLATFORM_COMMERCIAL_POLICIES_DATABASE_MAX_CONNECTIONS
+      - module: platform.saas-subscriptions
+        runtime_role: platform_saas_subscriptions_runtime
+        database_url_env: PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_URL
+        max_connections_env: PLATFORM_SAAS_SUBSCRIPTIONS_DATABASE_MAX_CONNECTIONS
+    status: declared
+  - id: platform-migrate
+    backend: PLATFORM
+    crate: ensambria-platform
+    manifest: backend/platform/Cargo.toml
+    binary: platform-migrate
+    source: backend/platform/src/bin/platform-migrate.rs
+    unit: backend/platform/deployment/ensambria-platform-migrate.service
+    status: declared
+  - id: platform-tenant-onboarding-consumer
+    backend: PLATFORM
+    crate: ensambria-platform
+    manifest: backend/platform/Cargo.toml
+    binary: platform-tenant-onboarding-consumer
+    source: backend/platform/src/bin/platform-tenant-onboarding-consumer.rs
+    unit: null
+    status: declared
+  - id: business
+    backend: BUSINESS
+    crate: ensambria-business-runtime
+    manifest: backend/business-runtime/Cargo.toml
+    binary: business
+    source: backend/business-runtime/src/main.rs
+    unit: backend/business/deployment/ensambria-business.service
+    status: declared
+  - id: business-migrate
+    backend: BUSINESS
+    crate: ensambria-business
+    manifest: backend/business/Cargo.toml
+    binary: business-migrate
+    source: backend/business/src/bin/business-migrate.rs
+    unit: backend/business/deployment/ensambria-business-migrate.service
+    status: declared

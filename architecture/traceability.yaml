@@ -62,8 +62,8 @@ traces:
       - backend/platform/tests/grpc_security_startup.rs startup regression test
       - deployment-contract systemd environment validation
       - deployment-contract verifies the local plaintext runner's explicit CORE and PLATFORM environment
-    evidence: "The prior security behavior passed on exact PR head f965d37685cb6fefb98371af671158543157e4ea (CI run 52406453692). The infra/dev runner update and its deployment-contract check await CI on the new PR head."
-    status: pending
+    evidence: "Exact PR head accd582c97f362b9aa8b7f5aa591f128ece1f827 CI run 52410625821 passed deployment-contract, rust-workspace-quality, postgres-integration, Redis/NATS HA, security-dependencies, protobuf-contracts, documentation-validation, and repository-quality. The deployment-contract verified bash syntax and explicit development/plaintext variables for both local processes."
+    status: verified
   - id: F1.2-CORE-C6
     requirement: PRD RF-104; CORE readiness requires PostgreSQL identity/authentication and tenancy pools to pass SELECT 1 independently
     owner: CORE

@@ -6,7 +6,7 @@ rust-version = "1.94"
 publish = false
 
 [dependencies]
-ensambria-core-identity-auth-contracts = { path = "../core-identity-auth-contracts" }
+ensambria-core-identity-auth-contracts = { path = "../contracts/core-identity-auth-contracts" }
 ensambria-postgres-context = { path = "../postgres-context" }
 ensambria-shared-cache = { path = "../shared-cache" }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }

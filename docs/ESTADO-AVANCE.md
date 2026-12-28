@@ -24,7 +24,7 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 
 | ID | Bloqueo | Fase afectada |
 | --- | --- | --- |
-| B-02 | Falta completar y registrar la matriz de pruebas de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, además de CI/evidencia de F1.2-SEC-C5 (RF-102/RF-103), F1.2-CORE-C6 (RF-104) y la aceptación formal de 1.2. Las verificaciones locales no sustituyen CI. La prueba PostgreSQL de RF-101 sí pasó en CI; no se generaliza ese resultado al resto de 1.2. | Cierre de 1.2 |
+| B-02 | Falta completar y registrar la matriz de pruebas de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, además de la aceptación formal de 1.2. F1.2-SEC-C5 y F1.2-CORE-C6 pasaron en CI exacto del head `f965d37685cb6fefb98371af671158543157e4ea`, run [52406453692](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52406453692); esto no verifica ni acepta el resto de 1.2. | Cierre de 1.2 |
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream durable de suscripciones pendiente; realtime y recuperación pendiente. | Cierre de 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |

@@ -60,8 +60,8 @@ traces:
       - backend/core/tests/core_healthcheck.rs startup regression test
       - backend/platform/tests/grpc_security_startup.rs startup regression test
       - deployment-contract systemd environment validation
-    evidence: "Local checks on the current uncommitted worktree: cargo fmt --all -- --check, cargo check --locked --workspace --all-targets, cargo clippy --locked --workspace --all-targets -- -D warnings, CORE/PLATFORM TLS and startup tests, PLATFORM plaintext/client tests, 45 Python workflow tests, engineering-skill validation, Markdownlint 0.25.0 (14 Markdown files), Buf 1.50.0 lint and breaking, and deployment-contract checks passed. CI for the committed PR SHA is pending; F1.2-SEC-C5 remains pending until exact-SHA CI passes."
-    status: pending
+    evidence: "Exact PR head f965d37685cb6fefb98371af671158543157e4ea CI run 52406453692 passed repository-quality: rust-workspace-quality, deployment-contract, security-dependencies, protobuf-contracts and the repository-quality aggregate passed. Local positive/negative TLS and plaintext listener/client tests also passed."
+    status: verified
   - id: F1.2-CORE-C6
     requirement: PRD RF-104; CORE readiness requires PostgreSQL identity/authentication and tenancy pools to pass SELECT 1 independently
     owner: CORE
@@ -71,5 +71,5 @@ traces:
       - readiness recovers after connection capacity becomes available
     tests:
       - backend/core/tests/postgres_context.rs readiness_database_check tests against isolated PostgreSQL
-    evidence: "Five CORE postgres_context readiness tests passed locally against the separate existing ensambria_pr_security_test database: both pools, unavailable dependency, acquisition timeout, recovery, and process health behavior. cargo fmt, workspace check, Clippy, xtask tests, and architecture gate passed. Broad workspace attempts failed locally in authentication_outbox/postgres_context against persistent database state; the shared infra/dev volume was not touched, and this existing temporary database was not reset. CI against its fresh PostgreSQL service and the committed PR SHA is pending; F1.2-CORE-C6 remains pending until exact-SHA CI passes."
-    status: pending
+    evidence: "Exact PR head f965d37685cb6fefb98371af671158543157e4ea CI run 52406453692 passed postgres-integration with a fresh PostgreSQL service. Five focused CORE readiness tests also passed locally against the separate existing ensambria_pr_security_test database. Broad workspace attempts against persistent local database state had failed in authentication_outbox/postgres_context; the local infra/dev volume was not touched and the temporary database was not reset."
+    status: verified

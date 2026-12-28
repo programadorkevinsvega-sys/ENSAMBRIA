@@ -242,6 +242,9 @@ jobs:
           set -euo pipefail
           bash -n backend/core/deployment/deploy-staging.sh
           bash -n infra/core/provision-core-smtp-secret.sh
+          bash -n scripts/dev/run-plaintext-stack.sh
+          test "$(grep -Fc '  ENSAMBRIA_ENV=development' scripts/dev/run-plaintext-stack.sh)" -eq 2
+          test "$(grep -Fc '  ENSAMBRIA_DEV_INSECURE_GRPC=1' scripts/dev/run-plaintext-stack.sh)" -eq 2
           grep -Fq 'secretsmanager:GetSecretValue' infra/core/provision-core-smtp-secret.sh
           grep -Fq 'ReadCoreEmailWorkerSmtpSecret' infra/core/provision-core-smtp-secret.sh
           grep -Fq 'flock -n 9' backend/core/deployment/deploy-staging.sh

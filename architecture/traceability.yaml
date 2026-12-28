@@ -53,6 +53,7 @@ traces:
       - partial or malformed TLS configuration fails closed
       - valid certificate, key, and client CA configure mandatory mTLS
       - systemd removes the development flag
+      - the infra/dev runner explicitly sets development and the plaintext flag for both CORE and PLATFORM, independent of the invoking shell environment
     tests:
       - backend/core/src/runtime_config.rs configuration tests
       - backend/platform/src/grpc_security.rs listener and client guard tests
@@ -60,8 +61,9 @@ traces:
       - backend/core/tests/core_healthcheck.rs startup regression test
       - backend/platform/tests/grpc_security_startup.rs startup regression test
       - deployment-contract systemd environment validation
-    evidence: "Exact PR head f965d37685cb6fefb98371af671158543157e4ea CI run 52406453692 passed repository-quality: rust-workspace-quality, deployment-contract, security-dependencies, protobuf-contracts and the repository-quality aggregate passed. Local positive/negative TLS and plaintext listener/client tests also passed."
-    status: verified
+      - deployment-contract verifies the local plaintext runner's explicit CORE and PLATFORM environment
+    evidence: "The prior security behavior passed on exact PR head f965d37685cb6fefb98371af671158543157e4ea (CI run 52406453692). The infra/dev runner update and its deployment-contract check await CI on the new PR head."
+    status: pending
   - id: F1.2-CORE-C6
     requirement: PRD RF-104; CORE readiness requires PostgreSQL identity/authentication and tenancy pools to pass SELECT 1 independently
     owner: CORE

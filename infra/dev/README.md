@@ -86,7 +86,9 @@ CORE_SMTP_FROM_ADDRESS=dev@example.test
   parciales y plaintext en staging/producción provocan error de arranque. El listener requiere además la
   configuración del servicio de identidad (`CORE_MFA_ENCRYPTION_KEY_*`,
   `CORE_AUTH_RATE_LIMIT_SECRET_HEX`, `CORE_PUBLIC_BASE_URL`); en desarrollo la
-  base pública acepta `http://` únicamente con host loopback.
+  base pública acepta `http://` únicamente con host loopback. Si
+  `CORE_GRPC_LISTEN_ADDRESS` no está configurada, CORE no crea un listener gRPC;
+  esa ausencia no habilita ni configura plaintext.
 - PLATFORM: expone `PLATFORM_GRPC_LISTEN_ADDRESS` y
   `PLATFORM_HTTP_LISTEN_ADDRESS`; el listener gRPC solo arranca en claro con
   `ENSAMBRIA_ENV=development`, `ENSAMBRIA_DEV_INSECURE_GRPC=1`, sin rutas de

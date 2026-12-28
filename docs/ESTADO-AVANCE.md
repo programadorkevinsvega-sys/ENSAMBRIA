@@ -28,8 +28,9 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream durable de suscripciones pendiente; realtime y recuperación pendiente. | Cierre de 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
-| B-06 | Fase 0 no cerrada formalmente con acta y evidencia de salida. | Cierre formal de Fase 0 |
+| B-06 | Fase 0 no cerrada formalmente con acta y evidencia de salida. F0.2-ARCH-GATE-01/02 están VERIFICADOS por PR #96 en el head `1bb942d44ceab75d0c180ce8477e8b38213bdc79` (run 52196657111); F0.2-ARCH-GATE-03 sigue PENDIENTE. | Cierre formal de Fase 0 |
 | B-07 | RF-101: la E2E manual de staging aún no está ejecutada/registrada con `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada. El runner comprueba la membresía activa, el único rol `tenant_owner` y `has_permission('tenant.manage')`; hasta ejecutar y conservar su salida, ese escenario permanece PENDIENTE. La prueba de integración PostgreSQL del PR #90 ya pasó en CI. | Verificación de staging de RF-101 y cierre de 1.2 |
+| B-08 | F0.2-ARCH-GATE-03: `saas-subscriptions` y `commercial-policies-monetization` siguen compartiendo crate/schema `platform-product-catalog`; ADR-0001/ADR-0012 no aprueban el owner/schema/rol ni la transición PostgreSQL adicional requerida. `business-runtime` todavía depende de `ensambria-core`; los contratos CORE publicados no cubren todos los métodos usados por sus rutas HTTP. No retirar rutas ni mover tablas hasta aprobar la transición SQL y completar/versionar contratos más adapters. Detalle en [trazabilidad canónica](../architecture/traceability.yaml) y [registro de Fase 0 §12](registro-fase-0-descubrimiento-arquitectura.md#12-estado-vigente-evidencia-y-bloqueos--2026-11-26). | Cierre de F0.2-ARCH-GATE-03 |
 
 ## Bloqueos resueltos
 

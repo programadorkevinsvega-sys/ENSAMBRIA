@@ -99,6 +99,9 @@ fn architecture() -> Result<(), Vec<String>> {
 
     let forbidden = [
         ("backend/business/Cargo.toml", "ensambria-core ="),
+        // The independently deployed BUSINESS runtime is also a composition
+        // root. It must consume CORE through published contracts/adapters.
+        ("backend/business-runtime/Cargo.toml", "ensambria-core ="),
         ("backend/business/Cargo.toml", "ensambria-platform ="),
         ("backend/platform/Cargo.toml", "ensambria-core ="),
         ("backend/platform/Cargo.toml", "ensambria-business ="),

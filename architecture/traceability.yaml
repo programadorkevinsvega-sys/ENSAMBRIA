@@ -34,4 +34,7 @@ traces:
       - cargo check --workspace --all-targets
       - cargo xtask architecture
     evidence: CI run bound to commit SHA
+    blockers:
+      - "saas-subscriptions and commercial-policies-monetization have no separate implementation/contracts crates; their tables remain in platform_product_catalog. ADR-0001/ADR-0012 cutover approval is required before introducing distinct PostgreSQL schema owners/runtime roles or moving objects."
+      - "business-runtime depends on ensambria-core implementation. Existing CORE public contracts cover bearer authentication and active membership only; the retained HTTP routes call additional authentication operations without published contracts/adapters. Extend and version those contracts, then implement transport adapters without removing routes."
     status: pending

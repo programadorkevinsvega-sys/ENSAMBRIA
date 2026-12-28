@@ -240,3 +240,4 @@ notes:
   - "No runtime role receives access to another module schema."
   - "The fresh bootstrap provisions only the five canonical module schemas; no legacy schema or compatibility grants are created."
   - "No compatibility view may bypass module ownership."
+  - "F0.2-ARCH-GATE-03 remains pending: commercial offers and SaaS subscription tables are still inventoried under platform.product-catalog in platform_product_catalog. ADR-0007 requires distinct context ownership, but this inventory and bootstrap have no approved separate schema/runtime-role transition. Do not treat the current shared schema as compliant or move objects without an approved transition and PostgreSQL evidence."

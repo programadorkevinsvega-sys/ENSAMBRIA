@@ -30,7 +30,12 @@ rollback() {
         if [[ $changed_current == true && -n $previous_release && -d $previous_release ]]; then
             ln -sfn "$previous_release" "$service_root/.current-rollback-$$"
             mv -Tf "$service_root/.current-rollback-$$" "$current_link"
-            systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service || true
+            if [[ -x "$previous_release/core-email-worker" ]]; then
+                systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service ensambria-core-email-worker-dev.service || true
+            else
+                systemctl disable --now ensambria-core-email-worker-dev.service >/dev/null 2>&1 || true
+                systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service || true
+            fi
         fi
         [[ -z $temporary_release ]] || rm -rf -- "$temporary_release"
     fi
@@ -39,7 +44,7 @@ rollback() {
 trap rollback EXIT
 
 python3 /usr/local/lib/ensambria-dev/validate_development_package.py "$package"
-for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev; do
+for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev ensambria-mailpit-dev; do
     state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}missing-healthcheck{{end}}' "$container")"
     [[ $state == 'running healthy' ]] || fail "$container is not healthy: $state"
 done
@@ -63,14 +68,14 @@ ensure_service_account() {
     id -Gn "$account" | tr ' ' '\n' | grep -Fxq "$artifact_group" || usermod -aG "$artifact_group" "$account"
 }
 
-for account in ensambria-core-dev ensambria-business-dev ensambria-platform-dev ensambria-dev-migrator; do
+for account in ensambria-core-dev ensambria-core-email-worker-dev ensambria-business-dev ensambria-platform-dev ensambria-dev-migrator; do
     ensure_system_group "$account"
     ensure_service_account "$account"
 done
 
 install -d -o root -g "$artifact_group" -m 0750 "$temporary_release"
 tar --extract --gzip --file "$package" --directory "$temporary_release" --no-same-owner --no-same-permissions
-for binary in core core-migrate business business-migrate platform platform-migrate; do
+for binary in core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e business business-migrate platform platform-migrate; do
     [[ -s "$temporary_release/$binary" && -x "$temporary_release/$binary" ]] || fail "invalid binary: $binary"
     chown root:"$artifact_group" "$temporary_release/$binary"
     chmod 0550 "$temporary_release/$binary"
@@ -126,9 +131,19 @@ RUST_LOG=info"
 write_env migrator.env "ENSAMBRIA_ENV=development
 MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
 RUST_LOG=info"
+write_env core-email-worker.env "ENSAMBRIA_ENV=development
+CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
+CORE_SMTP_HOST=127.0.0.1
+CORE_SMTP_PORT=1025
+CORE_SMTP_USERNAME=dev-user
+CORE_SMTP_PASSWORD=dev-pass
+CORE_SMTP_FROM_ADDRESS=dev@example.test
+CORE_SMTP_ALLOW_INSECURE=1
+RUST_LOG=info"
 
 for unit in \
     ensambria-core-dev.service ensambria-core-dev-migrate.service \
+    ensambria-core-email-worker-dev.service \
     ensambria-business-dev.service ensambria-business-dev-migrate.service \
     ensambria-platform-dev.service ensambria-platform-dev-migrate.service; do
     install -o root -g root -m 0644 "/usr/local/lib/ensambria-dev/$unit" "/etc/systemd/system/$unit"
@@ -147,10 +162,10 @@ if [[ $run_migrations == true ]]; then
 else
     printf 'Skipping CORE/BUSINESS/PLATFORM migrations: no migration files changed in this release.\n'
 fi
-systemctl enable --now ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service
-systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service
+systemctl enable --now ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service ensambria-core-email-worker-dev.service
+systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service ensambria-core-email-worker-dev.service
 
-for service in ensambria-core-dev.service ensambria-business-dev.service ensambria-platform-dev.service; do
+for service in ensambria-core-dev.service ensambria-business-dev.service ensambria-platform-dev.service ensambria-core-email-worker-dev.service; do
     systemctl is-active --quiet "$service" || fail "$service is not active after restart"
     main_pid=$(systemctl show --property=MainPID --value "$service")
     [[ $main_pid =~ ^[0-9]+$ ]] && (( main_pid > 1 )) || fail "$service has no live MainPID"

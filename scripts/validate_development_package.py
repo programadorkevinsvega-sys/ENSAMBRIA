@@ -11,6 +11,9 @@ from pathlib import PurePosixPath
 BINARIES = {
     "core",
     "core-migrate",
+    "core-email-worker",
+    "core-identity-auth-dev-e2e",
+    "core-tenant-onboarding-e2e",
     "business",
     "business-migrate",
     "platform",
@@ -123,7 +126,7 @@ def main() -> int:
         print(f"development package rejected: {error}", file=sys.stderr)
         return 1
     print(
-        "development package validated: 6 executable binaries, "
+        "development package validated: 9 executable binaries, "
         f"{sum(counts)} SQL migrations, checksums verified"
     )
     return 0

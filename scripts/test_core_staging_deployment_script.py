@@ -66,11 +66,15 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
                 "BUSINESS_DATABASE_URL", "CORE_TENANCY_DATABASE_URL",
                 "CORE_EMAIL_WORKER_DATABASE_URL", "CORE_OUTBOX_DATABASE_URL",
                 "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
+                "CORE_SMTP_ALLOW_INSECURE",
             ):
                 self.assertIn(variable, service)
 
         self.assertIn("CORE_SMTP_PASSWORD", units["core"])
         self.assertIn("CORE_SMTP_PASSWORD", units["core_migrate"])
+        for unit in units.values():
+            self.assertIn("CORE_SMTP_ALLOW_INSECURE", unit)
+        self.assertNotIn("CORE_SMTP_ALLOW_INSECURE=", self.script_source)
         self.assertNotIn("email-worker.env", self.script_source)
         self.assertNotIn('systemctl enable "$email_worker_service_name"', self.script_source)
 
@@ -226,6 +230,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "CORE_SMTP_USERNAME",
             "CORE_SMTP_PASSWORD",
             "CORE_SMTP_FROM",
+            "CORE_SMTP_ALLOW_INSECURE",
         ):
             with self.subTest(variable=variable):
                 self.assertNotIn(variable, required_block)

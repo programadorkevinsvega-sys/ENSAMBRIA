@@ -31,11 +31,33 @@ class DevelopmentDeploymentBootstrapTests(unittest.TestCase):
         )
 
     def test_each_service_group_exists_before_its_account_is_created(self):
-        account_bootstrap = """for account in ensambria-core-dev ensambria-business-dev ensambria-platform-dev ensambria-dev-migrator; do
+        account_bootstrap = """for account in ensambria-core-dev ensambria-core-email-worker-dev ensambria-business-dev ensambria-platform-dev ensambria-dev-migrator; do
     ensure_system_group "$account"
     ensure_service_account "$account"
 done"""
         self.assertIn(account_bootstrap, self.script_source)
+        self.assertIn("write_env core-email-worker.env", self.script_source)
+        self.assertIn(
+            "CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:",
+            self.script_source,
+        )
+        self.assertIn("CORE_SMTP_HOST=127.0.0.1", self.script_source)
+        self.assertIn("CORE_SMTP_PORT=1025", self.script_source)
+        self.assertIn("CORE_SMTP_ALLOW_INSECURE=1", self.script_source)
+        self.assertIn("ensambria-mailpit-dev", self.script_source)
+        self.assertIn("core-email-worker", self.script_source)
+        self.assertIn("ensambria-core-email-worker-dev.service", self.script_source)
+
+    def test_rollback_disables_worker_when_previous_release_does_not_contain_it(self):
+        self.assertIn('if [[ -x "$previous_release/core-email-worker" ]]; then', self.script_source)
+        self.assertIn(
+            "systemctl disable --now ensambria-core-email-worker-dev.service",
+            self.script_source,
+        )
+        self.assertIn(
+            "systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service || true",
+            self.script_source,
+        )
 
     def test_deployment_script_has_valid_bash_syntax(self):
         result = subprocess.run(

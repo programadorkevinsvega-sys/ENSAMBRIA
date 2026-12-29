@@ -1,0 +1,37 @@
+[Unit]
+Description=ENSAMBRIA CORE development transactional email worker
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ensambria-core-email-worker-dev
+Group=ensambria-core-email-worker-dev
+SupplementaryGroups=ensambria-dev-artifacts
+WorkingDirectory=/opt/apps/ensambria-dev
+EnvironmentFile=/etc/apps/ensambria/dev/core-email-worker.env
+Environment=ENSAMBRIA_ENV=development
+Environment=CORE_SMTP_ALLOW_INSECURE=1
+ExecStart=/opt/apps/ensambria-dev/current/core-email-worker
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

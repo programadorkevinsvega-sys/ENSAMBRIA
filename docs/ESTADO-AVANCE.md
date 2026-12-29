@@ -10,7 +10,7 @@ Este documento recoge el estado operativo de cada subfase y los bloqueos vigente
 | --- | --- |
 | **0** | **Fase 0 está ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29.** El propietario aceptó expresamente el acta §14 para el SHA exacto de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`. F0-CIERRE-01 y F0.10-ACTA-C1 están VERIFICADOS. La matriz completa aplicable pasó en PR #106 ([run 52461334236](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52461334236)) y el CI posterior al merge pasó en [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691). La revisión profesional legal y las validaciones por tratamiento/mercado siguen como precondiciones de sus alcances dependientes, no como bloqueos de Fase 0. |
 | **1.1** | Aceptada por el propietario. La aceptación de esta subfase no cierra Fase 1. |
-| **1.2** | ABIERTA — NO ACEPTADA. RF-101 está implementado por PR #90 y su prueba de integración con PostgreSQL real pasó en CI (run 50961786053). Falta la E2E manual de staging para el creador y la evidencia/aceptación del resto de los casos de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC. |
+| **1.2** | ABIERTA — NO ACEPTADA. RF-101 está implementado por PR #90 y su prueba de integración con PostgreSQL real pasó en CI (run 50961786053). Falta ejecutar en DEV (`vm-ovh`) la E2E de Register/VerifyEmail por CORE gRPC + Mailpit enlazada con el bootstrap RF-101; también falta la evidencia/aceptación de la matriz integral de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC. No depende de staging. |
 | **1.3** | Aceptada formalmente por el propietario con E2E de staging sobre el source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. PR #86 está fusionado en `6123a56cc89bc791a28d5295e4761df04fb4a11f`; sus checks aplicables pasaron en run 50878091029. |
 | **1.4** | Implementación parcial en `main`. No aceptada. Pendiente: mTLS PLATFORM→CORE, JetStream de suscripciones, realtime y recuperación. |
 | **1.5** | No implementada. |
@@ -29,7 +29,7 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
 
-| B-07 | RF-101: la E2E manual de staging aún no está ejecutada/registrada con `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada. El runner comprueba la membresía activa, el único rol `tenant_owner` y `has_permission('tenant.manage')`; hasta ejecutar y conservar su salida, ese escenario permanece PENDIENTE. La prueba de integración PostgreSQL del PR #90 ya pasó en CI. | Verificación de staging de RF-101 y cierre de 1.2 |
+| B-07 | RF-101: la E2E manual contra DEV (`vm-ovh`) aún no está ejecutada/registrada. Debe obtener primero una identidad activa y verificada mediante CORE Register/VerifyEmail y Mailpit, y después comprobar tenant activo, membresía, rol único `tenant_owner`, asignación scope `tenant`, `tenant.manage` concedido al creador y denegado a un outsider. El runner se prepara en `scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh`; la prueba de integración PostgreSQL del PR #90 ya pasó en CI, pero no sustituye esta ejecución manual. | Verificación DEV de RF-101 y cierre de 1.2 |
 
 ## Bloqueos resueltos
 

@@ -11,6 +11,12 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parents[1]
         self.verifier = self.root / "scripts/dev/verify-development-services.sh"
         self.verifier_source = self.verifier.read_text(encoding="utf-8")
+        self.mailpit_compose = (
+            self.root / "infra/dev/mailpit/docker-compose.yml"
+        ).read_text(encoding="utf-8")
+        self.manual_identity_e2e = (
+            self.root / "scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh"
+        ).read_text(encoding="utf-8")
         self.platform_http = (
             self.root / "backend/platform/src/http.rs"
         ).read_text(encoding="utf-8")
@@ -62,13 +68,20 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
     def test_verifier_checks_all_services_and_platform_readiness(self):
         for service in (
             "ensambria-core-dev.service",
+            "ensambria-core-email-worker-dev.service",
             "ensambria-business-dev.service",
             "ensambria-platform-dev.service",
         ):
             self.assertIn(service, self.verifier_source)
         self.assertIn("systemctl is-active", self.verifier_source)
+        self.assertIn("http://127.0.0.1:8025/", self.verifier_source)
+        self.assertIn("1025", self.verifier_source)
+        self.assertIn("mailpit.http=serving", self.verifier_source)
         self.assertIn("systemctl show --property=MainPID", self.verifier_source)
         self.assertIn("--healthcheck 127.0.0.1:22080", self.verifier_source)
+        self.assertIn("core-identity-auth-dev-e2e", self.verifier_source)
+        self.assertIn("core-tenant-onboarding-e2e", self.verifier_source)
+        self.assertIn("core.identity_auth_e2e_runner=available", self.verifier_source)
         self.assertIn("http://127.0.0.1:22100/health", self.verifier_source)
         self.assertIn("http://127.0.0.1:22100/health/ready", self.verifier_source)
         self.assertIn('sqlx::query_scalar::<_, i32>("SELECT 1")', self.business_http)
@@ -110,6 +123,66 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         )
         for token in forbidden:
             self.assertNotIn(token, self.verifier_source)
+
+    def test_development_mailpit_is_pinned_loopback_only_and_never_relays(self):
+        self.assertIn(
+            "ghcr.io/axllent/mailpit:v1.33.1@sha256:c95e8356f55b65520e8b7fd4d74d3e2d06e4a83513f639e316b1e592fbd52646",
+            self.mailpit_compose,
+        )
+        self.assertIn('"127.0.0.1:8025:8025"', self.mailpit_compose)
+        self.assertIn('"127.0.0.1:1025:1025"', self.mailpit_compose)
+        self.assertIn("--smtp-auth-accept-any", self.mailpit_compose)
+        self.assertIn("--smtp-auth-allow-insecure", self.mailpit_compose)
+        self.assertNotIn("--smtp-relay-all", self.mailpit_compose)
+        self.assertNotIn("--smtp-relay-matching", self.mailpit_compose)
+        self.assertNotIn("--smtp-forward-config", self.mailpit_compose)
+        self.assertNotIn("ports:\\n      - \"8025:8025\"", self.mailpit_compose)
+
+    def test_manual_identity_and_rf101_e2e_is_explicitly_dev_only_and_guarded(self):
+        self.assertIn('ENSAMBRIA_ENV:-', self.manual_identity_e2e)
+        self.assertNotIn(r"\${", self.manual_identity_e2e)
+        self.assertIn("RUN-DEV-IDENTITY-AUTH-E2E", self.manual_identity_e2e)
+        self.assertIn("RUN-DEV-RF101-E2E", self.manual_identity_e2e)
+        self.assertIn("systemd-run", self.manual_identity_e2e)
+        self.assertIn("--property=Group=ensambria-core-dev", self.manual_identity_e2e)
+        self.assertIn("--property=SupplementaryGroups=ensambria-dev-artifacts", self.manual_identity_e2e)
+        self.assertIn("--property=WorkingDirectory=/opt/apps/ensambria-dev", self.manual_identity_e2e)
+        self.assertIn("core-identity-auth-dev-e2e", self.manual_identity_e2e)
+        self.assertIn("core-tenant-onboarding-e2e", self.manual_identity_e2e)
+        self.assertIn("01a28854-224f-73e6-9638-9c3ccd7a3ec8", self.manual_identity_e2e)
+        self.assertIn("127.0.0.1:8025", self.manual_identity_e2e)
+        self.assertNotIn("staging", self.manual_identity_e2e.lower())
+        shell = subprocess.run(
+            ["bash", "-n", str(self.root / "scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh")],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        self.assertEqual(shell.returncode, 0, shell.stderr)
+
+    def test_development_release_contains_all_core_e2e_binaries(self):
+        expected = (
+            "core",
+            "core-migrate",
+            "core-email-worker",
+            "core-identity-auth-dev-e2e",
+            "core-tenant-onboarding-e2e",
+        )
+        for binary in expected:
+            with self.subTest(binary=binary):
+                self.assertIn(binary, self.deployer)
+                self.assertIn(binary, self.deployment_workflow)
+        self.assertIn(
+            "find core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e",
+            self.deployment_workflow,
+        )
+        self.assertIn(
+            "--directory \"$artifacts\" SHA256SUMS core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e",
+            self.deployment_workflow,
+        )
+        validator = (self.root / "scripts/validate_development_package.py").read_text(encoding="utf-8")
+        for binary in expected:
+            self.assertIn(f'"{binary}"', validator)
 
     def test_verifier_has_valid_bash_syntax(self):
         result = subprocess.run(

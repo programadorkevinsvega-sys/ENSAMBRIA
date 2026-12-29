@@ -13,6 +13,7 @@ secretos por Parameter Store/Secrets Manager y exigiendo TLS/mTLS.
 | PostgreSQL | `postgresql://<rol>:ensambria_dev@127.0.0.1:5433/ensambria_dev` | 5432 |
 | Redis | `redis://127.0.0.1:6380/0` | 6379 |
 | NATS | `nats://127.0.0.1:4223` (monitor `http://127.0.0.1:8223/healthz`) | 4222/8222 |
+| Mailpit | SMTP `127.0.0.1:1025`; bandeja/API `http://127.0.0.1:8025` | 1025/8025 |
 
 Los puertos host son exclusivos de ENSAMBRIA para poder correr a la vez otros
 stacks del mismo host (p. ej. Restaurant OS en 5432/6379/4222/8222).
@@ -62,7 +63,10 @@ ENSAMBRIA_NATS_URL=nats://127.0.0.1:4223
 # Redis claro (solo pruebas/smoke hoy)
 ENSAMBRIA_TEST_REDIS_URL=redis://127.0.0.1:6380/0
 
-# SMTP de desarrollo (solo surte efecto con CORE_EMAIL_WORKER_DATABASE_URL directa)
+# SMTP capturado en Mailpit; nunca se retransmite a destinatarios externos.
+# El bypass solo se acepta con ENSAMBRIA_ENV=development, DB URL directa y
+# host SMTP loopback. No establecer esta variable fuera del servicio DEV.
+CORE_SMTP_ALLOW_INSECURE=1
 CORE_SMTP_HOST=127.0.0.1
 CORE_SMTP_PORT=1025
 CORE_SMTP_USERNAME=dev-user
@@ -97,9 +101,24 @@ CORE_SMTP_FROM_ADDRESS=dev@example.test
 - PLATFORM→CORE: un endpoint `http://` solo se acepta con
   `ENSAMBRIA_DEV_INSECURE_GRPC=1` y host loopback; sin bandera o con host no
   loopback la configuración se rechaza.
-- SMTP: `core-email-worker` usa las variables `CORE_SMTP_*` únicamente cuando
-  corre con URL directa de base; en staging sigue cargando el secreto por el
-  broker.
+- SMTP: el despliegue de desarrollo instala el worker separado
+  `ensambria-core-email-worker-dev.service` y el sink Mailpit de
+  `infra/dev/mailpit/docker-compose.yml`. El worker usa la identidad
+  PostgreSQL `core_email_worker` y entrega solo a Mailpit en loopback. Mailpit
+  captura los mensajes para inspección local; no es un relay de correo externo.
+  `CORE_SMTP_ALLOW_INSECURE=1` solo se acepta con
+  `ENSAMBRIA_ENV=development`, URL directa de PostgreSQL y host SMTP loopback.
+  Fuera de esa combinación se conserva STARTTLS y la ruta existente de secretos
+  por broker. No copiar estas credenciales ni esta excepción a staging/producción.
+
+## E2E manual de identidad y RF-101
+
+El recorrido manual de Fase 1.2 en DEV está documentado en
+[`docs/manual-dev-core-identity-auth-e2e.md`](../../docs/manual-dev-core-identity-auth-e2e.md).
+Utiliza el flujo Register/VerifyEmail de CORE por gRPC y el correo capturado en
+Mailpit; después comprueba el bootstrap RF-101 con esa identidad verificada.
+No ejecuta pruebas contra staging y requiere confirmación explícita porque deja
+una identidad, un tenant y un evento Outbox de evidencia en la base DEV.
 
 ## Qué sigue exigiendo AWS/step-ca/TLS
 
@@ -125,9 +144,10 @@ La verificación posterior consulta los estados systemd, la salud gRPC/DB de COR
 la readiness PostgreSQL de BUSINESS y los tres pools PostgreSQL de PLATFORM con
 `SELECT 1`. El workflow [ENSAMBRIA development verify](../../.github/workflows/development-verify.yml)
 es de solo lectura y también permite verificar manualmente sin desplegar ni
-migrar. No despliega el worker SMTP, el relay Outbox ni el consumidor Inbox; esos procesos quedan fuera
-de este runtime hasta que sus dependencias locales y su aceptación aislada estén
-preparadas.
+migrar. Despliega el worker SMTP de CORE hacia Mailpit para poder ejecutar registro y
+recuperación por email en DEV. El relay Outbox de tenants y el consumidor Inbox
+de PLATFORM siguen fuera del runtime DEV; no deben confundirse con el outbox de
+correo de identidad.
 
 El CD automático de backends a staging está pausado por instrucción del
 propietario. Los entornos staging/producción permanecen separados y conservan

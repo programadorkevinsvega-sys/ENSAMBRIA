@@ -125,6 +125,42 @@ impl SmtpEmailDelivery {
             .build();
         Ok(Self { transport, from })
     }
+
+    /// Plain SMTP is permitted only for the isolated development environment.
+    /// The caller must gate this constructor behind ENSAMBRIA_ENV=development
+    /// and an explicit CORE_SMTP_ALLOW_INSECURE=1 setting. Requiring a loopback
+    /// host here provides a second guard against sending credentials over a
+    /// remote clear-text connection.
+    pub fn new_development_insecure(
+        host: &str,
+        port: u16,
+        username: String,
+        password: String,
+        from_address: &str,
+    ) -> Result<Self, EmailDeliveryError> {
+        let host = host.trim();
+        let loopback = host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback());
+        if !loopback
+            || port == 0
+            || username.is_empty()
+            || password.is_empty()
+            || host.contains("://")
+            || host.bytes().any(|byte| byte.is_ascii_whitespace())
+        {
+            return Err(EmailDeliveryError);
+        }
+        let from = from_address
+            .parse::<Mailbox>()
+            .map_err(|_| EmailDeliveryError)?;
+        let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+            .port(port)
+            .credentials(Credentials::new(username, password))
+            .build();
+        Ok(Self { transport, from })
+    }
 }
 
 impl EmailDelivery for SmtpEmailDelivery {
@@ -1654,6 +1690,53 @@ mod public_base_url_tests {
 #[cfg(test)]
 mod smtp_tests {
     use super::SmtpEmailDelivery;
+
+    #[test]
+    fn development_plaintext_smtp_transport_is_loopback_only() {
+        assert!(
+            SmtpEmailDelivery::new_development_insecure(
+                "127.0.0.1",
+                1025,
+                "dev-user".into(),
+                "dev-pass".into(),
+                "dev@example.test",
+            )
+            .is_ok()
+        );
+        assert!(
+            SmtpEmailDelivery::new_development_insecure(
+                "localhost",
+                1025,
+                "dev-user".into(),
+                "dev-pass".into(),
+                "dev@example.test",
+            )
+            .is_ok()
+        );
+        for host in ["smtp.example.test", "192.0.2.10", "https://127.0.0.1"] {
+            assert!(
+                SmtpEmailDelivery::new_development_insecure(
+                    host,
+                    1025,
+                    "dev-user".into(),
+                    "dev-pass".into(),
+                    "dev@example.test",
+                )
+                .is_err(),
+                "non-loopback or malformed host must be rejected: {host}"
+            );
+        }
+        assert!(
+            SmtpEmailDelivery::new_development_insecure(
+                "127.0.0.1",
+                0,
+                "dev-user".into(),
+                "dev-pass".into(),
+                "dev@example.test",
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn smtp_transport_requires_authenticated_starttls_configuration() {

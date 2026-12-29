@@ -129,21 +129,23 @@ jobs:
           tailscale ssh "$target" "bash -s" <<'REMOTE'
           set -Eeuo pipefail
           base=/home/ubuntu/ensambria-dev-stack/infra/dev
-          for file in postgres/docker-compose.yml redis/docker-compose.yml nats-jetstream/docker-compose.yml; do
+          for file in postgres/docker-compose.yml redis/docker-compose.yml nats-jetstream/docker-compose.yml mailpit/docker-compose.yml; do
             docker compose -f "$base/$file" config --quiet
           done
           docker compose -f "$base/postgres/docker-compose.yml" up -d --wait
           docker compose -f "$base/redis/docker-compose.yml" up -d --wait
           docker compose -f "$base/nats-jetstream/docker-compose.yml" up -d --wait
-          for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev; do
+          docker compose -f "$base/mailpit/docker-compose.yml" up -d --wait
+          for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev ensambria-mailpit-dev; do
             state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}missing-healthcheck{{end}}' "$container")"
             [[ "$state" == 'running healthy' ]] || { printf '%s unhealthy: %s\n' "$container" "$state" >&2; exit 1; }
           done
           docker exec ensambria-postgres-dev pg_isready -U ensambria_dev -d ensambria_dev
           docker exec ensambria-redis-dev redis-cli ping | grep -Fx PONG
           curl --fail --silent --show-error http://127.0.0.1:8223/healthz
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8025/ >/dev/null
           printf '\n'
-          ss -ltn | grep -E '127\.0\.0\.1:(5433|6380|4223|8223)([[:space:]]|$)'
+          ss -ltn | grep -E '127\.0\.0\.1:(5433|6380|4223|8223|1025|8025)([[:space:]]|$)'
           printf 'ENSAMBRIA_INFRA_DEV=healthy\n'
           REMOTE
 
@@ -159,7 +161,7 @@ jobs:
         if: needs.change-classification.outputs.backend_dev_changed == 'true'
         run: >-
           cargo build --locked --release --package ensambria-core
-          --bin core --bin core-migrate
+          --bin core --bin core-migrate --bin core-email-worker --bin core-identity-auth-dev-e2e --bin core-tenant-onboarding-e2e
           --package ensambria-business-runtime --bin business
           --package ensambria-business --bin business-migrate
           --package ensambria-platform --bin platform --bin platform-migrate
@@ -172,7 +174,7 @@ jobs:
           set -Eeuo pipefail
           artifacts="$(mktemp -d "$RUNNER_TEMP/ensambria-dev-artifacts.XXXXXX")"
           trap 'rm -rf -- "$artifacts"' EXIT
-          for binary in core core-migrate business business-migrate platform platform-migrate; do
+          for binary in core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e business business-migrate platform platform-migrate; do
             install -m 0750 "target/x86_64-unknown-linux-musl/release/$binary" "$artifacts/$binary"
           done
           for module in core business platform; do
@@ -184,13 +186,14 @@ jobs:
           done
           (
             cd "$artifacts"
-            find core core-migrate business business-migrate platform platform-migrate \
+            find core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e business business-migrate platform platform-migrate \
               core-migrations business-migrations platform-migrations -type f -print0 \
               | sort -z | xargs -0 sha256sum > SHA256SUMS
           )
           tar --create --gzip --file "$RUNNER_TEMP/ensambria-development.tar.gz" \
-            --directory "$artifacts" SHA256SUMS core core-migrate business business-migrate \
-            platform platform-migrate core-migrations business-migrations platform-migrations
+            --directory "$artifacts" SHA256SUMS core core-migrate core-email-worker core-identity-auth-dev-e2e core-tenant-onboarding-e2e \
+            business business-migrate platform platform-migrate \
+            core-migrations business-migrations platform-migrations
 
       - name: Prepare backend deployment bundle
         if: needs.change-classification.outputs.backend_dev_changed == 'true'
@@ -204,6 +207,7 @@ jobs:
           for unit in \
             backend/core/deployment/ensambria-core-dev.service \
             backend/core/deployment/ensambria-core-dev-migrate.service \
+            backend/core/deployment/ensambria-core-email-worker-dev.service \
             backend/business/deployment/ensambria-business-dev.service \
             backend/business/deployment/ensambria-business-dev-migrate.service \
             backend/platform/deployment/ensambria-platform-dev.service \

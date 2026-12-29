@@ -644,19 +644,19 @@ check_unset_vars() {
 check_unset_vars "${staging_directory}/ensambria-core.service" \
     MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
     ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
-    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_ALLOW_INSECURE
 
 # CORE migrator: must not receive runtime, business or email-worker vars
 check_unset_vars "${staging_directory}/ensambria-core-migrate.service" \
     DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
     ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL \
-    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_ALLOW_INSECURE
 
 # CORE email worker: must not receive runtime or migration database vars
 check_unset_vars "${staging_directory}/ensambria-core-email-worker.service" \
     DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \
     BUSINESS_HTTP_LISTEN_ADDRESS ENSAMBRIA_REDIS_REQUIRED \
-    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_ALLOW_INSECURE
 
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-business.service" \
@@ -665,7 +665,7 @@ grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
 # BUSINESS runtime: must not receive migration or email-worker vars
 check_unset_vars "${staging_directory}/ensambria-business.service" \
     MIGRATIONS_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL \
-    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_ALLOW_INSECURE
 
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-business-migrate.service" \
@@ -675,7 +675,7 @@ grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
 check_unset_vars "${staging_directory}/ensambria-business-migrate.service" \
     DATABASE_URL BUSINESS_DATABASE_URL \
     CORE_EMAIL_WORKER_DATABASE_URL \
-    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM
+    CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_ALLOW_INSECURE
 
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -734,6 +734,7 @@ deployment_managed = {
     "CORE_EMAIL_WORKER_DATABASE_MAX_LIFETIME_MS", "BUSINESS_DATABASE_MAX_CONNECTIONS",
     "CORE_TENANCY_DATABASE_MAX_CONNECTIONS", "CORE_OUTBOX_DATABASE_MAX_CONNECTIONS",
     "CORE_SMTP_HOST", "CORE_SMTP_PORT", "CORE_SMTP_USERNAME", "CORE_SMTP_PASSWORD", "CORE_SMTP_FROM",
+    "CORE_SMTP_ALLOW_INSECURE",
 }
 original = path.read_text(encoding="utf-8")
 lines = []
@@ -802,6 +803,7 @@ for forbidden_variable in \
     CORE_SMTP_USERNAME \
     CORE_SMTP_PASSWORD \
     CORE_SMTP_FROM \
+    CORE_SMTP_ALLOW_INSECURE \
     TLS_CA_BUNDLE \
     TLS_CERT \
     TLS_KEY \

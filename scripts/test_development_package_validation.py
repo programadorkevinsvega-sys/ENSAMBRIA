@@ -13,6 +13,9 @@ from validate_development_package import PackageValidationError, validate
 BINARIES = (
     "core",
     "core-migrate",
+    "core-email-worker",
+    "core-identity-auth-dev-e2e",
+    "core-tenant-onboarding-e2e",
     "business",
     "business-migrate",
     "platform",

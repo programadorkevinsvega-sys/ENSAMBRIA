@@ -21,12 +21,12 @@ readonly PRODUCT_ID=01a28854-224f-73e6-9638-9c3ccd7a3ec8
 [[ -d "$RELEASE" ]] || fail "current development release is missing"
 [[ -r "$ENV_FILE" ]] || fail "CORE development EnvironmentFile is missing"
 [[ -r "$EMAIL_WORKER_ENV_FILE" ]] || fail "CORE email worker EnvironmentFile is missing"
-if grep -q '^CORE_EMAIL_PROVIDER=' "$EMAIL_WORKER_ENV_FILE"; then
-    email_provider="$(sed -n 's/^CORE_EMAIL_PROVIDER=//p' "$EMAIL_WORKER_ENV_FILE")"
+if grep -q '^EMAIL_PROVIDER=' "$EMAIL_WORKER_ENV_FILE"; then
+    email_provider="$(sed -n 's/^EMAIL_PROVIDER=//p' "$EMAIL_WORKER_ENV_FILE")"
 else
     email_provider=smtp
 fi
-[[ "$email_provider" == smtp ]] || fail "Mailpit-based manual identity E2E requires CORE_EMAIL_PROVIDER=smtp; Resend delivery requires a controlled external mailbox"
+[[ "$email_provider" == smtp ]] || fail "Mailpit-based manual identity E2E requires EMAIL_PROVIDER=smtp; Resend delivery requires a controlled external mailbox"
 for binary in core-identity-auth-dev-e2e core-tenant-onboarding-e2e; do
     [[ -x "$RELEASE/$binary" ]] || fail "required DEV E2E binary is missing: $binary"
 done

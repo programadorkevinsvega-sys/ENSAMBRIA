@@ -315,7 +315,7 @@ impl std::fmt::Display for EmailOutboxError {
         f.write_str(match self {
             Self::InvalidBatchSize => "email outbox batch size must be between 1 and 500",
             Self::InvalidPollInterval => "email outbox poll interval must be positive",
-            Self::ProviderMismatch => "email outbox contains pending messages pinned to a different provider; drain the queue before switching CORE_EMAIL_PROVIDER",
+            Self::ProviderMismatch => "email outbox contains pending messages pinned to a different provider; drain the queue before switching EMAIL_PROVIDER",
             Self::Storage => "email outbox persistence operation failed",
         })
     }

@@ -64,8 +64,7 @@ async fn liveness() -> impl IntoResponse {
 async fn readiness(
     State(state): State<Arc<PlatformHttpState>>,
 ) -> Result<impl IntoResponse, HttpError> {
-    let [product_catalog, commercial_policies, saas_subscriptions] =
-        &state.readiness_pools;
+    let [product_catalog, commercial_policies, saas_subscriptions] = &state.readiness_pools;
 
     let (product_ready, commercial_ready, subscriptions_ready) = tokio::join!(
         database_pool_ready(product_catalog),

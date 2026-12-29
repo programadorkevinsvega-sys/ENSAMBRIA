@@ -154,7 +154,7 @@ impl EmailDelivery for FailingEmailDelivery {
         &'a self,
         _message: EmailMessage,
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
-        Box::pin(std::future::ready(Err(EmailDeliveryError)))
+        Box::pin(std::future::ready(Err(EmailDeliveryError::permanent())))
     }
 }
 

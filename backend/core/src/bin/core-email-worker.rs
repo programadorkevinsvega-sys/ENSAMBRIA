@@ -60,6 +60,14 @@ impl EmailDelivery for ConfiguredEmailDelivery {
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
         self.inner.send_with_id(message_id, message)
     }
+
+    fn supports_idempotent_retries(&self) -> bool {
+        self.inner.supports_idempotent_retries()
+    }
+
+    fn provider_name(&self) -> Option<&'static str> {
+        self.inner.provider_name()
+    }
 }
 
 #[derive(Eq, PartialEq, serde::Deserialize)]

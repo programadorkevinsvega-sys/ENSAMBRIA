@@ -221,13 +221,17 @@ traces:
     cases:
       - exact smtp and resend values select the corresponding adapter; missing selector defaults to smtp and any other value fails closed
       - SMTP uses STARTTLS and a provider-specific Secrets Manager secret
-      - Resend uses HTTPS Bearer authentication, bounded response handling and an Idempotency-Key derived from the persisted Outbox UUID
+      - Resend uses HTTPS Bearer authentication, bounded response handling and an Idempotency-Key derived from the persisted Outbox UUID; retries stop before its 24-hour provider idempotency retention expires
+      - SMTP adds a stable RFC Message-ID derived from the Outbox UUID, retries only explicit 4yz negative responses, and permanently suppresses automatic replay after unknown network/timeout outcomes or expired in-flight leases
       - the broker grants smtp and resend secret operations only to the dedicated email-worker UID
       - CORE API, BUSINESS and migration units do not receive the selector or provider credentials
       - deployment preflights the selected secret before applying database migrations
+      - the Outbox pins each row to the first provider; a provider switch is rejected while pending/processing rows remain pinned to another provider
     tests:
       - backend/core/src/bin/core-email-worker.rs provider selection tests
       - backend/core-identity-auth/src/identity_authentication/resend.rs request, header, idempotency and configuration tests
+      - backend/core/tests/email_outbox.rs ambiguous SMTP result and expired in-flight lease no-replay tests
+      - backend/core/tests/email_outbox.rs provider pinning and provider-switch rejection test
       - scripts/test_core_staging_deployment_script.py broker, secret schema, IAM and systemd isolation tests
       - deployment-contract
       - cargo check --locked --workspace --all-targets

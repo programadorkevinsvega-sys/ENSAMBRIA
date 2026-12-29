@@ -52,12 +52,12 @@ impl ResendEmailDelivery {
             || api_key.bytes().any(|byte| byte.is_ascii_whitespace())
             || api_key.to_ascii_lowercase().contains("replace_with")
         {
-            return Err(EmailDeliveryError);
+            return Err(EmailDeliveryError::permanent());
         }
 
         let from = from_address
             .parse::<Mailbox>()
-            .map_err(|_| EmailDeliveryError)?
+            .map_err(|_| EmailDeliveryError::permanent())?
             .to_string();
 
         let connector = HttpsConnectorBuilder::new()
@@ -85,7 +85,7 @@ impl ResendEmailDelivery {
         message
             .recipient
             .parse::<Mailbox>()
-            .map_err(|_| EmailDeliveryError)?;
+            .map_err(|_| EmailDeliveryError::permanent())?;
 
         let payload = ResendEmailRequest {
             from: self.from.clone(),
@@ -93,9 +93,9 @@ impl ResendEmailDelivery {
             subject: message.subject,
             text: message.text_body,
         };
-        let body = serde_json::to_vec(&payload).map_err(|_| EmailDeliveryError)?;
+        let body = serde_json::to_vec(&payload).map_err(|_| EmailDeliveryError::permanent())?;
         let mut authorization = HeaderValue::from_str(&format!("Bearer {}", self.api_key.as_str()))
-            .map_err(|_| EmailDeliveryError)?;
+            .map_err(|_| EmailDeliveryError::permanent())?;
         authorization.set_sensitive(true);
 
         Request::builder()
@@ -108,7 +108,7 @@ impl ResendEmailDelivery {
                 format!("ensambria-core-email-{message_id}"),
             )
             .body(Full::new(Bytes::from(body)))
-            .map_err(|_| EmailDeliveryError)
+            .map_err(|_| EmailDeliveryError::permanent())
     }
 
     async fn send_email(
@@ -122,8 +122,13 @@ impl ResendEmailDelivery {
                 .client
                 .request(request)
                 .await
-                .map_err(|_| EmailDeliveryError)?;
-            let successful = response.status().is_success();
+                // Replaying this exact Outbox key is safe within the provider window.
+                .map_err(|_| EmailDeliveryError::retryable())?;
+            let status = response.status();
+            let successful = status.is_success();
+            let retryable_status = status.is_server_error()
+                || status.as_u16() == 408
+                || status.as_u16() == 429;
             let mut body = response.into_body();
             let mut response_bytes = 0usize;
 
@@ -131,31 +136,41 @@ impl ResendEmailDelivery {
             // reused without allowing an unexpected provider response to grow
             // memory without limit.
             while let Some(frame) = body.frame().await {
-                let frame = frame.map_err(|_| EmailDeliveryError)?;
+                let frame = frame.map_err(|_| EmailDeliveryError::retryable())?;
                 if let Ok(data) = frame.into_data() {
                     response_bytes = response_bytes
                         .checked_add(data.len())
-                        .ok_or(EmailDeliveryError)?;
+                        .ok_or(EmailDeliveryError::retryable())?;
                     if response_bytes > MAX_RESPONSE_BODY_BYTES {
-                        return Err(EmailDeliveryError);
+                        return Err(EmailDeliveryError::retryable());
                     }
                 }
             }
 
             if successful {
                 Ok(())
+            } else if retryable_status {
+                Err(EmailDeliveryError::retryable())
             } else {
-                Err(EmailDeliveryError)
+                Err(EmailDeliveryError::permanent())
             }
         };
 
         timeout(REQUEST_TIMEOUT, exchange)
             .await
-            .map_err(|_| EmailDeliveryError)?
+            .map_err(|_| EmailDeliveryError::retryable())?
     }
 }
 
 impl EmailDelivery for ResendEmailDelivery {
+    fn supports_idempotent_retries(&self) -> bool {
+        true
+    }
+
+    fn provider_name(&self) -> Option<&'static str> {
+        Some("resend")
+    }
+
     fn send<'a>(
         &'a self,
         message: EmailMessage,

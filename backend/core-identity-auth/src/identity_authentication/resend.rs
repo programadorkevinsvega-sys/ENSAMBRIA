@@ -198,10 +198,7 @@ mod tests {
             .expect("request is valid");
 
         assert_eq!(request.method(), http::Method::POST);
-        assert_eq!(
-            request.uri().to_string(),
-            "https://api.resend.com/emails"
-        );
+        assert_eq!(request.uri().to_string(), "https://api.resend.com/emails");
         assert_eq!(
             request
                 .headers()

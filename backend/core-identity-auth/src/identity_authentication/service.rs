@@ -72,6 +72,17 @@ pub trait EmailDelivery: Send + Sync {
         message: EmailMessage,
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>>;
 
+    /// Sends one durable outbox message with its stable identifier.
+    /// Providers may use the identifier for request idempotency; transports that
+    /// do not support it retain the existing at-least-once behavior.
+    fn send_with_id<'a>(
+        &'a self,
+        _message_id: uuid::Uuid,
+        message: EmailMessage,
+    ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
+        self.send(message)
+    }
+
     /// Enqueues a message using the caller's state transaction.
     /// Adapters must opt in explicitly; sending outside the transaction is not a safe fallback.
     fn send_in_transaction<'a>(

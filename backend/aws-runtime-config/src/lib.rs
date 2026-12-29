@@ -248,16 +248,22 @@ pub async fn resolve_postgres_pool_limit(
         .ok_or(SecretError::InvalidPostgresPoolParameter { parameter_name })
 }
 
-/// Resolve the single SMTP secret exposed to the dedicated CORE email-worker UID.
-///
-/// The process never receives AWS credentials. The root-owned local broker
-/// verifies the caller UID and fetches only the environment's fixed SMTP secret.
+/// Resolve the SMTP secret exposed to the dedicated CORE email-worker UID.
 pub async fn resolve_core_smtp_secret() -> Result<String, SecretError> {
+    resolve_core_email_secret("smtp").await
+}
+
+/// Resolve the Resend API secret exposed to the dedicated CORE email-worker UID.
+pub async fn resolve_core_resend_secret() -> Result<String, SecretError> {
+    resolve_core_email_secret("resend").await
+}
+
+async fn resolve_core_email_secret(provider: &'static str) -> Result<String, SecretError> {
     let environment = postgres_environment()?;
-    let secret_name = format!("ensambria/{environment}/core/email/smtp");
+    let secret_name = format!("ensambria/{environment}/core/email/{provider}");
     let broker_result = timeout(POSTGRES_SSM_BROKER_TIMEOUT, async {
         let mut stream = UnixStream::connect(POSTGRES_SSM_BROKER_SOCKET).await?;
-        request_ssm_broker(&mut stream, "secret", &environment, "smtp").await
+        request_ssm_broker(&mut stream, "secret", &environment, provider).await
     })
     .await;
 

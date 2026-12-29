@@ -29,6 +29,8 @@ DATABASE_URL=postgres://core_identity_auth_runtime:ensambria_dev@127.0.0.1:5433/
 CORE_TENANCY_DATABASE_URL=postgres://core_tenancy_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 CORE_OUTBOX_DATABASE_URL=postgres://core_outbox_relay:ensambria_dev@127.0.0.1:5433/ensambria_dev
 CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
+# SMTP/Mailpit o resend (API directa)
+CORE_EMAIL_PROVIDER=smtp
 BUSINESS_DATABASE_URL=postgres://business_establishment_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 PLATFORM_PRODUCT_CATALOG_DATABASE_URL=postgres://platform_product_catalog_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
 PLATFORM_COMMERCIAL_POLICIES_DATABASE_URL=postgres://platform_commercial_policies_runtime:ensambria_dev@127.0.0.1:5433/ensambria_dev
@@ -62,6 +64,9 @@ ENSAMBRIA_NATS_URL=nats://127.0.0.1:4223
 
 # Redis claro (solo pruebas/smoke hoy)
 ENSAMBRIA_TEST_REDIS_URL=redis://127.0.0.1:6380/0
+
+# Transporte seleccionable por el worker DEV. SMTP/Mailpit es el default.
+CORE_EMAIL_PROVIDER=smtp
 
 # SMTP capturado en Mailpit; nunca se retransmite a destinatarios externos.
 # El bypass solo se acepta con ENSAMBRIA_ENV=development, DB URL directa y
@@ -101,15 +106,23 @@ CORE_SMTP_FROM_ADDRESS=dev@example.test
 - PLATFORM→CORE: un endpoint `http://` solo se acepta con
   `ENSAMBRIA_DEV_INSECURE_GRPC=1` y host loopback; sin bandera o con host no
   loopback la configuración se rechaza.
-- SMTP: el despliegue de desarrollo instala el worker separado
-  `ensambria-core-email-worker-dev.service` y el sink Mailpit de
-  `infra/dev/mailpit/docker-compose.yml`. El worker usa la identidad
-  PostgreSQL `core_email_worker` y entrega solo a Mailpit en loopback. Mailpit
-  captura los mensajes para inspección local; no es un relay de correo externo.
+- Correo CORE: el worker separado `ensambria-core-email-worker-dev.service`
+  admite `CORE_EMAIL_PROVIDER=smtp|resend`. DEV usa `smtp` por defecto y
+  captura los mensajes en Mailpit en loopback; Mailpit no retransmite correos
+  externos. El worker usa la identidad PostgreSQL `core_email_worker`.
   `CORE_SMTP_ALLOW_INSECURE=1` solo se acepta con
   `ENSAMBRIA_ENV=development`, URL directa de PostgreSQL y host SMTP loopback.
-  Fuera de esa combinación se conserva STARTTLS y la ruta existente de secretos
-  por broker. No copiar estas credenciales ni esta excepción a staging/producción.
+  Fuera de esa combinación se conserva STARTTLS y la ruta de secretos por
+  broker de staging.
+
+  Para probar Resend API en DEV, establece `CORE_EMAIL_PROVIDER=resend` en
+  `/etc/apps/ensambria/dev/core-email-worker.env`. La API key y el remitente se
+  configuran en el JSON local `/etc/apps/ensambria/dev/core-email-resend.json`,
+  cargado por systemd mediante `LoadCredential`; no se escriben en el env file
+  ni en el repositorio. El archivo es root-only (0600); edítalo con `sudoedit`
+  y reinicia el worker. El E2E manual que lee los mensajes de Mailpit exige
+  `CORE_EMAIL_PROVIDER=smtp`; Resend requiere una bandeja externa controlada.
+  Nunca copiar credenciales DEV a staging/producción.
 
 ## E2E manual de identidad y RF-101
 
@@ -144,8 +157,7 @@ La verificación posterior consulta los estados systemd, la salud gRPC/DB de COR
 la readiness PostgreSQL de BUSINESS y los tres pools PostgreSQL de PLATFORM con
 `SELECT 1`. El workflow [ENSAMBRIA development verify](../../.github/workflows/development-verify.yml)
 es de solo lectura y también permite verificar manualmente sin desplegar ni
-migrar. Despliega el worker SMTP de CORE hacia Mailpit para poder ejecutar registro y
-recuperación por email en DEV. El relay Outbox de tenants y el consumidor Inbox
+migrar. Despliega el worker de correo de CORE; SMTP/Mailpit es el default para el E2E aislado y Resend API puede activarse explícitamente mediante CORE_EMAIL_PROVIDER. El relay Outbox de tenants y el consumidor Inbox
 de PLATFORM siguen fuera del runtime DEV; no deben confundirse con el outbox de
 correo de identidad.
 

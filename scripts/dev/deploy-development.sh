@@ -17,6 +17,10 @@ changed_current=false
 
 fail() { printf 'development deployment failed: %s\n' "$1" >&2; exit 1; }
 
+email_provider="${CORE_EMAIL_PROVIDER-smtp}"
+[[ "$email_provider" == smtp || "$email_provider" == resend ]] \
+    || fail "CORE_EMAIL_PROVIDER must be exactly smtp or resend"
+
 [[ $EUID -eq 0 ]] || fail 'must run as root'
 [[ $release_id =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || fail 'invalid release id'
 [[ $run_migrations == true || $run_migrations == false ]] || fail 'RUN_MIGRATIONS must be true or false'
@@ -132,6 +136,7 @@ write_env migrator.env "ENSAMBRIA_ENV=development
 MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
 RUST_LOG=info"
 write_env core-email-worker.env "ENSAMBRIA_ENV=development
+CORE_EMAIL_PROVIDER=$email_provider
 CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
 CORE_SMTP_HOST=127.0.0.1
 CORE_SMTP_PORT=1025
@@ -140,6 +145,18 @@ CORE_SMTP_PASSWORD=dev-pass
 CORE_SMTP_FROM_ADDRESS=dev@example.test
 CORE_SMTP_ALLOW_INSECURE=1
 RUST_LOG=info"
+
+resend_credential_file="$env_root/core-email-resend.json"
+if [[ ! -e "$resend_credential_file" ]]; then
+    printf '%s\n' '{"api_key":"REPLACE_WITH_DEV_RESEND_API_KEY","from":"no-reply@example.test"}' > "$resend_credential_file"
+    chown root:root "$resend_credential_file"
+    chmod 0600 "$resend_credential_file"
+else
+    [[ -f "$resend_credential_file" && ! -L "$resend_credential_file" ]] \
+        || fail "DEV Resend credential file is invalid"
+    chown root:root "$resend_credential_file"
+    chmod 0600 "$resend_credential_file"
+fi
 
 for unit in \
     ensambria-core-dev.service ensambria-core-dev-migrate.service \

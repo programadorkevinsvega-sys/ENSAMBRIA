@@ -50,11 +50,14 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "business_migrate": "SupplementaryGroups=ensambria-core-artifacts ensambria-core-db-client ensambria-business-db-client",
         }
         for name, service in units.items():
+            self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
             if name == "email_worker":
-                self.assertNotIn("EnvironmentFile=", service)
+                unset_line = next(line for line in service.splitlines() if line.startswith("UnsetEnvironment="))
+                self.assertNotIn("CORE_EMAIL_PROVIDER", unset_line)
                 self.assertIn("Environment=RUST_LOG=info", service)
             else:
-                self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
+                unset_line = next(line for line in service.splitlines() if line.startswith("UnsetEnvironment="))
+                self.assertIn("CORE_EMAIL_PROVIDER", unset_line)
             self.assertIn("Environment=ENSAMBRIA_ENV=staging", service)
             self.assertIn(expected_groups[name], service)
             self.assertNotIn("AWS_PROFILE=", service)
@@ -67,6 +70,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
                 "CORE_EMAIL_WORKER_DATABASE_URL", "CORE_OUTBOX_DATABASE_URL",
                 "TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY",
                 "CORE_SMTP_ALLOW_INSECURE",
+                "CORE_EMAIL_RESEND_API_KEY", "CORE_EMAIL_RESEND_FROM_ADDRESS",
             ):
                 self.assertIn(variable, service)
 
@@ -218,7 +222,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('"TLS_CA_BUNDLE", "TLS_CERT", "TLS_KEY"', self.script_source)
         self.assertIn('secret or PostgreSQL setting must not remain in CORE .env', self.script_source)
 
-    def test_smtp_secret_is_checked_through_uid_scoped_broker_before_migrations(self):
+    def test_selected_email_provider_secret_is_checked_through_uid_scoped_broker_before_migrations(self):
         required_start = self.script_source.index("for required_variable in ")
         forbidden_start = self.script_source.index("for forbidden_variable in ", required_start)
         required_block = self.script_source[required_start:forbidden_start]
@@ -231,6 +235,8 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             "CORE_SMTP_PASSWORD",
             "CORE_SMTP_FROM",
             "CORE_SMTP_ALLOW_INSECURE",
+            "CORE_EMAIL_RESEND_API_KEY",
+            "CORE_EMAIL_RESEND_FROM_ADDRESS",
         ):
             with self.subTest(variable=variable):
                 self.assertNotIn(variable, required_block)
@@ -240,8 +246,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         first_migration = self.script_source.index('systemctl start "$migration_service_name"')
         self.assertLess(preflight, first_migration)
         self.assertIn('env ENSAMBRIA_ENV=staging', self.script_source)
-        self.assertIn('--check-smtp-config', self.script_source)
-        self.assertIn('ensambria/staging/core/email/smtp', self.script_source)
+        self.assertIn('--check-email-config', self.script_source)
+        self.assertIn('CORE_EMAIL_PROVIDER', self.script_source)
+        self.assertIn('[[ "$email_provider" == smtp || "$email_provider" == resend ]]', self.script_source)
+        self.assertIn('provider_secret_name="ensambria/staging/core/email/${email_provider}"', self.script_source)
         self.assertIn("No CORE/BUSINESS migrations or application runtime services were started", self.script_source)
         self.assertNotIn('EnvironmentFile=$environment_file', self.script_source)
 
@@ -249,8 +257,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             Path(__file__).resolve().parents[1]
             / "backend/core/src/bin/core-email-worker.rs"
         ).read_text(encoding="utf-8")
-        self.assertIn('--check-smtp-config', worker_source)
+        self.assertIn('--check-email-config', worker_source)
+        self.assertIn("EmailProvider::parse", worker_source)
         self.assertIn("resolve_core_smtp_secret", worker_source)
+        self.assertIn("resolve_core_resend_secret", worker_source)
         self.assertIn("serde_json::from_str", worker_source)
         self.assertNotIn("SmtpEmailDelivery::from_env()", worker_source)
 
@@ -261,10 +271,10 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn("required_smtp_value", service_source)
         self.assertNotIn("CORE_SMTP_PASSWORD", service_source)
 
-    def test_broker_limits_smtp_secret_to_dedicated_email_worker_identity(self):
+    def test_broker_limits_email_provider_secrets_to_dedicated_email_worker_identity(self):
         self.assertEqual(
             self.helper_module.SECRET_ACCESS,
-            {"ensambria-core-email-worker": {"smtp"}},
+            {"ensambria-core-email-worker": {"smtp", "resend"}},
         )
         self.assertNotIn("core_email_worker", self.helper_module.ROLE_ACCESS["ensambria-core"])
         self.assertEqual(
@@ -299,6 +309,50 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             )
             fetch.assert_called_once_with("staging")
 
+        resend_secret_json = (
+            '{"api_key":"re_test_sending_key","from":"no-reply@example.test"}'
+        )
+        with patch.object(self.helper_module, "aws_cli", return_value={
+            "Name": "ensambria/staging/core/email/resend",
+            "SecretString": resend_secret_json,
+        }) as aws_call:
+            self.assertEqual(self.helper_module.get_resend_secret("staging"), resend_secret_json)
+            aws_call.assert_called_once_with(
+                "secretsmanager", "get-secret-value", "--secret-id",
+                "ensambria/staging/core/email/resend",
+            )
+
+        with patch.object(self.helper_module, "get_resend_secret", return_value=resend_secret_json) as fetch:
+            with self.assertRaises(self.helper_module.BrokerError):
+                self.helper_module.handle_request(
+                    "ensambria-core", "secret", "staging", "resend"
+                )
+            fetch.assert_not_called()
+            self.assertEqual(
+                self.helper_module.handle_request(
+                    "ensambria-core-email-worker", "secret", "staging", "resend"
+                ),
+                resend_secret_json,
+            )
+            fetch.assert_called_once_with("staging")
+
+    def test_resend_secret_rejects_wrong_schema_invalid_key_and_invalid_sender(self):
+        invalid_values = [
+            '{"api_key":"re_test_key","from":"no-reply@example.test","extra":"x"}',
+            '{"api_key":"REPLACE_WITH_KEY","from":"no-reply@example.test"}',
+            '{"api_key":"re_test_key\\nInjected","from":"no-reply@example.test"}',
+            '{"api_key":"","from":"no-reply@example.test"}',
+            '{"api_key":"re_test_key","from":"not-an-email-address"}',
+        ]
+        for invalid in invalid_values:
+            with self.subTest(secret=invalid):
+                with patch.object(self.helper_module, "aws_cli", return_value={
+                    "Name": "ensambria/staging/core/email/resend",
+                    "SecretString": invalid,
+                }):
+                    with self.assertRaises(self.helper_module.BrokerError):
+                        self.helper_module.get_resend_secret("staging")
+
     def test_smtp_secret_rejects_wrong_schema_and_unresolved_placeholders(self):
         invalid_values = [
             '{"host":"REPLACE_WITH_HOST","port":587,"username":"resend",'
@@ -332,6 +386,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertNotIn("input(", provisioner)
         self.assertIn("secretsmanager:GetSecretValue", provisioner)
         self.assertIn("ReadCoreEmailWorkerSmtpSecret", provisioner)
+        self.assertIn("core/email/smtp", provisioner)
         self.assertIn('"Resource": secret_arn', provisioner)
         self.assertIn('"kms:ViaService"', provisioner)
         self.assertIn('"kms:EncryptionContext:SecretARN"', provisioner)
@@ -340,8 +395,28 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertIn('APP_VM_ROLE_ARN', provisioner)
         self.assertIn('the supplied role ARN does not match the IAM role returned by AWS', provisioner)
         self.assertIn("secretsmanager create-secret", provisioner)
+        self.assertIn('"password": password', provisioner)
         self.assertNotIn('"Resource": "*"', provisioner)
         self.assertNotIn("CORE_SMTP_PASSWORD=", provisioner)
+        self.assertNotIn("CORE_EMAIL_RESEND_API_KEY=", provisioner)
+
+    def test_resend_secret_provisioner_uses_hidden_api_key_prompt_and_exact_iam_resource(self):
+        provisioner = (
+            Path(__file__).resolve().parents[1]
+            / "infra/core/provision-core-resend-secret.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("getpass.getpass", provisioner)
+        self.assertIn('os.open("/dev/tty"', provisioner)
+        self.assertIn("Resend sending API key (hidden)", provisioner)
+        self.assertIn("ensambria/${ENSAMBRIA_ENV}/core/email/resend", provisioner)
+        self.assertIn("ReadCoreEmailWorkerResendSecret", provisioner)
+        self.assertIn("secretsmanager:GetSecretValue", provisioner)
+        self.assertIn('"Resource": secret_arn', provisioner)
+        self.assertIn('"kms:ViaService"', provisioner)
+        self.assertIn('"kms:EncryptionContext:SecretARN"', provisioner)
+        self.assertIn("aws iam get-role --role-name", provisioner)
+        self.assertNotIn('"Resource": "*"', provisioner)
+        self.assertNotIn("CORE_EMAIL_RESEND_API_KEY=", provisioner)
 
     def test_service_accounts_use_scoped_root_broker_and_backend_postgres_tls_permissions(self):
         self.assertIn('/root/.aws/config', self.script_source)

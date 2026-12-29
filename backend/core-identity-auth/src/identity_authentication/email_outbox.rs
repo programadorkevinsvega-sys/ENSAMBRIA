@@ -60,16 +60,26 @@ impl EmailDelivery for OutboxEmailDelivery {
     }
 }
 
-/// Runs the worker with an SMTP transport loaded from the UID-authorized AWS secret broker.
+/// Runs the worker with the configured email transport.
+pub async fn run_email_worker<D: EmailDelivery>(
+    pool: PgPool,
+    delivery: D,
+    poll_interval: Duration,
+    batch_size: i64,
+) -> Result<(), EmailOutboxError> {
+    EmailOutboxWorker
+        .run(pool, delivery, poll_interval, batch_size)
+        .await
+}
+
+/// Backwards-compatible SMTP entry point for existing callers.
 pub async fn run_smtp_worker(
     pool: PgPool,
     smtp: SmtpEmailDelivery,
     poll_interval: Duration,
     batch_size: i64,
 ) -> Result<(), EmailOutboxError> {
-    EmailOutboxWorker
-        .run(pool, smtp, poll_interval, batch_size)
-        .await
+    run_email_worker(pool, smtp, poll_interval, batch_size).await
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -112,7 +122,7 @@ impl EmailOutboxWorker {
                 subject,
                 text_body,
             };
-            match delivery.send(message).await {
+            match delivery.send_with_id(id, message).await {
                 Ok(()) => {
                     sqlx::query(
                         "UPDATE core_identity_auth.email_outbox SET status = 'sent', sent_at = clock_timestamp(), locked_until = NULL, last_error = NULL, text_body = '[REDACTED]' WHERE id = $1 AND status = 'processing'",
@@ -127,7 +137,7 @@ impl EmailOutboxWorker {
                     let terminal = attempts >= MAX_ATTEMPTS;
                     let delay_seconds = 30_i64.saturating_mul(1_i64 << attempts.min(10));
                     sqlx::query(
-                        "UPDATE core_identity_auth.email_outbox SET status = CASE WHEN $2 THEN 'dead' ELSE 'pending' END, text_body = CASE WHEN $2 THEN '[REDACTED]' ELSE text_body END, available_at = clock_timestamp() + ($3 * interval '1 second'), locked_until = NULL, last_error = 'smtp delivery failed' WHERE id = $1 AND status = 'processing'",
+                        "UPDATE core_identity_auth.email_outbox SET status = CASE WHEN $2 THEN 'dead' ELSE 'pending' END, text_body = CASE WHEN $2 THEN '[REDACTED]' ELSE text_body END, available_at = clock_timestamp() + ($3 * interval '1 second'), locked_until = NULL, last_error = 'email delivery failed' WHERE id = $1 AND status = 'processing'",
                     )
                     .bind(id)
                     .bind(terminal)

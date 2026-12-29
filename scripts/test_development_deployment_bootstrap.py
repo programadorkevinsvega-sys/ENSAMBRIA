@@ -44,9 +44,25 @@ done"""
         self.assertIn("CORE_SMTP_HOST=127.0.0.1", self.script_source)
         self.assertIn("CORE_SMTP_PORT=1025", self.script_source)
         self.assertIn("CORE_SMTP_ALLOW_INSECURE=1", self.script_source)
+        self.assertIn("CORE_EMAIL_PROVIDER=$email_provider", self.script_source)
+        self.assertIn('email_provider="${CORE_EMAIL_PROVIDER-smtp}"', self.script_source)
+        self.assertIn("resend_credential_file=", self.script_source)
+        self.assertIn("REPLACE_WITH_DEV_RESEND_API_KEY", self.script_source)
+        self.assertIn('chmod 0600 "$resend_credential_file"', self.script_source)
+        self.assertNotIn("CORE_EMAIL_RESEND_API_KEY=", self.script_source)
         self.assertIn("ensambria-mailpit-dev", self.script_source)
         self.assertIn("core-email-worker", self.script_source)
-        self.assertIn("ensambria-core-email-worker-dev.service", self.script_source)
+        worker_unit = (
+            self.repository_root / "backend/core/deployment/ensambria-core-email-worker-dev.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "LoadCredential=resend-secret.json:/etc/apps/ensambria/dev/core-email-resend.json",
+            worker_unit,
+        )
+        e2e_script = (
+            self.repository_root / "scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn('[[ "$email_provider" == smtp ]]', e2e_script)
 
     def test_rollback_disables_worker_when_previous_release_does_not_contain_it(self):
         self.assertIn('if [[ -x "$previous_release/core-email-worker" ]]; then', self.script_source)

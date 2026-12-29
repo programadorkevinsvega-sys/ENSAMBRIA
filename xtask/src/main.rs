@@ -1194,23 +1194,29 @@ fn validate_bff_frontend_inventory(
         (
             "product.bff.beauty-wellness",
             "PRODUCT",
+            "product",
             "apps/bffs/products/beauty-wellness",
             "independent_application",
             &["CORE", "BUSINESS", "PLATFORM"][..],
+            &["ensambria-business", "ensambria-tenant-portal", "ensambria-app"][..],
         ),
         (
             "public.bff.discovery",
             "PUBLIC",
+            "public_discovery",
             "bff-public",
             "independent_application",
             &["PUBLIC"][..],
+            &["ensambria-marketplace", "ensambria-app"][..],
         ),
         (
             "platform.admin.bff",
             "PLATFORM",
+            "platform_admin",
             "backend/platform",
             "integrated_in_platform",
             &["PLATFORM", "CORE", "BUSINESS", "PUBLIC"][..],
+            &["ensambria-platform-admin"][..],
         ),
     ];
     let mut bff_ids = std::collections::BTreeSet::new();
@@ -1263,15 +1269,17 @@ fn validate_bff_frontend_inventory(
             expected_bffs.len()
         ));
     }
-    for (id, owner, path, hosting, contracts) in expected_bffs {
+    for (id, owner, kind, path, hosting, contracts, consumers) in expected_bffs {
         let entry = bffs.iter().find(|entry| inventory_string(entry, "id") == Some(id));
         let Some(entry) = entry else {
             errors.push(format!("canonical BFF inventory is missing {id}"));
             continue;
         };
         if inventory_string(entry, "owner") != Some(owner)
+            || inventory_string(entry, "kind") != Some(kind)
             || inventory_string(entry, "repository_path") != Some(path)
             || inventory_string(entry, "hosting") != Some(hosting)
+            || inventory_string(entry, "transport") != Some("http_openapi")
         {
             errors.push(format!("{id} owner, repository path or hosting differs from the approved ADRs"));
         }
@@ -1280,8 +1288,16 @@ fn validate_bff_frontend_inventory(
             .and_then(serde_json::Value::as_array)
             .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
             .unwrap_or_default();
-        if actual_contracts != contracts {
+        if actual_contracts.as_slice() != contracts {
             errors.push(format!("{id} authorized backend contract list differs from the approved topology"));
+        }
+        let actual_consumers = entry
+            .get("consumers")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
+            .unwrap_or_default();
+        if actual_consumers.as_slice() != consumers {
+            errors.push(format!("{id} consumer list differs from the approved topology"));
         }
     }
 
@@ -1298,7 +1314,7 @@ fn validate_bff_frontend_inventory(
         ("ensambria-app", "Flutter + Dart", &["product.bff.beauty-wellness", "public.bff.discovery"]),
         ("ensambria-marketplace", "React + TypeScript + Next.js", &["public.bff.discovery"]),
         ("ensambria-platform-admin", "React + TypeScript + Next.js", &["platform.admin.bff"]),
-        ("ensambria-corporate", "React + TypeScript + Next.js", &[]),
+        ("ensambria-corporate", "React + TypeScript + Next.js", &[] as &[&str]),
     ];
     let mut frontend_ids = std::collections::BTreeSet::new();
     for frontend in frontends {
@@ -1356,7 +1372,7 @@ fn validate_bff_frontend_inventory(
             .and_then(serde_json::Value::as_array)
             .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
             .unwrap_or_default();
-        if actual_refs != expected_refs {
+        if actual_refs.as_slice() != expected_refs {
             errors.push(format!("{id} BFF mapping differs from ADR-0004/0006"));
         }
     }

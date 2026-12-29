@@ -242,6 +242,9 @@ jobs:
           set -euo pipefail
           bash -n backend/core/deployment/deploy-staging.sh
           bash -n infra/core/provision-core-smtp-secret.sh
+          bash -n scripts/dev/run-plaintext-stack.sh
+          test "$(grep -Fc '  ENSAMBRIA_ENV=development' scripts/dev/run-plaintext-stack.sh)" -eq 2
+          test "$(grep -Fc '  ENSAMBRIA_DEV_INSECURE_GRPC=1' scripts/dev/run-plaintext-stack.sh)" -eq 2
           grep -Fq 'secretsmanager:GetSecretValue' infra/core/provision-core-smtp-secret.sh
           grep -Fq 'ReadCoreEmailWorkerSmtpSecret' infra/core/provision-core-smtp-secret.sh
           grep -Fq 'flock -n 9' backend/core/deployment/deploy-staging.sh
@@ -253,6 +256,17 @@ jobs:
           grep -Fq '/ensambria postgres provision' .github/workflows/postgres-admin.yml
           grep -Fq '/ensambria postgres verify' .github/workflows/postgres-admin.yml
           grep -Fq 'collaborators/$COMMENT_ACTOR/permission' .github/workflows/postgres-admin.yml
+          for unit in \
+            backend/core/deployment/ensambria-core.service \
+            backend/core/deployment/ensambria-core-email-worker.service \
+            backend/core/deployment/ensambria-core-migrate.service \
+            backend/business/deployment/ensambria-business.service \
+            backend/business/deployment/ensambria-business-migrate.service \
+            backend/platform/deployment/ensambria-platform.service \
+            backend/platform/deployment/ensambria-platform-migrate.service; do
+            grep -Eq '^UnsetEnvironment=.*(^|[[:space:]])ENSAMBRIA_DEV_INSECURE_GRPC([[:space:]]|$)' "$unit" \
+              || { echo "$unit must unset ENSAMBRIA_DEV_INSECURE_GRPC" >&2; exit 1; }
+          done
           grep -Fq 'sudo -n -u postgres psql' .github/workflows/postgres-admin.yml
           ! grep -Fq 'crm-postgres' .github/workflows/postgres-admin.yml
           grep -Fq 'pg_has_role' backend/core/deployment/verify-module-ownership.sql

@@ -56,9 +56,9 @@ aprobación explícita del propietario.
 
 **RF-02.** El sistema debe exponer endpoints de health check en cada backend que validen conectividad real con PostgreSQL, Redis y NATS antes de reportar estado saludable. (requerimiento §22 Fase 1.1)
 
-**RF-03.** Cada backend debe inicializar un pool de conexiones PostgreSQL propio por proceso, con credenciales de mínimo privilegio acotadas al schema de ese backend. (requerimiento §16, ADR-0001)
+**RF-03.** Cada módulo propietario de datos debe inicializar su propio pool SQLx y usar su propio usuario PostgreSQL, con grants mínimos acotados a su schema/objetos autorizados, incluso si comparte proceso con otros módulos; solo las contraseñas pueden coincidir. (requerimiento §16, ADR-0001)
 
-**RF-04.** La base de datos PostgreSQL es compartida entre los cuatro backends; cada uno posee su schema, migraciones versionadas y roles/grants independientes, sin acceso cruzado a tablas de otro backend. (requerimiento §16, ADR-0001)
+**RF-04.** La base de datos PostgreSQL es compartida entre los cuatro backends; cada módulo propietario posee su schema, migraciones versionadas, pool SQLx, usuario/rol y grants independientes, sin acceso cruzado a tablas de otro módulo. (requerimiento §16, ADR-0001)
 
 **RF-05.** Todos los IDs canónicos de entidades del sistema deben ser UUID v7; el uso de BIGINT requiere evidencia técnica documentada y nunca debe exponerse en APIs ni eventos. (requerimiento §2.1, ARCHITECTURE_RULES.md)
 
@@ -114,6 +114,12 @@ aprobación explícita del propietario.
 - Los actores semánticos del dominio (titular, representante verificado, administrador, miembro) están definidos en la matriz de dominios CORE; la titularidad no equivale a permiso general. (`docs/arquitectura-dominios.md`, fila "Identidad, titularidad y tenancy"; requerimiento §2.2)
 
 **RF-101.** El alta confirmada de un tenant debe crear la membresía activa del actor creador y asignarle el rol de sistema de titular/administración inicial con los permisos base del catálogo, dentro del scope del tenant, sin conceder permisos globales. *(Fase 1.2)* (requerimiento §2.2 "concede al actor creador la titularidad/administración inicial"; `tenant_roles.is_system` de la migración de tenancy)
+
+**RF-102.** CORE y PLATFORM solo pueden iniciar un listener gRPC sin TLS en `ENSAMBRIA_ENV=development`, con `ENSAMBRIA_DEV_INSECURE_GRPC=1` y enlace IP loopback. En staging y producción, el listener exige certificado de servidor, clave y CA de cliente completos y válidos; configuraciones parciales o inválidas deben fallar durante el arranque. *(Fase 1.2; requerimiento §15 y política de seguridad de servicios)*
+
+**RF-103.** PLATFORM solo puede conectar a CORE por `http://` en development cuando `ENSAMBRIA_DEV_INSECURE_GRPC=1` y el destino es una IP loopback. Las conexiones `https://` deben validar el certificado de servidor y presentar la identidad cliente mTLS configurada. *(Fase 1.2; requerimiento §15)*
+
+**RF-104.** CORE no reporta readiness hasta que `SELECT 1` termine con éxito por separado en los pools PostgreSQL de identidad/autenticación y tenancy. Un fallo de adquisición o consulta en cualquiera deja readiness en estado no disponible; liveness permanece independiente. *(Fase 1.2; requerimiento §22 Fase 1.1, §15)*
 
 ---
 

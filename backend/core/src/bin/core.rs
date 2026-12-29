@@ -118,7 +118,8 @@ async fn run() -> Result<(), Box<dyn Error>> {
         &tenancy_database_url,
         tenancy_max_connections,
     )?;
-    let runtime_configuration = CoreRuntimeConfiguration::from_env()?;
+    let runtime_configuration = CoreRuntimeConfiguration::from_env()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     let pool = database_configuration.connect_lazy();
     let tenancy_pool = tenancy_database_configuration.connect_lazy();
     install_metrics_exporter(runtime_configuration.metrics_listen_address)?;
@@ -133,12 +134,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let (grpc_shutdown_sender, grpc_shutdown_receiver) = watch::channel(false);
     let monitor = tokio::spawn(monitor_database_readiness(
         pool.clone(),
+        tenancy_pool.clone(),
         reporter.clone(),
         runtime_configuration.health_check_interval,
         runtime_configuration.health_check_timeout,
         monitor_shutdown_receiver,
     ));
-    let grpc = match runtime_configuration.grpc {
+    let mut grpc = match runtime_configuration.grpc {
         Some(grpc_configuration) => Some(tokio::spawn(run_core_grpc_server(
             pool.clone(),
             tenancy_pool.clone(),
@@ -178,6 +180,20 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
     tokio::select! {
         result = &mut server => result?,
+        grpc_result = async {
+            if let Some(task) = grpc.as_mut() {
+                Some(task.await)
+            } else {
+                std::future::pending::<Option<Result<Result<(), Box<dyn Error + Send + Sync>>, tokio::task::JoinError>>>().await
+            }
+        } => {
+            return match grpc_result {
+                Some(Ok(Ok(()))) => Err(io::Error::other("CORE gRPC server stopped unexpectedly").into()),
+                Some(Ok(Err(error))) => Err(error),
+                Some(Err(error)) => Err(Box::new(error)),
+                None => unreachable!("the gRPC task branch is pending when gRPC is disabled"),
+            };
+        }
         signal_result = shutdown_signal() => {
             signal_result?;
             reporter.set_service_status(LIVENESS_SERVICE, ServingStatus::NotServing).await;
@@ -260,14 +276,10 @@ async fn run_core_grpc_server(
     let incoming = TcpListenerStream::new(listener);
     let mut server = Server::builder();
     if let Some(files) = tls_files {
-        let server_certificate = std::fs::read(files.server_cert_file)?;
-        let server_key = std::fs::read(files.server_key_file)?;
-        let client_ca_certificate = std::fs::read(files.client_ca_cert_file)?;
-        let tls = ServerTlsConfig::new()
-            .identity(Identity::from_pem(server_certificate, server_key))
-            .client_ca_root(Certificate::from_pem(client_ca_certificate))
-            .client_auth_optional(false);
-        server = server.tls_config(tls)?;
+        let tls = core_server_tls_config(&files)?;
+        server = server
+            .tls_config(tls)
+            .map_err(|_| io::Error::other("CORE gRPC TLS material is invalid"))?;
     } else {
         tracing::warn!(
             event = "core.grpc.dev_plaintext_listener_enabled",
@@ -289,6 +301,23 @@ async fn run_core_grpc_server(
         })
         .await?;
     Ok(())
+}
+
+fn core_server_tls_config(
+    files: &ensambria_core::runtime_config::CoreGrpcTlsFiles,
+) -> Result<ServerTlsConfig, io::Error> {
+    let server_certificate = std::fs::read(&files.server_cert_file).map_err(|_| {
+        io::Error::other("configured CORE gRPC server certificate could not be read")
+    })?;
+    let server_key = std::fs::read(&files.server_key_file)
+        .map_err(|_| io::Error::other("configured CORE gRPC server key could not be read"))?;
+    let client_ca_certificate = std::fs::read(&files.client_ca_cert_file).map_err(|_| {
+        io::Error::other("configured CORE gRPC client CA certificate could not be read")
+    })?;
+    Ok(ServerTlsConfig::new()
+        .identity(Identity::from_pem(server_certificate, server_key))
+        .client_ca_root(Certificate::from_pem(client_ca_certificate))
+        .client_auth_optional(false))
 }
 
 fn health_request_span(request: &http::Request<()>) -> tracing::Span {
@@ -371,5 +400,85 @@ mod tests {
             None
         );
         assert_eq!(parse_trace_id("invalid"), None);
+    }
+}
+
+#[cfg(test)]
+mod tls_tests {
+    use super::core_server_tls_config;
+    use ensambria_core::runtime_config::CoreGrpcTlsFiles;
+    use std::{fs, io, path::PathBuf, process::Command};
+    use tonic::transport::Server;
+
+    struct TemporaryTlsMaterial(PathBuf);
+
+    impl TemporaryTlsMaterial {
+        fn generate() -> Self {
+            let directory = std::env::temp_dir()
+                .join(format!("ensambria-core-tls-test-{}", uuid::Uuid::now_v7()));
+            fs::create_dir(&directory).expect("temporary TLS directory must be created");
+            let certificate = directory.join("service.crt");
+            let key = directory.join("service.key");
+            let status = Command::new("openssl")
+                .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout"])
+                .arg(&key)
+                .arg("-out")
+                .arg(&certificate)
+                .args(["-subj", "/CN=localhost", "-days", "1"])
+                .output()
+                .expect("OpenSSL must be available for ephemeral TLS test material");
+            assert!(
+                status.status.success(),
+                "OpenSSL could not generate test TLS material"
+            );
+            Self(directory)
+        }
+
+        fn files(&self) -> CoreGrpcTlsFiles {
+            let certificate = self.0.join("service.crt");
+            CoreGrpcTlsFiles {
+                server_cert_file: certificate.clone(),
+                server_key_file: self.0.join("service.key"),
+                client_ca_cert_file: certificate,
+            }
+        }
+    }
+
+    impl Drop for TemporaryTlsMaterial {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn complete_valid_tls_material_configures_mandatory_client_authentication() {
+        let material = TemporaryTlsMaterial::generate();
+        let tls = core_server_tls_config(&material.files()).expect("complete TLS files must load");
+
+        Server::builder()
+            .tls_config(tls)
+            .expect("valid certificate, private key and client CA must configure mTLS");
+    }
+
+    #[test]
+    fn invalid_tls_material_fails_closed_without_disclosing_file_contents() {
+        let material = TemporaryTlsMaterial::generate();
+        let files = material.files();
+        fs::write(&files.server_key_file, b"not a private key")
+            .expect("invalid test key must be written");
+        let result = core_server_tls_config(&files).and_then(|tls| {
+            Server::builder()
+                .tls_config(tls)
+                .map(|_| ())
+                .map_err(|_| io::Error::other("CORE gRPC TLS material is invalid"))
+        });
+
+        assert!(result.is_err());
+        assert!(
+            !result
+                .unwrap_err()
+                .to_string()
+                .contains("not a private key")
+        );
     }
 }

@@ -114,7 +114,7 @@ Fórmula:
 
 ```text
 C_total =
-    Σ (réplicas_del_proceso × max_connections_del_pool)
+    Σ (réplicas_que_ejecutan_el_módulo × max_connections_del_pool_del_módulo)
     + conexiones_de_workers
     + migraciones
     + administración
@@ -124,16 +124,20 @@ C_total =
 
 Ejemplo puramente ilustrativo:
 
-| Proceso | Réplicas | Máximo por réplica | Máximo agregado |
+| Módulo propietario/workload | Réplicas que ejecutan el módulo | Máximo por pool y réplica | Máximo agregado |
 | --- | ---: | ---: | ---: |
-| CORE | 1 | 15 | 15 |
-| BUSINESS | 1 | 15 | 15 |
-| PLATFORM | 1 | 8 | 8 |
-| PUBLIC | 1 | 10 | 10 |
+| CORE identity/authentication | 1 | 15 | 15 |
+| CORE tenancy | 1 | 15 | 15 |
+| BUSINESS establishment catalog | 1 | 15 | 15 |
+| PLATFORM product catalog | 1 | 8 | 8 |
+| PLATFORM commercial policies | 1 | 8 | 8 |
+| PLATFORM SaaS subscriptions | 1 | 8 | 8 |
+| PLATFORM tenant onboarding | 1 | 8 | 8 |
+| PUBLIC owner module (futuro) | 1 | 10 | 10 |
 | Workers | 1 | 5 | 5 |
-| **Subtotal** | | | **53** |
+| **Subtotal** | | | **92** |
 
-Este ejemplo no es una recomendación definitiva. Si BUSINESS escala a cuatro réplicas con un pool máximo de 15, su presupuesto pasa a 60 conexiones. El presupuesto debe recalcularse antes de aumentar réplicas o máximos.
+Este ejemplo no es una recomendación definitiva ni representa configuración aprobada. Cada módulo mantiene el límite de su propio pool aunque co-resida con otros módulos. Si BUSINESS escala a cuatro réplicas con un pool máximo de 15, su presupuesto pasa a 60 conexiones; los módulos co-residentes se suman por separado. El presupuesto debe recalcularse antes de aumentar réplicas o máximos.
 
 PostgreSQL también necesita margen para administración, migraciones, observabilidad, tareas operativas y conexiones de emergencia. No configurar la suma de pools al límite absoluto de `max_connections`.
 

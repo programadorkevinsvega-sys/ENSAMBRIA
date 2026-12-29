@@ -1,5 +1,5 @@
 version: 1
-description: "Versioned requirement-to-case-to-test map. SHA and execution results are emitted by CI, never stored here."
+description: "Canonical requirement-to-case-to-test map with SHA-bound PR and merge CI references for verified criteria."
 traces:
   - id: F0.2-ARCH-GATE-01
     requirement: ADR-0012 canonical inventories are loaded once by cargo xtask architecture
@@ -9,7 +9,7 @@ traces:
       - malformed inventory or missing referenced artifact fails the gate
     tests:
       - xtask architecture inventory validation
-    evidence: "PR #96 Repository quality run 52196657111 on 1bb942d44ceab75d0c180ce8477e8b38213bdc79"
+    evidence: "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 run 52382021649 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge commit f8ca762a69ebcd84f8944ecaf954df28021f3026 run 52383207583 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583"
     status: verified
   - id: F0.2-ARCH-GATE-02
     requirement: ADR-0012 inventories cover surfaces, durable events, deployment/runtime and traceability
@@ -21,7 +21,7 @@ traces:
     tests:
       - cargo xtask architecture
       - repository quality workflow
-    evidence: "PR #96 Repository quality run 52196657111 on 1bb942d44ceab75d0c180ce8477e8b38213bdc79"
+    evidence: "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 run 52382021649 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge commit f8ca762a69ebcd84f8944ecaf954df28021f3026 run 52383207583 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583"
     status: verified
   - id: F0.2-ARCH-GATE-03
     requirement: implemented bounded contexts reside in owner crates and consumers use published contracts
@@ -40,8 +40,38 @@ traces:
       - scripts/ci/check-platform-module-isolation.sh and check-platform-onboarding-rls.sh
       - scripts/ci/check-business-module-isolation.sh and check-postgres-ownership-catalog.sql
       - real infra/dev BUSINESS HTTP to CORE gRPC and PostgreSQL smoke
-    evidence: Local checks passed on 2026-12-28 after resetting the authorized infra/dev PostgreSQL volume; CI run bound to exact SHA remains pending
-    blockers:
-      - "PLATFORM implementation/contracts, schemas, migrations, roles and pools are separated locally; offer/product and offer/subscription cross-context FKs are absent. PostgreSQL-real migrations, isolation/RLS, contracts and canonical catalog reconciliation passed locally against the clean infra/dev database."
-      - "BUSINESS no longer depends on the ensambria-core implementation; existing identity/authentication and tenancy routes use typed versioned CORE contracts and gRPC adapters. PLATFORM consumers use those current contracts; xtask rejects obsolete response types. Workspace check, Clippy, complete Rust workspace tests, Buf lint/breaking, architecture checks, Python workflow tests, PostgreSQL/RLS checks and local HTTP→gRPC→PostgreSQL smoke passed. The workflow JetStream HA E2E was not run locally because it starts the three-node CI Compose outside infra/dev. Gitleaks scanned 26 existing-history matches, all generic-key patterns in examples/test fixtures; no findings matched changed or untracked files. Local checks do not replace integration or green CI for the exact SHA. Fase 0 PDLM human review remains pending."
-    status: pending
+    evidence: "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 run 52382021649 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge commit f8ca762a69ebcd84f8944ecaf954df28021f3026 run 52383207583 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583"
+    history: "The local blockers recorded before PR #96 were resolved by the merged implementation and the successful PR/merge CI runs linked above. They are retained in prior repository history, not as current blockers."
+    status: verified
+  - id: F1.2-SEC-C5
+    requirement: PRD RF-102 and RF-103; gRPC plaintext is development-only and staging/production require complete TLS configuration
+    owner: CORE and PLATFORM
+    cases:
+      - development server plaintext requires loopback and explicit development flag
+      - development client plaintext requires development environment, explicit flag, and loopback destination
+      - staging and production reject plaintext even when the flag is accidentally present
+      - partial or malformed TLS configuration fails closed
+      - valid certificate, key, and client CA configure mandatory mTLS
+      - systemd removes the development flag
+      - the infra/dev runner explicitly sets development and the plaintext flag for both CORE and PLATFORM, independent of the invoking shell environment
+    tests:
+      - backend/core/src/runtime_config.rs configuration tests
+      - backend/platform/src/grpc_security.rs listener and client guard tests
+      - CORE and PLATFORM binary tests load valid TLS material and reject invalid keys
+      - backend/core/tests/core_healthcheck.rs startup regression test
+      - backend/platform/tests/grpc_security_startup.rs startup regression test
+      - deployment-contract systemd environment validation
+      - deployment-contract verifies the local plaintext runner's explicit CORE and PLATFORM environment
+    evidence: "Exact PR head accd582c97f362b9aa8b7f5aa591f128ece1f827 CI run 52410625821 passed deployment-contract, rust-workspace-quality, postgres-integration, Redis/NATS HA, security-dependencies, protobuf-contracts, documentation-validation, and repository-quality. The deployment-contract verified bash syntax and explicit development/plaintext variables for both local processes."
+    status: verified
+  - id: F1.2-CORE-C6
+    requirement: PRD RF-104; CORE readiness requires PostgreSQL identity/authentication and tenancy pools to pass SELECT 1 independently
+    owner: CORE
+    cases:
+      - both owner pools available reports ready
+      - failure or acquisition timeout on either owner pool reports not-ready
+      - readiness recovers after connection capacity becomes available
+    tests:
+      - backend/core/tests/postgres_context.rs readiness_database_check tests against isolated PostgreSQL
+    evidence: "Exact PR head f965d37685cb6fefb98371af671158543157e4ea CI run 52406453692 passed postgres-integration with a fresh PostgreSQL service. Five focused CORE readiness tests also passed locally against the separate existing ensambria_pr_security_test database. Broad workspace attempts against persistent local database state had failed in authentication_outbox/postgres_context; the local infra/dev volume was not touched and the temporary database was not reset."
+    status: verified

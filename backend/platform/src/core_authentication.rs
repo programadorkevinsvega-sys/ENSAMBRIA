@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::grpc_security::client_plaintext_is_authorized;
 use ensambria_core_identity_auth_contracts::{
     AuthenticatedIdentity, AuthenticationFailure, GrpcIdentityAuthentication,
     IdentityAuthentication,
@@ -42,19 +43,10 @@ impl CoreAuthenticationClient {
         let endpoint = std::env::var("CORE_GRPC_ENDPOINT")
             .map_err(|_| CoreAuthenticationError::InvalidConfiguration)?;
         if endpoint.starts_with("http://") {
-            if !dev_plaintext_endpoint_is_authorized(&endpoint) {
-                return Err(CoreAuthenticationError::InvalidConfiguration);
-            }
-            let identity = GrpcIdentityAuthentication::connect(&endpoint)
-                .await
-                .map_err(|_| CoreAuthenticationError::Unavailable)?;
-            let tenancy = GrpcTenancyAccess::connect(&endpoint)
-                .await
-                .map_err(|_| CoreAuthenticationError::Unavailable)?;
-            return Ok(Self {
-                identity: Arc::new(identity),
-                tenancy: Arc::new(tenancy),
-            });
+            let environment = std::env::var("ENSAMBRIA_ENV")
+                .map_err(|_| CoreAuthenticationError::InvalidConfiguration)?;
+            let flag = std::env::var("ENSAMBRIA_DEV_INSECURE_GRPC").ok();
+            return Self::connect_plaintext(&endpoint, &environment, flag.as_deref()).await;
         }
         if !endpoint.starts_with("https://") {
             return Err(CoreAuthenticationError::InvalidConfiguration);
@@ -84,6 +76,26 @@ impl CoreAuthenticationClient {
             .await
             .map_err(|_| CoreAuthenticationError::Unavailable)?;
         let tenancy = GrpcTenancyAccess::connect_with_tls(&endpoint, tls)
+            .await
+            .map_err(|_| CoreAuthenticationError::Unavailable)?;
+        Ok(Self {
+            identity: Arc::new(identity),
+            tenancy: Arc::new(tenancy),
+        })
+    }
+
+    async fn connect_plaintext(
+        endpoint: &str,
+        environment: &str,
+        dev_insecure_grpc: Option<&str>,
+    ) -> Result<Self, CoreAuthenticationError> {
+        if !client_plaintext_is_authorized(environment, dev_insecure_grpc, endpoint) {
+            return Err(CoreAuthenticationError::InvalidConfiguration);
+        }
+        let identity = GrpcIdentityAuthentication::connect(endpoint)
+            .await
+            .map_err(|_| CoreAuthenticationError::Unavailable)?;
+        let tenancy = GrpcTenancyAccess::connect(endpoint)
             .await
             .map_err(|_| CoreAuthenticationError::Unavailable)?;
         Ok(Self {
@@ -133,52 +145,64 @@ fn map_tenancy_failure(failure: TenancyFailure) -> CoreAuthenticationError {
         TenancyFailure::Unavailable => CoreAuthenticationError::Unavailable,
     }
 }
-/// Development-only plaintext CORE transport guard.
-///
-/// A plain `http://` endpoint is accepted exclusively when the explicit
-/// development flag is set and the endpoint host is loopback. Staging and
-/// production never define the flag, so mutual TLS remains mandatory there.
-fn dev_plaintext_endpoint_is_authorized(endpoint: &str) -> bool {
-    let flag_enabled = std::env::var("ENSAMBRIA_DEV_INSECURE_GRPC").is_ok_and(|value| value == "1");
-    let host_loopback = endpoint_host_is_loopback(endpoint);
-    flag_enabled && host_loopback
-}
-/// Returns true only if the endpoint uses plain `http://` (never `https://`)
-/// with a loopback host. The function intentionally rejects `https://` even for
-/// loopback: a TLS endpoint uses the mutual-TLS path, not the plaintext dev mode.
-fn endpoint_host_is_loopback(endpoint: &str) -> bool {
-    let Some(authority) = endpoint.strip_prefix("http://") else {
-        return false;
-    };
-    // Bracket-quoted IPv6 `[::1]:port` — extract host without brackets.
-    let host = if let Some(bracketed) = authority.strip_prefix('[') {
-        bracketed.split_once(']').map_or(authority, |pair| pair.0)
-    } else {
-        authority.rsplit_once(':').map_or(authority, |pair| pair.0)
-    };
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-}
 #[cfg(test)]
 mod tests {
-    use super::endpoint_host_is_loopback;
+    use super::{CoreAuthenticationClient, CoreAuthenticationError};
+    use crate::grpc_security::client_plaintext_is_authorized;
+    use tokio::net::TcpListener;
     #[test]
     fn plaintext_endpoint_authorization_accepts_only_loopback_hosts() {
-        for accepted in [
-            "http://127.0.0.1:22081",
-            "http://localhost:22081",
-            "http://[::1]:22081",
+        assert!(client_plaintext_is_authorized(
+            "development",
+            Some("1"),
+            "http://127.0.0.1:22081"
+        ));
+        assert!(client_plaintext_is_authorized(
+            "development",
+            Some("1"),
+            "http://[::1]:22081"
+        ));
+        for (environment, flag, endpoint) in [
+            ("development", None, "http://127.0.0.1:22081"),
+            ("staging", Some("1"), "http://127.0.0.1:22081"),
+            ("production", Some("1"), "http://127.0.0.1:22081"),
+            ("development", Some("1"), "http://10.0.0.5:22081"),
+            ("development", Some("1"), "https://127.0.0.1:22081"),
+            ("development", Some("1"), "http://localhost:22081"),
         ] {
-            assert!(endpoint_host_is_loopback(accepted), "{accepted}");
+            assert!(
+                !client_plaintext_is_authorized(environment, flag, endpoint),
+                "unexpected plaintext authorization for {environment} {endpoint}"
+            );
         }
-        for rejected in [
-            "http://10.0.0.5:22081",
-            "http://postgres.tail4eafc5.ts.net:22081",
-            "https://127.0.0.1:22081",
+    }
+
+    #[tokio::test]
+    async fn client_configuration_rejects_staging_plaintext_before_connecting() {
+        for (environment, flag, endpoint) in [
+            ("staging", Some("1"), "http://127.0.0.1:1"),
+            ("production", Some("1"), "http://127.0.0.1:1"),
+            ("development", None, "http://127.0.0.1:1"),
+            ("development", Some("1"), "http://10.0.0.1:22081"),
         ] {
-            assert!(!endpoint_host_is_loopback(rejected), "{rejected}");
+            assert_eq!(
+                CoreAuthenticationClient::connect_plaintext(endpoint, environment, flag)
+                    .await
+                    .err(),
+                Some(CoreAuthenticationError::InvalidConfiguration)
+            );
         }
+    }
+
+    #[tokio::test]
+    async fn development_loopback_plaintext_opens_both_core_contract_channels() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("test loopback listener must bind");
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let client =
+            CoreAuthenticationClient::connect_plaintext(&endpoint, "development", Some("1")).await;
+
+        assert!(client.is_ok());
     }
 }

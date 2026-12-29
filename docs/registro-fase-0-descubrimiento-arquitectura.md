@@ -931,7 +931,7 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 | 0.7 Interfaces y calidad transversal | ACEPTADA DOCUMENTALMENTE / VERIFICADA | Seis aplicaciones, tecnología, público, BFF/superficie, SEO/OG, accesibilidad, seguridad, privacidad, observabilidad y estrategia k6 están definidos en requerimiento, ADR-0006, modelo de dominios y el inventario actualizado. | No crear aplicaciones, targets, SDKs ni dashboards ficticios en Fase 0. Instrumentación y pruebas se validan al aparecer el runtime/target real. |
 | 0.8 Gobierno GitHub y paridad | VERIFICADA CON RIESGO REMOTO REGISTRADO | Ruleset, CODEOWNERS, workflows y uso SHA-pinned inspeccionados; política remota allowed_actions=all y pinning opcional está documentada/aceptada por el propietario en PR #43. Los checks documentales y quality del SHA actual se ejecutaron en run [52451450716](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52451450716). | Cambiar la política remota requiere decisión/configuración independiente. No convertir un riesgo aceptado en falso requisito de cierre ni ignorar los checks aplicables a cada PR. |
 | 0.9 Revisión de diseños | VERIFICADA; DECISIONES PROPUESTAS DIFERENCIADAS | ADR-0001–0015, ADR-0012/0013 y la revisión PDLM registran qué está aprobado, qué está propuesto y qué decisión requiere owner antes del primer uso. La aprobación documental no se confunde con operación o revisión legal. | Ratificar cuenta/región/proveedores/PKI y otros parámetros operativos en la fase que consuma esos recursos. La revisión legal independiente se conserva como B-04. |
-| 0.10 Acta y aceptación | ACTA PREPARADA; ACEPTACIÓN PENDIENTE | Esta sección reconcilia 0.1–0.9, delimita exclusiones y reúne la evidencia exacta. CRITERIOS.md, ROADMAP.md, docs/ESTADO-AVANCE.md, los inventarios y este registro se actualizan en el mismo cambio. | Solo falta que el propietario acepte explícitamente este corte y SHA. No se autoacepta por PR merge, CI verde ni aprobación de subfases. |
+| 0.10 Acta y aceptación | ACEPTADA FORMALMENTE / VERIFICADA | El acta §14 reconcilia 0.1–0.9 y reúne exclusiones, SHA y evidencia. El propietario aceptó expresamente el acta para el SHA integrado `905aac01b08100b329c97326eda0edf1ad6f1b41` el 2026-12-29; F0-CIERRE-01 y F0.10-ACTA-C1 están VERIFICADOS. | Las aprobaciones legales y de tratamiento/mercado siguen en las fases/alcances propietarios; no reabren el cierre documental/arquitectónico de Fase 0. |
 
 ### Decisiones explícitas para no volver a bloquear Fase 0
 
@@ -943,20 +943,20 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 
 ### Evidencia CI del cambio de reconciliación
 
-**Verificado sobre el head exacto:** PR #106, SHA `ceb177717f4c95f4cadd141ee14dda01673dc62d`, [Repository quality run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414) terminó `success`.
+**Verificado sobre el head exacto:** PR #106, head documental `57a48215da95f0e17a6f8b835912512f5e4bd903`, [Repository quality run 52461334236](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52461334236), intento 2, terminó `success`. La matriz completa aplicable pasó en ese head. El head previo con las pruebas/código `ceb177717f4c95f4cadd141ee14dda01673dc62d` también pasó en [run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414).
 
 Todos los jobs aplicables pasaron: `classify changed files`, `protobuf-contracts`, `deployment-contract`, `rust-workspace-quality` (`cargo fmt`, `cargo check`, `cargo clippy`, `cargo xtask architecture`), `redis-ha-integration`, `documentation-validation`, `postgres-integration`, `nats-jetstream-ha-integration`, `security-dependencies` y el agregado `repository-quality`. `main-push-gate` quedó `SKIPPED` por ser un evento `pull_request`; ese gate de push no aplica a este evento y no se presenta como aprobado.
 
 PostgreSQL verificó migraciones repetidas/rollback, aislamiento CORE/PLATFORM/BUSINESS, RLS, pruebas Rust, recuperación CORE→PLATFORM con JetStream, Outbox/Inbox, permisos efectivos y ownership desde catálogos. Redis verificó Sentinel y Cluster failover con el runtime BUSINESS después del failover; NATS JetStream HA probó la recuperación del clúster de tres nodos. El gate de arquitectura comprobó los inventarios canónicos de BFF/frontend y el guard de F0-CIERRE-01.
 
-La evidencia se vincula al SHA exacto indicado. El PR sigue abierto; la integración en `main` y la aceptación formal de Fase 0 son decisiones separadas.
+La evidencia se vincula a los SHA exactos indicados. PR #106 se integró en `main` como `905aac01b08100b329c97326eda0edf1ad6f1b41`. El CI posterior al merge [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691) terminó `success`: `main-push-gate`, `documentation-validation`, `security-dependencies` y el agregado `repository-quality` pasaron. Las suites completas de Rust/xtask, Protobuf, deployment-contract, PostgreSQL, Redis HA y NATS JetStream HA habían pasado en el head del PR antes de integrar; no se presentan como repetidas en el evento push.
 
-### Acta de salida propuesta — cierre 2026-12-29
+### Acta de salida aceptada — cierre 2026-12-29
 
 **Resultado técnico/documental:** 0.1–0.9 reconciliadas como verificadas/aceptadas en el alcance documental de Fase 0. La topología, los inventarios y las decisiones no presentan brechas documentales pendientes. Los comportamientos runtime, aprobaciones de operación y revisiones profesionales permanecen trazados en las fases/alcances propietarios.
 
-**Estado de fase:** **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**. Fase 0 **ABIERTA — NO ACEPTADA COMO FASE** hasta la decisión explícita del propietario.
+**Estado de fase:** **ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**. El propietario aceptó el acta §14 para el SHA exacto de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`.
 
-**Criterio de cierre:** F0-CIERRE-01 permanece **PENDIENTE** hasta recibir la aceptación explícita del propietario para el SHA exacto y la evidencia CI de este corte. No se presume la aceptación por silencio ni por la integración del PR.
+**Criterio de cierre:** F0-CIERRE-01 está **VERIFICADO**. Se completaron la reconciliación 0.1–0.10, la evidencia CI y la aceptación explícita del propietario para el SHA exacto indicado. El merge y CI no sustituyeron la decisión humana; la decisión expresa quedó registrada el 2026-12-29.
 
-**Aceptación del propietario:** PENDIENTE. La fecha, el SHA aceptado y la declaración se agregarán únicamente después de la decisión explícita del propietario.
+**Aceptación del propietario:** **ACEPTADA** el 2026-12-29. El propietario respondió afirmativamente a la solicitud explícita de aceptación formal de Fase 0, referida al acta §14 y al SHA `905aac01b08100b329c97326eda0edf1ad6f1b41` de `main`. Este registro acredita la aprobación explícita en la conversación del proyecto; no atribuye firma electrónica ni revisión legal profesional.

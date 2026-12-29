@@ -117,8 +117,15 @@ termine correctamente para el SHA de `main`, actualiza PostgreSQL, Redis y NATS
 JetStream cuando cambió `infra/dev/`; compila y despliega CORE, BUSINESS y
 PLATFORM cuando cambió código, contratos, migraciones o configuración de esos
 backends. El despliegue aplica las migraciones empaquetadas contra PostgreSQL de
-desarrollo y verifica los listeners y health checks locales. No despliega el
-worker SMTP, el relay Outbox ni el consumidor Inbox; esos procesos quedan fuera
+desarrollo y verifica los listeners y health checks locales. Si el cambio solo
+modifica código y no archivos de migración, el clasificador pasa
+`RUN_MIGRATIONS=false` y el instalador no invoca los tres migradores. Las
+migraciones se ejecutan cuando cambia un archivo bajo `backend/*/migrations/`.
+La verificación posterior consulta los estados systemd, la salud gRPC/DB de CORE,
+la readiness PostgreSQL de BUSINESS y los tres pools PostgreSQL de PLATFORM con
+`SELECT 1`. El workflow [ENSAMBRIA development verify](../../.github/workflows/development-verify.yml)
+es de solo lectura y también permite verificar manualmente sin desplegar ni
+migrar. No despliega el worker SMTP, el relay Outbox ni el consumidor Inbox; esos procesos quedan fuera
 de este runtime hasta que sus dependencias locales y su aceptación aislada estén
 preparadas.
 

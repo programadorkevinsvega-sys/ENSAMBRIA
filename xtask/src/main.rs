@@ -1247,17 +1247,29 @@ fn validate_bff_frontend_inventory(
                 "BFF {id} must remain not_implemented until its executable app is delivered"
             ));
         }
-        if bff.get("direct_store_access").and_then(serde_json::Value::as_bool) != Some(false) {
+        if bff
+            .get("direct_store_access")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        {
             errors.push(format!("BFF {id} must not access PostgreSQL, Redis or NATS directly"));
         }
-        if bff.get("owns_domain_rules").and_then(serde_json::Value::as_bool) != Some(false) {
+        if bff
+            .get("owns_domain_rules")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        {
             errors.push(format!("BFF {id} must not own backend domain rules"));
         }
         let contracts = bff
             .get("authorized_backend_contracts")
             .and_then(serde_json::Value::as_array);
-        if !contracts.is_some_and(|items| !items.is_empty() && items.iter().all(serde_json::Value::is_string)) {
-            errors.push(format!("BFF {id} must declare authorized backend contracts"));
+        if !contracts.is_some_and(|items| {
+            !items.is_empty() && items.iter().all(serde_json::Value::is_string)
+        }) {
+            errors.push(format!(
+                "BFF {id} must declare authorized backend contracts"
+            ));
         }
         if let Some(reference) = inventory_string(bff, "decision_ref") {
             require_file(root, reference, errors);
@@ -1270,7 +1282,9 @@ fn validate_bff_frontend_inventory(
         ));
     }
     for (id, owner, kind, path, hosting, contracts, consumers) in expected_bffs {
-        let entry = bffs.iter().find(|entry| inventory_string(entry, "id") == Some(id));
+        let entry = bffs
+            .iter()
+            .find(|entry| inventory_string(entry, "id") == Some(id));
         let Some(entry) = entry else {
             errors.push(format!("canonical BFF inventory is missing {id}"));
             continue;
@@ -1281,15 +1295,24 @@ fn validate_bff_frontend_inventory(
             || inventory_string(entry, "hosting") != Some(hosting)
             || inventory_string(entry, "transport") != Some("http_openapi")
         {
-            errors.push(format!("{id} owner, repository path or hosting differs from the approved ADRs"));
+            errors.push(format!(
+                "{id} owner, repository path or hosting differs from the approved ADRs"
+            ));
         }
         let actual_contracts = entry
             .get("authorized_backend_contracts")
             .and_then(serde_json::Value::as_array)
-            .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         if actual_contracts.as_slice() != contracts {
-            errors.push(format!("{id} authorized backend contract list differs from the approved topology"));
+            errors.push(format!(
+                "{id} authorized backend contract list differs from the approved topology"
+            ));
         }
         let actual_consumers = entry
             .get("consumers")
@@ -1297,7 +1320,9 @@ fn validate_bff_frontend_inventory(
             .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
             .unwrap_or_default();
         if actual_consumers.as_slice() != consumers {
-            errors.push(format!("{id} consumer list differs from the approved topology"));
+            errors.push(format!(
+                "{id} consumer list differs from the approved topology"
+            ));
         }
     }
 
@@ -1309,12 +1334,36 @@ fn validate_bff_frontend_inventory(
         return;
     };
     let expected_frontends: [(&str, &str, &[&str]); 6] = [
-        ("ensambria-business", "Flutter + Dart", &["product.bff.beauty-wellness"]),
-        ("ensambria-tenant-portal", "React + TypeScript + Next.js", &["product.bff.beauty-wellness"]),
-        ("ensambria-app", "Flutter + Dart", &["product.bff.beauty-wellness", "public.bff.discovery"]),
-        ("ensambria-marketplace", "React + TypeScript + Next.js", &["public.bff.discovery"]),
-        ("ensambria-platform-admin", "React + TypeScript + Next.js", &["platform.admin.bff"]),
-        ("ensambria-corporate", "React + TypeScript + Next.js", &[] as &[&str]),
+        (
+            "ensambria-business",
+            "Flutter + Dart",
+            &["product.bff.beauty-wellness"],
+        ),
+        (
+            "ensambria-tenant-portal",
+            "React + TypeScript + Next.js",
+            &["product.bff.beauty-wellness"],
+        ),
+        (
+            "ensambria-app",
+            "Flutter + Dart",
+            &["product.bff.beauty-wellness", "public.bff.discovery"],
+        ),
+        (
+            "ensambria-marketplace",
+            "React + TypeScript + Next.js",
+            &["public.bff.discovery"],
+        ),
+        (
+            "ensambria-platform-admin",
+            "React + TypeScript + Next.js",
+            &["platform.admin.bff"],
+        ),
+        (
+            "ensambria-corporate",
+            "React + TypeScript + Next.js",
+            &[] as &[&str],
+        ),
     ];
     let mut frontend_ids = std::collections::BTreeSet::new();
     for frontend in frontends {
@@ -1326,7 +1375,13 @@ fn validate_bff_frontend_inventory(
         if !frontend_ids.insert(id) {
             errors.push(format!("frontend inventory contains duplicate id {id}"));
         }
-        for field in ["technology", "audience", "delivery", "status", "decision_ref"] {
+        for field in [
+            "technology",
+            "audience",
+            "delivery",
+            "status",
+            "decision_ref",
+        ] {
             if inventory_string(frontend, field).is_none() {
                 errors.push(format!("frontend {id} is missing {field}"));
             }
@@ -1336,9 +1391,13 @@ fn validate_bff_frontend_inventory(
                 "frontend {id} must remain not_implemented until its executable app is delivered"
             ));
         }
-        let refs = frontend.get("entry_bffs").and_then(serde_json::Value::as_array);
+        let refs = frontend
+            .get("entry_bffs")
+            .and_then(serde_json::Value::as_array);
         if !refs.is_some_and(|items| items.iter().all(serde_json::Value::is_string)) {
-            errors.push(format!("frontend {id} must declare entry_bffs as a string list"));
+            errors.push(format!(
+                "frontend {id} must declare entry_bffs as a string list"
+            ));
         } else if let Some(refs) = refs {
             for reference in refs.iter().filter_map(serde_json::Value::as_str) {
                 if !bff_ids.contains(reference) {
@@ -1653,7 +1712,9 @@ mod tests {
         validate_bff_frontend_inventory(root, Some(&inventory), &mut errors);
 
         assert!(
-            errors.iter().any(|error| error.contains("BFF product.bff.beauty-wellness must not access")),
+            errors
+                .iter()
+                .any(|error| error.contains("BFF product.bff.beauty-wellness must not access")),
             "{errors:#?}"
         );
     }

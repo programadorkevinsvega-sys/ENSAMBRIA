@@ -23,6 +23,12 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.deployer = (
             self.root / "scripts/dev/deploy-development.sh"
         ).read_text(encoding="utf-8")
+        self.quality_workflow = (
+            self.root / ".github/workflows/repository-quality.yml"
+        ).read_text(encoding="utf-8")
+        self.deployment_workflow = (
+            self.root / ".github/workflows/development-deploy.yml"
+        ).read_text(encoding="utf-8")
 
     def test_platform_has_liveness_and_database_backed_readiness(self):
         self.assertIn('.route("/health/live", get(liveness))', self.platform_http)
@@ -68,6 +74,26 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('sqlx::query_scalar::<_, i32>("SELECT 1")', self.business_http)
         self.assertIn('.route("/health/ready", get(readiness))', self.business_http)
         self.assertIn("readiness_pool: business_pool.clone()", (self.root / "backend/business-runtime/src/main.rs").read_text(encoding="utf-8"))
+
+    def test_main_push_gate_initializes_and_publishes_migration_classification(self):
+        push_gate = self.quality_workflow.split("  main-push-gate:", 1)[1]
+        self.assertIn("backend_migrations_changed=false", push_gate)
+        self.assertIn(
+            "backend/*/migrations/*|backend/*/*migrations*.rs|scripts/check_expand_contract_migrations.py",
+            push_gate,
+        )
+        self.assertIn(
+            'printf \'%s\\n\' "$backend_migrations_changed" > "$RUNNER_TEMP/change-classification/backend_migrations_changed"',
+            push_gate,
+        )
+        self.assertIn(
+            "backend_migrations_changed: ${{ steps.read.outputs.backend_migrations_changed }}",
+            self.deployment_workflow,
+        )
+        self.assertIn(
+            'RUN_MIGRATIONS: ${{ needs.change-classification.outputs.backend_migrations_changed }}',
+            self.deployment_workflow,
+        )
 
     def test_verifier_is_read_only_and_never_runs_migrations_or_restarts_services(self):
         forbidden = (

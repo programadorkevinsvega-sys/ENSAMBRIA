@@ -1,9 +1,10 @@
 # PostgreSQL administrative operations
 
 PostgreSQL role, schema, ownership, membership, and privilege administration is
-separate from application deployment. The normal CORE staging deploy continues
-to deploy application artifacts and run the existing CORE/BUSINESS migrations;
-it never provisions PostgreSQL roles or schemas.
+separate from application deployment. The automatic CORE/BUSINESS staging CD is
+currently paused by owner instruction; the archived workflow never provisioned
+PostgreSQL roles or schemas. Development deployment applies only its packaged
+module migrations against the `infra/dev` PostgreSQL instance.
 
 ## Explicit PR commands
 

@@ -1,0 +1,38 @@
+[Unit]
+Description=ENSAMBRIA CORE development runtime
+After=network-online.target docker.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ensambria-core-dev
+Group=ensambria-core-dev
+SupplementaryGroups=ensambria-dev-artifacts
+WorkingDirectory=/opt/apps/ensambria-dev
+EnvironmentFile=/etc/apps/ensambria/dev/core.env
+Environment=ENSAMBRIA_ENV=development
+Environment=ENSAMBRIA_DEV_INSECURE_GRPC=1
+UnsetEnvironment=CORE_GRPC_SERVER_CERT_FILE CORE_GRPC_SERVER_KEY_FILE CORE_GRPC_CLIENT_CA_CERT_FILE TLS_CA_BUNDLE TLS_CERT TLS_KEY
+ExecStart=/opt/apps/ensambria-dev/current/core
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

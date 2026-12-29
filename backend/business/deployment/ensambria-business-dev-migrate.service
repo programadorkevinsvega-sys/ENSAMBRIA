@@ -1,0 +1,27 @@
+[Unit]
+Description=ENSAMBRIA BUSINESS development migrations
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ensambria-dev-migrator
+Group=ensambria-dev-migrator
+SupplementaryGroups=ensambria-dev-artifacts
+WorkingDirectory=/opt/apps/ensambria-dev/current
+EnvironmentFile=/etc/apps/ensambria/dev/migrator.env
+Environment=ENSAMBRIA_ENV=development
+ExecStart=/opt/apps/ensambria-dev/current/business-migrate /opt/apps/ensambria-dev/current/business-migrations
+TimeoutStartSec=300s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=

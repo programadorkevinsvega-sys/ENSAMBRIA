@@ -15,10 +15,12 @@ Use an expand/contract sequence:
 4. **Contract:** remove obsolete columns, constraints, indexes, or representations
    only in a later, separately reviewed release after the rollback window is closed.
 
-Automatic staging deployment rejects destructive SQL such as DROP, RENAME,
-TRUNCATE, and in-place column type/nullability changes. Do not bypass this guard
-to make a deployment pass. Split the change into compatible expand and later
-contract migrations instead.
+The former automatic CORE/BUSINESS staging workflow rejected destructive SQL
+such as DROP, RENAME, TRUNCATE, and in-place column type/nullability changes.
+That workflow is archived while development is the default deployment target.
+Any future staging deployment must retain this guard. Do not bypass it to make a
+deployment pass. Split the change into compatible expand and later contract
+migrations instead.
 
 The deployment rollback restores application binaries and restarts all runtime
 services. It deliberately does not reverse PostgreSQL migrations: a blind

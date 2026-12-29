@@ -1,4 +1,7 @@
-name: ENSAMBRIA staging deploy
+# Disabled by owner instruction on 2026-12-28 while development deployment is the default.
+# This archived file is not an active GitHub Actions workflow.
+
+name: ENSAMBRIA staging deploy (disabled)
 
 on:
   workflow_run:

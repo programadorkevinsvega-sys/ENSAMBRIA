@@ -52,8 +52,8 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "Reconciled against main base SHA e556ffc562481b113348b307e8e6788e8797e68a; PR branch implementation awaiting its exact CI run."
-    status: implemented
+    evidence: "Current repository inventory and reconciliation validated on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187; documentation-validation, xtask architecture and Repository quality passed in run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.2-TOPOLOGY-C1
     requirement: ADR-0003/0004/0006/0012 topology covers four backends, products, bounded contexts, three BFF boundaries and six frontends without asserting future runtime
     owner: architecture
@@ -66,8 +66,8 @@ traces:
     tests:
       - cargo xtask architecture
       - xtask canonical BFF/frontend inventory tests
-    evidence: "Canonical surfaces inventory and xtask validator added on PR branch from main base e556ffc562481b113348b307e8e6788e8797e68a; exact PR CI pending."
-    status: implemented
+    evidence: "Three BFF boundaries and six frontend mappings are validated by cargo xtask architecture and dedicated positive/negative tests on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187; full applicable CI passed in run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.3-POSTGRES-C1
     requirement: Phase 0.3 verifies PostgreSQL owner/schema/catalog inventory, effective ACLs and memberships, object ownership, FK boundaries and forced RLS for implemented contexts
     owner: data-owners
@@ -78,7 +78,7 @@ traces:
     tests:
       - postgres-integration
       - scripts/ci/check-postgres-ownership-catalog.sql
-    evidence: "Exact main SHA 6f2ab14d6b36d1695e9845669637676195ae8ca6 passed postgres-integration in run 52185176046 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52185176046."
+    evidence: "PostgreSQL catalog/ownership/RLS integration passed on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523; prior exact main evidence is run 52185176046. The claim remains limited to implemented database objects."
     status: verified
   - id: F0.4-PDLM-C1
     requirement: Phase 0.4 produces an initial technical/documental processing inventory, threat model and official-jurisdiction source register with explicit legal limitations and treatment gates
@@ -91,8 +91,8 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "LEGAL_JURISDICTIONS.md refreshed on 2026-12-29 with official sources including Ley 1581, Decreto 1074, Leyes 1480/2439/2444, Ley 2300, Ley 527, Sentencia C-192/26 and DIAN compilations; PR CI pending."
-    status: implemented
+    evidence: "Official Colombian source register and treatment gates passed documentation-validation on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187; full applicable CI passed in run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523. Legal professional review and per-treatment approvals remain separate gates."
+    status: verified
   - id: F0.5-INTEGRATION-C1
     requirement: Phase 0.5 documents owners, contracts, transport, trust boundaries, durable-event chains, failure/recovery and applicability or N/A for each planned integration
     owner: backend-owners
@@ -104,8 +104,8 @@ traces:
       - postgres-integration
       - nats-jetstream-ha-integration
       - cargo xtask architecture
-    evidence: "CORE to PLATFORM PostgreSQL/JetStream evidence in run 52185176046; canonical BFF/frontend mapping and CI validation added on the reconciliation PR."
-    status: implemented
+    evidence: "CORE to PLATFORM PostgreSQL/JetStream recovery evidence is preserved from run 52185176046; the canonical topology and mapping checks passed on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.6-CAPABILITIES-C1
     requirement: Phase 0.6 records C01-C10 ownership, actors/data, boundaries, contracts, dependencies, controls, criteria and approvals
     owner: product-and-domain-owners
@@ -115,8 +115,8 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; current reconciliation links it to the canonical capability matrix. Exact PR CI pending."
-    status: implemented
+    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; current reconciled matrix passed documentation-validation and Repository quality on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.7-INTERFACES-QUALITY-C1
     requirement: Phase 0.7 defines six frontend applications, technologies, audiences, BFF mappings and the applicable SEO, accessibility, security, privacy, observability and k6 strategy
     owner: product-frontend-qa
@@ -127,8 +127,8 @@ traces:
     tests:
       - cargo xtask architecture
       - documentation-validation
-    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; canonical six-frontend registry and BFF mappings added on reconciliation PR."
-    status: implemented
+    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; the canonical six-frontend/BFF registry and quality documentation passed cargo xtask architecture and documentation-validation on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.8-GITHUB-GOV-C1
     requirement: Phase 0.8 verifies effective repository governance, branch protection, workflow pinning and quality evidence while recording accepted remote policy risks
     owner: repository
@@ -139,7 +139,7 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "Exact main SHA e556ffc562481b113348b307e8e6788e8797e68a passed repository-quality/documentation-validation in run 52451450716 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52451450716; remote policy risk remains recorded in ADR-0010."
+    evidence: "Current main SHA e556ffc562481b113348b307e8e6788e8797e68a passed repository-quality/documentation-validation in run 52451450716; PR #106 reconciliation and all applicable quality jobs passed on head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187 in run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523. Remote policy risk remains recorded in ADR-0010."
     status: verified
   - id: F0.9-DECISIONS-C1
     requirement: Phase 0.9 reviews ADR and design decisions, distinguishes accepted versus proposed and assigns ratification to the owner before dependent use
@@ -151,8 +151,8 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "ADR-0001 through ADR-0015 and PDLM review record decisions and approval boundaries; reconciliation PR refreshes cross-document status."
-    status: implemented
+    evidence: "ADR-0001 through ADR-0015 and PDLM review record accepted/proposed decisions and approval boundaries; reconciled status passed documentation-validation and Repository quality on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523."
+    status: verified
   - id: F0.10-ACTA-C1
     requirement: Phase 0.10 publishes a reconciled exit act with exact evidence and requires explicit owner acceptance on an identified SHA
     owner: project-owner
@@ -162,7 +162,7 @@ traces:
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "Exit act proposed in docs/registro-fase-0-descubrimiento-arquitectura.md §14; owner acceptance is intentionally pending."
+    evidence: "Exit act proposed in docs/registro-fase-0-descubrimiento-arquitectura.md §14; the reconciled act and traceability passed documentation-validation on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523; owner acceptance intentionally remains pending."
     status: implemented
   - id: F1.2-SEC-C5
     requirement: PRD RF-102 and RF-103; gRPC plaintext is development-only and staging/production require complete TLS configuration

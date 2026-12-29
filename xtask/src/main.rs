@@ -602,6 +602,17 @@ fn validate_phase0_gate_statuses(
     if !closure.is_some_and(|row| row.contains("**PENDIENTE**")) {
         errors.push("F0-CIERRE-01 must remain PENDIENTE".to_owned());
     }
+    let closure_trace = traces.and_then(|entries| {
+        entries
+            .iter()
+            .find(|entry| inventory_string(entry, "id") == Some("F0-CIERRE-01"))
+    });
+    if !closure_trace.is_some_and(|entry| inventory_string(entry, "status") == Some("pending")) {
+        errors.push(
+            "architecture/traceability.yaml must keep F0-CIERRE-01 pending until owner acceptance"
+                .to_owned(),
+        );
+    }
     if !roadmap.contains("Fase 0 sigue ABIERTA — NO ACEPTADA")
         || !advancement.contains("Fase 0 permanece ABIERTA — NO ACEPTADA")
         || !registry.contains("Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**")
@@ -1792,13 +1803,24 @@ mod tests {
             "F0.2-ARCH-GATE-03",
         ];
         let evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
-        let inventory = serde_json::json!({
-            "traces": ids.iter().map(|id| serde_json::json!({
+        let mut traces = ids
+            .iter()
+            .map(|id| serde_json::json!({
                 "id": id,
                 "status": "verified",
                 "evidence": evidence
-            })).collect::<Vec<_>>()
-        });
+            }))
+            .collect::<Vec<_>>();
+        traces.push(serde_json::json!({
+            "id": "F0-CIERRE-01",
+            "status": "pending",
+            "requirement": "Explicit owner acceptance for the exact verified Phase 0 SHA",
+            "owner": "project-owner",
+            "cases": ["Owner accepts the act after reviewing exact evidence", "Closure stays pending without acceptance"],
+            "tests": ["CI traceability gate", "explicit owner acceptance record"],
+            "evidence": "Awaiting explicit owner acceptance; no acceptance is inferred from CI or merge."
+        }));
+        let inventory = serde_json::json!({ "traces": traces });
         let criteria = format!(
             "{}\n{}\n{}\n| **F0-CIERRE-01** | Cierre | **PENDIENTE** | pendiente |",
             ids.iter()
@@ -1840,6 +1862,31 @@ mod tests {
             errors
                 .iter()
                 .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified"))
+        );
+
+        let mut accepted_trace = inventory.clone();
+        accepted_trace["traces"][3]["status"] = serde_json::Value::String("verified".to_owned());
+        let mut errors = Vec::new();
+        validate_phase0_gate_statuses(
+            Some(&accepted_trace),
+            &criteria,
+            roadmap,
+            advancement,
+            registry,
+            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            &mut errors,
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("F0-CIERRE-01 pending until owner acceptance"))
+                || errors
+                    .iter()
+                    .any(|error| error.contains("F0-CIERRE-01 pending"))
+                || errors
+                    .iter()
+                    .any(|error| error.contains("F0-CIERRE-01 must remain pending")),
+            "{errors:#?}"
         );
 
         let closure_accepted = criteria.replace("**PENDIENTE**", "**VERIFICADO**");

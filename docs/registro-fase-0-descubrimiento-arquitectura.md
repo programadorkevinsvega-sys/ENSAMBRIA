@@ -909,7 +909,6 @@ Por indicación explícita del propietario, los protobuf CORE v1 sin consumidore
 
 La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace04c7f10a340d4c79ae2` (run 52382021649), y el SHA integrado `f8ca762a69ebcd84f8944ecaf954df28021f3026` obtuvo CI PASS en el run 52383207583. F0.2-ARCH-GATE-03 está VERIFICADO. El propietario aprobó el diseño técnico/documental PDLM; Fase 0 permanece ABIERTA — NO ACEPTADA hasta completar los demás criterios y recibir la aceptación formal de fase.
 
-
 ## 14. Reconciliación final de brechas y acta de salida — 2026-12-29
 
 ### Base de revisión
@@ -922,7 +921,7 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 ### Matriz definitiva de salida 0.1–0.10
 
 | Subfase | Estado de salida | Evidencia/decisión reconciliada | Lo que queda fuera de Fase 0 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 0.1 Inventario | VERIFICADA | Inventario del árbol, requisitos, tecnologías, manifests, código, GitHub, CI, despliegue y operación. La inspección actual toma como base el SHA e556ffc562481b113348b307e8e6788e8797e68a; se preserva el inventario original cb64e4f como antecedente histórico. | Mantener referencias en cada cambio; no requiere repetir el descubrimiento completo ni reabrir la subfase. |
 | 0.2 Topología y ownership | VERIFICADA | ADR-0003/0004/0006/0012, modelo de dominios e inventarios concuerdan. PR #96 verifica los gates 01/02/03 (head b41356d42ed60c7d31ace04c7f10a340d4c79ae2, run [52382021649](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649); merge f8ca762a69ebcd84f8944ecaf954df28021f3026, run [52383207583](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583)). Este corte añade en architecture/surfaces.yaml tres BFF aprobados y seis frontends, con mappings conformes a ADR-0004/0006 y estado not_implemented; cargo xtask architecture ahora impone esas invariantes. | Construir cada BFF/frontend en sus fases de implementación. El inventario documental no afirma rutas, binarios, UI, contratos HTTP ni despliegues ejecutables. |
 | 0.3 Datos e infraestructura | VERIFICADA | postgres-integration pasó contra PostgreSQL real en el SHA 6f2ab14d6b36d1695e9845669637676195ae8ca6, run [52185176046](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52185176046): cinco owners, schemas, ACLs, memberships, ownership de objetos, FK, forced RLS, policies dinámicas/estáticas y pruebas negativas. El procedimiento de cutover fue actualizado para reflejar el alcance comprobado. | Nuevos objetos/migraciones deben repetir el gate. No se autoriza traslado de datos ni cutover legacy; contextos futuros no reciben schemas/crates vacíos. |
@@ -946,7 +945,7 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 
 La evidencia de esta misma reconciliación se completará con el head SHA y run CI del PR que materializa esta sección y los gates del inventario BFF/frontend. No se copiarán resultados de un SHA distinto ni se marcará el cambio como verificado antes de que sus checks aplicables pasen.
 
-### Acta de salida propuesta
+### Acta de salida propuesta — cierre 2026-12-29
 
 **Resultado técnico/documental:** 0.1–0.9 reconciliadas como verificadas/aceptadas en el alcance documental de Fase 0. La topología, los inventarios y las decisiones no presentan brechas documentales pendientes. Los comportamientos runtime, aprobaciones de operación y revisiones profesionales permanecen trazados en las fases/alcances propietarios.
 

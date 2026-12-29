@@ -44,6 +44,14 @@ done
 docker exec ensambria-postgres-dev pg_isready -U ensambria_dev -d ensambria_dev >/dev/null
 docker exec ensambria-redis-dev redis-cli ping | grep -Fxq PONG
 
+ensure_system_group() {
+    local group=$1
+    getent group "$group" >/dev/null || groupadd --system "$group"
+}
+
+# The artifact group owns release and environment directories; create it before
+# install(1) resolves the group name.
+ensure_system_group "$artifact_group"
 install -d -o root -g "$artifact_group" -m 0750 "$service_root" "$release_root" "$env_root"
 
 ensure_service_account() {
@@ -53,9 +61,8 @@ ensure_service_account() {
     id -Gn "$account" | tr ' ' '\n' | grep -Fxq "$artifact_group" || usermod -aG "$artifact_group" "$account"
 }
 
-getent group "$artifact_group" >/dev/null || groupadd --system "$artifact_group"
 for account in ensambria-core-dev ensambria-business-dev ensambria-platform-dev ensambria-dev-migrator; do
-    getent group "$account" >/dev/null || groupadd --system "$account"
+    ensure_system_group "$account"
     ensure_service_account "$account"
 done
 

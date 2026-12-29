@@ -162,8 +162,11 @@ for attempt in $(seq 1 30); do
     sleep 2
 done
 for attempt in $(seq 1 30); do
-    if curl --fail --silent --show-error --output /dev/null http://127.0.0.1:22100/health; then break; fi
-    [[ $attempt -lt 30 ]] || fail 'BUSINESS HTTP health did not become ready'
+    if business_readiness=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22100/health/ready 2>/dev/null) \\
+        && [[ $business_readiness == '{"status":"ok"}' ]]; then
+        break
+    fi
+    [[ $attempt -lt 30 ]] || fail 'BUSINESS database-backed readiness did not become ready'
     sleep 2
 done
 for port in 22081 22090 22190; do

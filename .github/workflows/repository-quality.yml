@@ -260,7 +260,7 @@ jobs:
           test ! -e .github/workflows/core-staging-deploy.yml
           test -s .github/disabled-workflows/core-staging-deploy.yml.disabled
           test -s .github/workflows/development-deploy.yml
-          python3 -m unittest discover -s scripts -p 'test_development_package_validation.py'
+          python3 -m unittest discover -s scripts -p 'test_development_*.py'
           for unit in \
             backend/core/deployment/ensambria-core-dev.service \
             backend/core/deployment/ensambria-core-dev-migrate.service \

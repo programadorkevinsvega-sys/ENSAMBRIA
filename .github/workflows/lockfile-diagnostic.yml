@@ -1,0 +1,31 @@
+name: Temporary Cargo lockfile diagnostic
+
+on:
+  push:
+    branches:
+      - diagnostic/email-provider-lockfile
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-lockfile:
+    name: Resolve and print Cargo.lock delta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt
+      - name: Resolve dependencies without --locked and print lockfile delta
+        shell: bash
+        run: |
+          set +e
+          cargo +1.99.1 check --workspace --all-targets
+          cargo_status=$?
+          echo "cargo_check_exit=$cargo_status"
+          echo "===== GENERATED CARGO.LOCK DIFF ====="
+          git diff -- Cargo.lock
+          echo "===== LOCKFILE DIFF STAT ====="
+          git diff --stat -- Cargo.lock
+          exit 0

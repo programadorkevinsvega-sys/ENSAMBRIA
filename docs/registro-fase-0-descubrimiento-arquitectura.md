@@ -943,13 +943,13 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 
 ### Evidencia CI del cambio de reconciliación
 
-**Verificado sobre el mismo corte:** PR #106, head SHA `60cc1da63e2318e5a57ad23f7fb1a0b8aef94187`, [Repository quality run 52457406523](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523) terminó `success`.
+**Verificado sobre el head exacto:** PR #106, SHA `ceb177717f4c95f4cadd141ee14dda01673dc62d`, [Repository quality run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414) terminó `success`.
 
-Los diez jobs aplicables pasaron: `classify changed files`, `protobuf-contracts`, `deployment-contract`, `rust-workspace-quality` (`cargo fmt`, `cargo check`, `cargo clippy`, `cargo xtask architecture`), `redis-ha-integration`, `documentation-validation`, `postgres-integration`, `nats-jetstream-ha-integration`, `security-dependencies` y agregado `repository-quality`. `main-push-gate` quedó `SKIPPED` porque el evento fue `pull_request`; no se declara como aprobado ni era aplicable a ese evento.
+Todos los jobs aplicables pasaron: `classify changed files`, `protobuf-contracts`, `deployment-contract`, `rust-workspace-quality` (`cargo fmt`, `cargo check`, `cargo clippy`, `cargo xtask architecture`), `redis-ha-integration`, `documentation-validation`, `postgres-integration`, `nats-jetstream-ha-integration`, `security-dependencies` y el agregado `repository-quality`. `main-push-gate` quedó `SKIPPED` por ser un evento `pull_request`; ese gate de push no aplica a este evento y no se presenta como aprobado.
 
-La ejecución PostgreSQL verificó migraciones repetidas/rollback, aislamiento CORE/PLATFORM/BUSINESS, RLS, suite Rust contra PostgreSQL, recuperación CORE→PLATFORM con NATS, Outbox/Inbox, permisos efectivos y ownership desde catálogos. Redis HA ejecutó Sentinel y Cluster failover y probó el runtime BUSINESS posterior al failover. El gate de arquitectura comprobó el inventario canónico BFF/frontend y sus mappings.
+PostgreSQL verificó migraciones repetidas/rollback, aislamiento CORE/PLATFORM/BUSINESS, RLS, pruebas Rust, recuperación CORE→PLATFORM con JetStream, Outbox/Inbox, permisos efectivos y ownership desde catálogos. Redis verificó Sentinel y Cluster failover con el runtime BUSINESS después del failover; NATS JetStream HA probó la recuperación del clúster de tres nodos. El gate de arquitectura comprobó los inventarios canónicos de BFF/frontend y el guard de F0-CIERRE-01.
 
-Este SHA verifica los cambios de arquitectura y documentación de esta PR. Los commits posteriores que solo actualizan evidencias/estados se validarán de nuevo mediante los checks correspondientes; no se atribuye esta ejecución a otro SHA.
+La evidencia se vincula al SHA exacto indicado. El PR sigue abierto; la integración en `main` y la aceptación formal de Fase 0 son decisiones separadas.
 
 ### Acta de salida propuesta — cierre 2026-12-29
 

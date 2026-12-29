@@ -28,7 +28,7 @@ impl EmailProvider {
             Some("resend") => Ok(Self::Resend),
             Some(_) => Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "CORE_EMAIL_PROVIDER must be exactly smtp or resend",
+                "EMAIL_PROVIDER must be exactly smtp or resend",
             )),
         }
     }
@@ -350,7 +350,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .into());
     }
 
-    let provider_value = std::env::var("CORE_EMAIL_PROVIDER").ok();
+    let provider_value = std::env::var("EMAIL_PROVIDER").ok();
     let provider = EmailProvider::parse(provider_value.as_deref())?;
 
     // Fetch and validate only the selected provider's secret through the UID

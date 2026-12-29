@@ -49,7 +49,6 @@ jobs:
           docs_only=true
           infra_dev_changed=false
           backend_dev_changed=false
-          backend_migrations_changed=false
           is_documentation_file() {
             case "${1,,}" in
               *.md|*.mdx|*.markdown|*.txt|*.text|*.rst|*.adoc|*.asciidoc) return 0 ;;
@@ -77,14 +76,9 @@ jobs:
           fi
           if (( ${#changed[@]} == 0 )); then docs_only=false; fi
           for path in "${changed[@]}"; do
-            if [[ "$path" == infra/dev/* ]]; then
+            if [[ "$path" == infra/dev/* ]] && ! is_documentation_file "$path"; then
               infra_dev_changed=true
             fi
-            case "$path" in
-              backend/*/migrations/*|backend/*/*migrations*.rs|scripts/check_expand_contract_migrations.py)
-                backend_migrations_changed=true
-                ;;
-            esac
             case "$path" in
               backend/*|crates/*|contracts/*|Cargo.toml|Cargo.lock|scripts/dev/deploy-development.sh|scripts/validate_development_package.py|backend/*/deployment/*-dev.service)
                 backend_dev_changed=true
@@ -1127,6 +1121,7 @@ jobs:
           docs_only=true
           infra_dev_changed=false
           backend_dev_changed=false
+          backend_migrations_changed=false
           is_documentation_file() {
             case "${1,,}" in
               *.md|*.mdx|*.markdown|*.txt|*.text|*.rst|*.adoc|*.asciidoc) return 0 ;;
@@ -1142,6 +1137,11 @@ jobs:
           if (( ${#changed[@]} == 0 )); then docs_only=false; fi
           for path in "${changed[@]}"; do
             if [[ "$path" == infra/dev/* ]] && ! is_documentation_file "$path"; then infra_dev_changed=true; fi
+            case "$path" in
+              backend/*/migrations/*|backend/*/*migrations*.rs|scripts/check_expand_contract_migrations.py)
+                backend_migrations_changed=true
+                ;;
+            esac
             case "$path" in
               backend/*|crates/*|contracts/*|Cargo.toml|Cargo.lock|scripts/dev/deploy-development.sh|scripts/validate_development_package.py|backend/*/deployment/*-dev.service)
                 backend_dev_changed=true

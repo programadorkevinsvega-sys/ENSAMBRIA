@@ -809,7 +809,7 @@ Este corte se refiere al `main` en [`cb64e4f`](https://github.com/programadorkev
 
 El inventario de 0.1 queda actualizado al SHA exacto de `main`; no se solicita aceptación de Fase 0 ni de Fase 1. La revisión técnica formal PDLM y las designaciones técnicas/documentales pendientes deben completarse, pero la revisión de un abogado no detiene la construcción general ni el trabajo independiente: se agenda separadamente después de la implementación técnica y solo mantiene deshabilitado el tratamiento, mercado o comportamiento que requiera una validación previa concreta. Los demás criterios de Fase 0 incluyen reconciliar arquitectura/ADR-0012 y el gate con el árbol real, mejorar la política remota de Actions y reproducir localmente los gates. La Fase 1 además requiere resolver el fallo de migración y obtener evidencia de staging para el SHA que se acepte. La elección de AWS no equivale a ratificar el mapa técnico, aprobar región/costo/ubicación ni desplegar recursos.
 
-## 13. Reconciliación y evidencia base — 2026-12-29
+## 13. Reconciliación y evidencia base — 2026-12-27
 
 ### Alcance y base inspeccionada
 
@@ -841,7 +841,7 @@ Las aceptaciones del 2026-11-18 sí acreditan el diseño documental C01–C10 y 
 
 ### Matriz vigente 0.1–0.10
 
-| Subfase | Estado al 2026-12-29 | Evidencia que existe | Pendiente verificable / owner |
+| Subfase | Estado al 2026-12-28 | Evidencia que existe | Pendiente verificable / owner |
 | --- | --- | --- | --- |
 | 0.1 Inventario | **COMPLETADA COMO INVENTARIO DOCUMENTAL** | Este registro distingue diseño, código, CI, staging y operación; el corte identifica SHA exacto. | Mantener la base y referencias actualizadas al integrar el PR. No implica aceptar la fase. Owner: Arquitectura/Producto y repositorio. |
 | 0.2 Topología y ownership | **VERIFICADA COMO DISEÑO/TOPOLOGÍA DOCUMENTAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | PR #96, head b41356d42ed60c7d31ace04c7f10a340d4c79ae2, Repository quality [run 52382021649](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649); merge f8ca762a69ebcd84f8944ecaf954df28021f3026, CI [run 52383207583](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583). Este corte añade el registro canónico de tres BFF y seis frontends, todos not_implemented, y un gate xtask que comprueba owners, contratos autorizados, mapeo, ausencia de acceso directo a stores y correspondencia con ADR-0004/0006. | Ningún entregable de diseño/topología de Fase 0 queda abierto. La implementación de BFF/frontend sigue en sus fases propietarias; no se atribuye runtime. Owner: Arquitectura y owners de producto/backend. |
@@ -950,7 +950,7 @@ La evidencia de esta misma reconciliación se completará con el head SHA y run 
 
 **Resultado técnico/documental:** 0.1–0.9 reconciliadas como verificadas/aceptadas en el alcance documental de Fase 0. La topología, los inventarios y las decisiones no presentan brechas documentales pendientes. Los comportamientos runtime, aprobaciones de operación y revisiones profesionales permanecen trazados en las fases/alcances propietarios.
 
-**Estado de fase:** **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**.
+**Estado de fase:** **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**. Fase 0 **ABIERTA — NO ACEPTADA COMO FASE** hasta la decisión explícita del propietario.
 
 **Criterio de cierre:** F0-CIERRE-01 permanece **PENDIENTE** hasta recibir la aceptación explícita del propietario para el SHA exacto y la evidencia CI de este corte. No se presume la aceptación por silencio ni por la integración del PR.
 

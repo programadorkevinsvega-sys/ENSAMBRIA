@@ -1,6 +1,6 @@
 # Registro de Fase 0: descubrimiento y arquitectura
 
-- **Estado actual al 2026-12-29:** Fase 0 está **LISTA PARA ACEPTACIÓN FORMAL, pero ABIERTA — NO ACEPTADA COMO FASE** hasta que el propietario registre su aceptación explícita en F0-CIERRE-01.
+- **Estado actual al 2026-12-29:** Fase 0 está **ACEPTADA FORMALMENTE — CERRADA** por aceptación explícita del propietario del acta §14 para el SHA de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`; F0-CIERRE-01 está VERIFICADO.
 - **Corte base inspeccionado:** main SHA e556ffc562481b113348b307e8e6788e8797e68a; el PR de reconciliación vinculará la evidencia nueva a su head y run CI exactos.
 - **Alcance:** Evidencia documental y de gobierno previa a la implementación funcional.
 - **Regla de fase:** Fase 0 documenta arquitectura, ownership, contratos, riesgos, decisiones, controles, criterios y pruebas esperadas. No crea runtime de producto, esquemas activos, migraciones, endpoints, eventos ni integraciones.

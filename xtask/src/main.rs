@@ -711,6 +711,9 @@ fn validate_phase0_gate_statuses(
                 || !ownership.contains("Phase 0 is formally accepted")
                 || !ownership.contains(accepted_main_sha)
                 || !ownership.contains("52464048691")))
+        || (pending_phase
+            && (!ownership.contains("F0-CIERRE-01 remains pending")
+                || !ownership.contains("Fase 0 remains open, not accepted")))
     {
         errors.push("architecture/data-ownership.yaml must agree with verified architecture evidence and the current Phase 0 acceptance state".to_owned());
     }

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -18,11 +18,13 @@ use ensambria_business::service::{BusinessError, BusinessService};
 pub struct ApiState {
     pub auth: Arc<dyn IdentityAuthentication>,
     pub business: BusinessService,
+    pub readiness_pool: sqlx::PgPool,
 }
 
 pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/health/ready", get(readiness))
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/verify-email", post(verify_email))
@@ -43,6 +45,31 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .with_state(state)
 }
 
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+}
+
+async fn readiness(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
+    let ready = matches!(
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&state.readiness_pool),
+        )
+        .await,
+        Ok(Ok(1))
+    );
+
+    if ready {
+        (StatusCode::OK, Json(HealthResponse { status: "ok" })).into_response()
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(HealthResponse { status: "unavailable" }),
+        )
+            .into_response()
+    }
+}
 #[derive(Deserialize)]
 struct RegisterRequest {
     email: String,

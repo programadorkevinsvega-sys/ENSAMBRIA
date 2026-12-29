@@ -24,6 +24,7 @@ Allowed operations:
 
 from __future__ import annotations
 
+from email.utils import parseaddr
 import json
 import os
 import pwd
@@ -66,7 +67,7 @@ CAPACITY_ACCESS: dict[str, set[str]] = {
     "ensambria-core-migrator": set(),
 }
 SECRET_ACCESS: dict[str, set[str]] = {
-    "ensambria-core-email-worker": {"smtp"},
+    "ensambria-core-email-worker": {"smtp", "resend"},
 }
 
 ENVIRONMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$")
@@ -242,6 +243,56 @@ def get_smtp_secret(environment: str) -> str:
     return normalized
 
 
+def get_resend_secret(environment: str) -> str:
+    """Return only the fixed CORE Resend API secret for the authorized email worker."""
+    if not ENVIRONMENT_PATTERN.fullmatch(environment):
+        raise BrokerError("environment name is invalid")
+
+    secret_name = f"ensambria/{environment}/core/email/resend"
+    document = aws_cli(
+        "secretsmanager", "get-secret-value", "--secret-id", secret_name,
+    )
+    if document.get("Name") != secret_name:
+        raise BrokerError("Resend secret response name does not match the requested secret")
+
+    value = document.get("SecretString")
+    if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 8192:
+        raise BrokerError("Resend secret value is empty or exceeds the allowed size")
+    try:
+        secret = json.loads(value)
+    except json.JSONDecodeError as error:
+        raise BrokerError("Resend secret is invalid JSON") from error
+
+    required_fields = {"api_key", "from"}
+    if type(secret) is not dict or set(secret) != required_fields:
+        raise BrokerError("Resend secret does not match the required schema")
+
+    api_key = secret["api_key"]
+    sender = secret["from"]
+    if (
+        not isinstance(api_key, str)
+        or not api_key
+        or api_key != api_key.strip()
+        or any(character.isspace() for character in api_key)
+        or "replace_with" in api_key.casefold()
+    ):
+        raise BrokerError("Resend API key is missing or invalid")
+    if (
+        not isinstance(sender, str)
+        or not sender.strip()
+        or "replace_with" in sender.casefold()
+    ):
+        raise BrokerError("Resend sender address is missing or unresolved")
+    sender_address = parseaddr(sender)[1]
+    if not sender_address or "@" not in sender_address or sender_address.startswith("@") or sender_address.endswith("@"):
+        raise BrokerError("Resend sender address is invalid")
+
+    normalized = json.dumps(secret, separators=(",", ":"), ensure_ascii=True)
+    if len(normalized.encode("utf-8")) > 16 * 1024:
+        raise BrokerError("Resend secret exceeds the broker response size limit")
+    return normalized
+
+
 # ---------------------------------------------------------------------------
 # Authorization: kernel-verified UID via SO_PEERCRED
 # ---------------------------------------------------------------------------
@@ -280,10 +331,12 @@ def handle_request(caller: str, operation: str, environment: str, name: str) -> 
         if name not in CAPACITY_ACCESS[caller]:
             raise BrokerError("service account is not authorized for this pool setting")
         return get_parameter(environment, "String", name)
-    elif operation == "secret" and name == "smtp":
+    elif operation == "secret" and name in {"smtp", "resend"}:
         if name not in SECRET_ACCESS.get(caller, set()):
             raise BrokerError("service account is not authorized for this secret")
-        return get_smtp_secret(environment)
+        if name == "smtp":
+            return get_smtp_secret(environment)
+        return get_resend_secret(environment)
     elif operation == "identity" and name == "check":
         identity = aws_cli("sts", "get-caller-identity")
         if identity.get("Account") != ACCOUNT_ID:

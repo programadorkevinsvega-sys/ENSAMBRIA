@@ -12,6 +12,8 @@ El runner cubre dos tramos vinculados:
 
 La prueba usa el contrato gRPC público de CORE, el Outbox de identidad, el servicio `ensambria-core-email-worker-dev.service`, Mailpit y PostgreSQL DEV con la identidad runtime `core_tenancy_runtime`. Mailpit está publicado solo en loopback y no reenvía correo a destinatarios externos.
 
+Este runner exige `EMAIL_PROVIDER=smtp` porque extrae los tokens de verificación y recuperación desde Mailpit. Si el worker está configurado con `EMAIL_PROVIDER=resend`, el runner aborta antes de crear la identidad; la aceptación de Resend API debe probarse por separado con una bandeja externa controlada y no se considera evidencia de este recorrido con Mailpit.
+
 ## Precondiciones
 
 - El cambio que añade Mailpit, el worker y los runners está integrado en `main` y el workflow `ENSAMBRIA development deploy` terminó correctamente en `vm-ovh`.

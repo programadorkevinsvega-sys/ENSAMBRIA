@@ -41,6 +41,8 @@ const RATE_WINDOW_SECONDS: i32 = 60;
 const RATE_MAX_ATTEMPTS: i32 = 10;
 const RATE_BLOCK_SECONDS: i32 = 300;
 const MFA_RECOVERY_CODE_COUNT: usize = 10;
+const SMTP_DELIVERY_TIMEOUT: Duration = Duration::from_secs(60);
+const SMTP_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct EmailMessage {
     pub recipient: String,
@@ -66,11 +68,79 @@ impl fmt::Debug for EmailMessage {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EmailDeliveryFailure {
+    /// Retrying is safe: SMTP explicitly rejected a 4yz command, or the adapter has a provider-enforced idempotency key.
+    Retryable,
+    /// The provider explicitly rejected the request permanently.
+    Permanent,
+    /// The transport failed without proving whether the provider accepted the message.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EmailDeliveryError {
+    failure: EmailDeliveryFailure,
+}
+
+impl EmailDeliveryError {
+    pub const fn retryable() -> Self {
+        Self {
+            failure: EmailDeliveryFailure::Retryable,
+        }
+    }
+
+    pub const fn permanent() -> Self {
+        Self {
+            failure: EmailDeliveryFailure::Permanent,
+        }
+    }
+
+    pub const fn unknown() -> Self {
+        Self {
+            failure: EmailDeliveryFailure::Unknown,
+        }
+    }
+
+    pub const fn failure(self) -> EmailDeliveryFailure {
+        self.failure
+    }
+}
+
+impl fmt::Display for EmailDeliveryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("transactional email delivery failed")
+    }
+}
+impl Error for EmailDeliveryError {}
+
 pub trait EmailDelivery: Send + Sync {
     fn send<'a>(
         &'a self,
         message: EmailMessage,
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>>;
+
+    /// Sends one durable outbox message with its stable identifier.
+    /// Providers with a documented idempotency API may safely retry the same id.
+    fn send_with_id<'a>(
+        &'a self,
+        _message_id: Uuid,
+        message: EmailMessage,
+    ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
+        self.send(message)
+    }
+
+    /// True only when the provider enforces idempotency for repeated submissions
+    /// with the same durable message id. An RFC Message-ID header alone is not enough.
+    fn supports_idempotent_retries(&self) -> bool {
+        false
+    }
+
+    /// Stable adapter identifier persisted on the Outbox row at first claim.
+    /// Switching the configured provider is blocked until outstanding rows drain.
+    fn provider_name(&self) -> Option<&'static str> {
+        None
+    }
 
     /// Enqueues a message using the caller's state transaction.
     /// Adapters must opt in explicitly; sending outside the transaction is not a safe fallback.
@@ -79,19 +149,9 @@ pub trait EmailDelivery: Send + Sync {
         _connection: &'a mut PgConnection,
         _message: EmailMessage,
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
-        Box::pin(async { Err(EmailDeliveryError) })
+        Box::pin(async { Err(EmailDeliveryError::permanent()) })
     }
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EmailDeliveryError;
-
-impl fmt::Display for EmailDeliveryError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("transactional email delivery failed")
-    }
-}
-impl Error for EmailDeliveryError {}
 
 pub struct SmtpEmailDelivery {
     transport: AsyncSmtpTransport<Tokio1Executor>,
@@ -113,14 +173,15 @@ impl SmtpEmailDelivery {
             || username.is_empty()
             || password.is_empty()
         {
-            return Err(EmailDeliveryError);
+            return Err(EmailDeliveryError::permanent());
         }
         let from = from_address
             .parse::<Mailbox>()
-            .map_err(|_| EmailDeliveryError)?;
+            .map_err(|_| EmailDeliveryError::permanent())?;
         let transport = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host.trim())
-            .map_err(|_| EmailDeliveryError)?
+            .map_err(|_| EmailDeliveryError::permanent())?
             .port(port)
+            .timeout(Some(SMTP_COMMAND_TIMEOUT))
             .credentials(Credentials::new(username, password))
             .build();
         Ok(Self { transport, from })
@@ -150,39 +211,74 @@ impl SmtpEmailDelivery {
             || host.contains("://")
             || host.bytes().any(|byte| byte.is_ascii_whitespace())
         {
-            return Err(EmailDeliveryError);
+            return Err(EmailDeliveryError::permanent());
         }
         let from = from_address
             .parse::<Mailbox>()
-            .map_err(|_| EmailDeliveryError)?;
+            .map_err(|_| EmailDeliveryError::permanent())?;
         let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
             .port(port)
+            .timeout(Some(SMTP_COMMAND_TIMEOUT))
             .credentials(Credentials::new(username, password))
             .build();
         Ok(Self { transport, from })
     }
 }
 
+fn smtp_message_id(message_id: Uuid) -> String {
+    format!("<{message_id}@email.ensambria>")
+}
+
 impl EmailDelivery for SmtpEmailDelivery {
+    fn provider_name(&self) -> Option<&'static str> {
+        Some("smtp")
+    }
+
     fn send<'a>(
         &'a self,
+        message: EmailMessage,
+    ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
+        self.send_with_id(Uuid::now_v7(), message)
+    }
+
+    fn send_with_id<'a>(
+        &'a self,
+        message_id: Uuid,
         message: EmailMessage,
     ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
         Box::pin(async move {
             let recipient = message
                 .recipient
                 .parse::<Mailbox>()
-                .map_err(|_| EmailDeliveryError)?;
+                .map_err(|_| EmailDeliveryError::permanent())?;
             let email = Message::builder()
                 .from(self.from.clone())
                 .to(recipient)
+                // Stable across retries and visible to the SMTP relay/operator.
+                // It is a correlation key, not a claim that SMTP relays deduplicate it.
+                .message_id(Some(smtp_message_id(message_id)))
                 .subject(message.subject)
                 .body(message.text_body)
-                .map_err(|_| EmailDeliveryError)?;
-            self.transport
-                .send(email)
+                .map_err(|_| EmailDeliveryError::permanent())?;
+
+            let result = tokio::time::timeout(SMTP_DELIVERY_TIMEOUT, self.transport.send(email))
                 .await
-                .map_err(|_| EmailDeliveryError)?;
+                // Cancelling an in-flight SMTP transaction may happen after the relay
+                // accepted DATA, so the caller must never automatically replay it.
+                .map_err(|_| EmailDeliveryError::unknown())?;
+
+            result.map_err(|error| {
+                if error.is_transient() {
+                    // SMTP 4yz replies explicitly mean the command was not accepted.
+                    EmailDeliveryError::retryable()
+                } else if error.is_permanent() {
+                    EmailDeliveryError::permanent()
+                } else {
+                    // Socket loss can happen after DATA was accepted.
+                    // Never automatically replay an ambiguous SMTP submission.
+                    EmailDeliveryError::unknown()
+                }
+            })?;
             Ok(())
         })
     }
@@ -1770,5 +1866,21 @@ mod smtp_tests {
             )
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod smtp_idempotency_tests {
+    use super::smtp_message_id;
+    use uuid::Uuid;
+
+    #[test]
+    fn smtp_message_id_is_stable_for_the_persisted_outbox_uuid() {
+        let id = Uuid::parse_str("01942b84-7b5d-7c9f-9d50-3a5f0d92db6f").expect("valid test UUID");
+        assert_eq!(
+            smtp_message_id(id),
+            "<01942b84-7b5d-7c9f-9d50-3a5f0d92db6f@email.ensambria>"
+        );
+        assert_eq!(smtp_message_id(id), smtp_message_id(id));
     }
 }

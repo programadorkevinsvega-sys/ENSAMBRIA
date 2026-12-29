@@ -215,3 +215,42 @@ traces:
       - backend/core/tests/postgres_context.rs readiness_database_check tests against isolated PostgreSQL
     evidence: "Exact PR head f965d37685cb6fefb98371af671158543157e4ea CI run 52406453692 passed postgres-integration with a fresh PostgreSQL service. Five focused CORE readiness tests also passed locally against the separate existing ensambria_pr_security_test database. Broad workspace attempts against persistent local database state had failed in authentication_outbox/postgres_context; the local infra/dev volume was not touched and the temporary database was not reset."
     status: verified
+  - id: F1.2-EMAIL-C7
+    requirement: PRD RF-09 and RF-12; CORE Outbox delivery supports generic SMTP STARTTLS or Resend Email API selected explicitly by EMAIL_PROVIDER
+    owner: CORE and platform security
+    cases:
+      - exact smtp and resend values select the corresponding adapter; missing selector defaults to smtp and any other value fails closed
+      - SMTP uses STARTTLS and a provider-specific Secrets Manager secret
+      - Resend uses HTTPS Bearer authentication, bounded response handling and an Idempotency-Key derived from the persisted Outbox UUID; retries stop before its 24-hour provider idempotency retention expires
+      - Resend HTTP 409 concurrent_idempotent_requests is retryable with the same key; invalid_idempotent_request and unrecognized 409 responses are permanent
+      - SMTP adds a stable RFC Message-ID derived from the Outbox UUID, retries only explicit 4yz negative responses, and permanently suppresses automatic replay after unknown network/timeout outcomes or expired in-flight leases
+      - SMTP commands have a 15-second timeout and a complete send has a 60-second timeout under the 120-second lease; the worker claims one message at a time rather than leasing a serial batch
+      - the broker grants smtp and resend secret operations only to the dedicated email-worker UID
+      - CORE API, BUSINESS and migration units do not receive the selector or provider credentials
+      - deployment preflights the selected secret before applying database migrations
+      - the Outbox pins each row to the first provider; a provider switch is rejected while pending/processing rows remain pinned to another provider
+      - migration 20261229000013 backfills existing pending/processing rows to smtp before the selector can change providers
+    tests:
+      - backend/core/src/bin/core-email-worker.rs provider selection tests
+      - backend/core-identity-auth/src/identity_authentication/resend.rs request, header, idempotency, 409 classification and configuration tests
+      - backend/core/tests/email_outbox.rs ambiguous SMTP result and expired in-flight lease no-replay tests
+      - backend/core/tests/email_outbox.rs provider pinning and provider-switch rejection test
+      - scripts/test_core_staging_deployment_script.py broker, secret schema, IAM and systemd isolation tests
+      - deployment-contract
+      - cargo check --locked --workspace --all-targets
+      - cargo test --locked --workspace
+    evidence: "Pending PR CI and security review; no live provider delivery is claimed"
+    status: pending
+  - id: F1.2-EMAIL-C8
+    requirement: Real controlled-mailbox acceptance for the selected CORE email provider, including delivery, retry, Outbox state and secret non-disclosure
+    owner: CORE and operations
+    cases:
+      - provision the selected provider secret with the existing app-principal role and least-privilege ARN
+      - deliver a verification or recovery email to a controlled mailbox and verify the expected content and link lifecycle
+      - exercise a controlled transient failure and confirm retry behavior without exposing API keys or message bodies in logs
+      - use Mailpit only for the SMTP development E2E; use a controlled external mailbox for Resend API
+    tests:
+      - scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh for the Mailpit path
+      - controlled provider acceptance run recorded with selected provider and exact deployment SHA
+    evidence: "Pending provider secret provisioning and controlled mailbox execution"
+    status: pending

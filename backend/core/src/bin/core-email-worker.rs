@@ -1,15 +1,103 @@
-use std::{error::Error, time::Duration};
+use std::{error::Error, future::Future, path::Path, pin::Pin, time::Duration};
 
 use ensambria_aws_runtime_config::{
-    resolve_core_smtp_secret, resolve_postgres_pool_limit, resolve_postgres_url_for_role,
+    resolve_core_resend_secret, resolve_core_smtp_secret, resolve_postgres_pool_limit,
+    resolve_postgres_url_for_role,
 };
 use ensambria_core::{
-    identity_authentication::{email_outbox::run_smtp_worker, service::SmtpEmailDelivery},
+    identity_authentication::{
+        email_outbox::run_email_worker,
+        resend::ResendEmailDelivery,
+        service::{EmailDelivery, EmailDeliveryError, EmailMessage, SmtpEmailDelivery},
+    },
     observability::initialize_tracing,
     postgres::PgDatabaseConfiguration,
 };
+use uuid::Uuid;
 
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EmailProvider {
+    Smtp,
+    Resend,
+}
+
+impl EmailProvider {
+    fn parse(value: Option<&str>) -> Result<Self, std::io::Error> {
+        match value {
+            None | Some("smtp") => Ok(Self::Smtp),
+            Some("resend") => Ok(Self::Resend),
+            Some(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "EMAIL_PROVIDER must be exactly smtp or resend",
+            )),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Smtp => "smtp",
+            Self::Resend => "resend",
+        }
+    }
+}
+
+struct ConfiguredEmailDelivery {
+    inner: Box<dyn EmailDelivery>,
+}
+
+impl EmailDelivery for ConfiguredEmailDelivery {
+    fn send<'a>(
+        &'a self,
+        message: EmailMessage,
+    ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
+        self.inner.send(message)
+    }
+
+    fn send_with_id<'a>(
+        &'a self,
+        message_id: Uuid,
+        message: EmailMessage,
+    ) -> Pin<Box<dyn Future<Output = Result<(), EmailDeliveryError>> + Send + 'a>> {
+        self.inner.send_with_id(message_id, message)
+    }
+
+    fn supports_idempotent_retries(&self) -> bool {
+        self.inner.supports_idempotent_retries()
+    }
+
+    fn provider_name(&self) -> Option<&'static str> {
+        self.inner.provider_name()
+    }
+}
+
+#[derive(Eq, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResendSecret {
+    api_key: String,
+    #[serde(rename = "from")]
+    from_address: String,
+}
+
+impl std::fmt::Debug for ResendSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ResendSecret")
+            .field("api_key", &"[REDACTED]")
+            .field("from_address", &self.from_address)
+            .finish()
+    }
+}
+
+fn parse_resend_secret(secret_json: &str) -> Result<ResendSecret, std::io::Error> {
+    serde_json::from_str::<ResendSecret>(secret_json).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "CORE Resend secret is missing, invalid, or does not match its schema",
+        )
+    })
+}
+
+#[derive(Eq, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SmtpSecret {
     host: String,
@@ -19,6 +107,20 @@ struct SmtpSecret {
     #[serde(rename = "from")]
     from_address: String,
 }
+
+impl std::fmt::Debug for SmtpSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SmtpSecret")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .field("from_address", &self.from_address)
+            .finish()
+    }
+}
+
 /// Development-only SMTP override, accepted exclusively while the worker runs
 /// with a direct database URL — the same CI/test injection condition that
 /// already gates the PostgreSQL pool override. Staging systemd units never set
@@ -184,12 +286,62 @@ async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
         .into()
     })
 }
+fn load_development_resend_secret() -> Result<ResendSecret, Box<dyn Error>> {
+    let directory = std::env::var_os("CREDENTIALS_DIRECTORY").ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "development Resend systemd credential directory is unavailable",
+        )
+    })?;
+    let path = Path::new(&directory).join("resend-secret.json");
+    let secret_json = std::fs::read_to_string(path)?;
+    Ok(parse_resend_secret(&secret_json)?)
+}
+
+async fn load_resend_delivery() -> Result<ResendEmailDelivery, Box<dyn Error>> {
+    let secret = if dev_direct_url_override_is_active() {
+        let secret = load_development_resend_secret()?;
+        tracing::warn!(
+            event = "core.email.dev_env_override_enabled",
+            component = "backend-core-email-worker",
+            operation = "resend.load",
+            result = "development_only_credentials_loaded"
+        );
+        secret
+    } else {
+        let secret_json = resolve_core_resend_secret().await?;
+        parse_resend_secret(&secret_json)?
+    };
+
+    ResendEmailDelivery::new(secret.api_key, &secret.from_address).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "CORE Resend configuration is invalid",
+        )
+        .into()
+    })
+}
+
+async fn load_email_delivery(
+    provider: EmailProvider,
+) -> Result<ConfiguredEmailDelivery, Box<dyn Error>> {
+    let inner: Box<dyn EmailDelivery> = match provider {
+        EmailProvider::Smtp => Box::new(load_smtp_delivery().await?),
+        EmailProvider::Resend => Box::new(load_resend_delivery().await?),
+    };
+    Ok(ConfiguredEmailDelivery { inner })
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     initialize_tracing()?;
 
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
-    let check_only = arguments.len() == 1 && arguments[0] == "--check-smtp-config";
+    let check_only = arguments.len() == 1
+        && matches!(
+            arguments[0].as_str(),
+            "--check-email-config" | "--check-smtp-config"
+        );
     if !arguments.is_empty() && !check_only {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -198,11 +350,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .into());
     }
 
-    // The broker validates the worker UID and returns only the fixed SMTP secret.
-    // Validate it before contacting PostgreSQL or applying deployment migrations.
-    let smtp = load_smtp_delivery().await?;
+    let provider_value = std::env::var("EMAIL_PROVIDER").ok();
+    let provider = EmailProvider::parse(provider_value.as_deref())?;
+
+    // Fetch and validate only the selected provider's secret through the UID
+    // broker before contacting PostgreSQL or applying deployment migrations.
+    let delivery = load_email_delivery(provider).await?;
     if check_only {
-        println!("smtp_configuration=valid");
+        println!("email_provider={}", provider.as_str());
+        println!("email_configuration=valid");
         return Ok(());
     }
 
@@ -230,14 +386,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         operation = "email_worker.start",
         result = "success"
     );
-    run_smtp_worker(pool.clone(), smtp, Duration::from_secs(5), 25).await?;
+    run_email_worker(pool.clone(), delivery, Duration::from_secs(5), 25).await?;
     pool.close().await;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DevSmtpEnvError, development_insecure_smtp_allowed, smtp_secret_from_lookup};
+    use super::{
+        DevSmtpEnvError, EmailProvider, development_insecure_smtp_allowed, parse_resend_secret,
+        smtp_secret_from_lookup,
+    };
     fn lookup_with(values: &[(&'static str, &str)]) -> impl Fn(&'static str) -> Option<String> {
         let owned: std::collections::HashMap<&'static str, String> = values
             .iter()
@@ -245,6 +404,66 @@ mod tests {
             .collect();
         move |name| owned.get(name).cloned()
     }
+    #[test]
+    fn email_provider_defaults_to_smtp_and_rejects_unknown_values() {
+        assert_eq!(
+            EmailProvider::parse(None).expect("default"),
+            EmailProvider::Smtp
+        );
+        assert_eq!(
+            EmailProvider::parse(Some("smtp")).expect("SMTP"),
+            EmailProvider::Smtp
+        );
+        assert_eq!(
+            EmailProvider::parse(Some("resend")).expect("Resend"),
+            EmailProvider::Resend
+        );
+        assert!(EmailProvider::parse(Some("SMTP")).is_err());
+        assert!(EmailProvider::parse(Some("mailgun")).is_err());
+        assert!(EmailProvider::parse(Some("")).is_err());
+    }
+
+    #[test]
+    fn provider_secret_debug_output_redacts_credentials() {
+        let resend = parse_resend_secret(
+            r#"{"api_key":"re_test_private_value","from":"no-reply@example.test"}"#,
+        )
+        .expect("valid Resend secret");
+        let resend_debug = format!("{resend:?}");
+        assert!(resend_debug.contains("[REDACTED]"));
+        assert!(!resend_debug.contains("re_test_private_value"));
+
+        let smtp = super::SmtpSecret {
+            host: "smtp.example.test".to_owned(),
+            port: 587,
+            username: "smtp-user".to_owned(),
+            password: "smtp-private-value".to_owned(),
+            from_address: "no-reply@example.test".to_owned(),
+        };
+        let smtp_debug = format!("{smtp:?}");
+        assert!(smtp_debug.contains("[REDACTED]"));
+        assert!(!smtp_debug.contains("smtp-private-value"));
+    }
+
+    #[test]
+    fn resend_secret_parser_requires_exact_secret_schema() {
+        let valid = r#"{"api_key":"re_test_key","from":"no-reply@example.test"}"#;
+        assert_eq!(
+            parse_resend_secret(valid).expect("valid Resend credential"),
+            super::ResendSecret {
+                api_key: "re_test_key".to_owned(),
+                from_address: "no-reply@example.test".to_owned(),
+            }
+        );
+        assert!(parse_resend_secret(r#"{"api_key":"re_test_key"}"#).is_err());
+        assert!(
+            parse_resend_secret(
+                r#"{"api_key":"re_test_key","from":"no-reply@example.test","extra":"value"}"#
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn insecure_smtp_is_development_only_and_loopback_only() {
         assert_eq!(

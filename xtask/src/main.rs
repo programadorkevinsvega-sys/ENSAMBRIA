@@ -1198,7 +1198,11 @@ fn validate_bff_frontend_inventory(
             "apps/bffs/products/beauty-wellness",
             "independent_application",
             &["CORE", "BUSINESS", "PLATFORM"][..],
-            &["ensambria-business", "ensambria-tenant-portal", "ensambria-app"][..],
+            &[
+                "ensambria-business",
+                "ensambria-tenant-portal",
+                "ensambria-app",
+            ][..],
         ),
         (
             "public.bff.discovery",
@@ -1252,7 +1256,9 @@ fn validate_bff_frontend_inventory(
             .and_then(serde_json::Value::as_bool)
             != Some(false)
         {
-            errors.push(format!("BFF {id} must not access PostgreSQL, Redis or NATS directly"));
+            errors.push(format!(
+                "BFF {id} must not access PostgreSQL, Redis or NATS directly"
+            ));
         }
         if bff
             .get("owns_domain_rules")
@@ -1317,7 +1323,12 @@ fn validate_bff_frontend_inventory(
         let actual_consumers = entry
             .get("consumers")
             .and_then(serde_json::Value::as_array)
-            .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         if actual_consumers.as_slice() != consumers {
             errors.push(format!(

@@ -1,7 +1,7 @@
 # Registro de Fase 0: descubrimiento y arquitectura
 
-- **Estado actual al 2026-12-29:** Fase 0 está **LISTA PARA ACEPTACIÓN FORMAL, pero ABIERTA — NO ACEPTADA COMO FASE** hasta que el propietario registre su aceptación explícita en F0-CIERRE-01.
-- **Corte base inspeccionado:** main SHA e556ffc562481b113348b307e8e6788e8797e68a; el PR de reconciliación vinculará la evidencia nueva a su head y run CI exactos.
+- **Estado actual al 2026-12-29:** Fase 0 está **ACEPTADA FORMALMENTE — CERRADA** por aceptación explícita del propietario del acta §14 para el SHA de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`; F0-CIERRE-01 está VERIFICADO.
+- **Corte base inspeccionado:** main SHA e556ffc562481b113348b307e8e6788e8797e68a; la reconciliación fue integrada mediante PR #106 como `905aac01b08100b329c97326eda0edf1ad6f1b41`, con CI posterior al merge PASS en [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691).
 - **Alcance:** Evidencia documental y de gobierno previa a la implementación funcional.
 - **Regla de fase:** Fase 0 documenta arquitectura, ownership, contratos, riesgos, decisiones, controles, criterios y pruebas esperadas. No crea runtime de producto, esquemas activos, migraciones, endpoints, eventos ni integraciones.
 
@@ -809,11 +809,11 @@ Este corte se refiere al `main` en [`cb64e4f`](https://github.com/programadorkev
 
 El inventario de 0.1 queda actualizado al SHA exacto de `main`; no se solicita aceptación de Fase 0 ni de Fase 1. La revisión técnica formal PDLM y las designaciones técnicas/documentales pendientes deben completarse, pero la revisión de un abogado no detiene la construcción general ni el trabajo independiente: se agenda separadamente después de la implementación técnica y solo mantiene deshabilitado el tratamiento, mercado o comportamiento que requiera una validación previa concreta. Los demás criterios de Fase 0 incluyen reconciliar arquitectura/ADR-0012 y el gate con el árbol real, mejorar la política remota de Actions y reproducir localmente los gates. La Fase 1 además requiere resolver el fallo de migración y obtener evidencia de staging para el SHA que se acepte. La elección de AWS no equivale a ratificar el mapa técnico, aprobar región/costo/ubicación ni desplegar recursos.
 
-## 13. Reconciliación y evidencia base — 2026-12-27
+## 13. Reconciliación y evidencia base — 2026-12-27 (fotografía histórica, sustituida por §14)
 
 ### Alcance y base inspeccionada
 
-Este corte sustituye la fotografía de §12 como estado vigente. La rama base local `main` estaba limpia y sincronizada con `origin/main` en [`6f2ab14d6b36d1695e9845669637676195ae8ca6`](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/commit/6f2ab14d6b36d1695e9845669637676195ae8ca6) al iniciar la revisión. La presente rama contiene solo este cambio documental. Fase 0 sigue siendo documental: la existencia de código de Fase 1 se registra como realidad del repositorio, no como entregable de Fase 0.
+Este corte fue la reconciliación intermedia del 2026-12-27 y conserva la evidencia observada entonces; la sección §14, fechada el 2026-12-29, contiene el acta final y es la fuente del estado vigente de Fase 0. Ante cualquier discrepancia, prevalece §14. La rama base local `main` estaba limpia y sincronizada con `origin/main` en [`6f2ab14d6b36d1695e9845669637676195ae8ca6`](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/commit/6f2ab14d6b36d1695e9845669637676195e8) al iniciar aquella revisión. Fase 0 sigue siendo documental: la existencia de código de Fase 1 se registra como realidad del repositorio, no como entregable de Fase 0.
 
 Se contrastaron `docs/requerimiento.md` §§14, 22–23, `ARCHITECTURE_RULES.md`, `docs/arquitectura-dominios.md`, ADR-0001–0015 y las reglas especializadas de arquitectura modular, gobierno GitHub, privacidad/PDLM, geografía, PostgreSQL, Outbox/Inbox, observabilidad, SEO/web, frontend, k6, trazabilidad y calidad de ingeniería. ADR-0012 y su regla aclaran que cada módulo **implementado** requiere crate propietario y contracts; los módulos aún no implementados no reciben crates vacíos.
 
@@ -870,7 +870,7 @@ Las aceptaciones del 2026-11-18 sí acreditan el diseño documental C01–C10 y 
 
 **Resultado de revisión:** no se encontró evidencia que autorice runtime PDLM en Fase 0 ni que convierta propuestas o borradores en decisiones/aprobaciones legales. El inventario inicial, el diseño de amenazas y los documentos de ciclo de vida son suficientes como base documental, con las brechas por owner descritas arriba. La revisión fue preparada por el agente como análisis técnico de documentos; no representa firmas, concurrencia ni aprobación de los responsables humanos asignados. El propietario aprobó el diseño técnico/documental PDLM el 2026-11-11 y lo reafirmó el 2026-11-18; esta aprobación cubre la concurrencia humana del diseño y no se atribuye a una revisión independiente. La revisión jurídica profesional y las validaciones concretas por jurisdicción permanecen separadas.
 
-### Acta de salida propuesta
+### Acta de salida de este corte histórico (superada por el acta aceptada de §14)
 
 **Resultado del corte:** Fase 0 queda **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**. Los entregables documentales 0.1–0.9 están reconciliados; las brechas de inventario BFF/frontend, la discrepancia de estados y la antigüedad de fuentes legales quedaron corregidas. F0-CIERRE-01 sigue PENDIENTE únicamente por la aceptación explícita del propietario sobre un SHA y evidencia CI exactos. La revisión profesional legal y las validaciones por tratamiento/mercado continúan separadas y restringen solo el alcance dependiente. Los comportamientos no implementados se conservan en sus fases propietarias; no se han declarado como runtime ni eliminado del requerimiento.
 
@@ -931,7 +931,7 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 | 0.7 Interfaces y calidad transversal | ACEPTADA DOCUMENTALMENTE / VERIFICADA | Seis aplicaciones, tecnología, público, BFF/superficie, SEO/OG, accesibilidad, seguridad, privacidad, observabilidad y estrategia k6 están definidos en requerimiento, ADR-0006, modelo de dominios y el inventario actualizado. | No crear aplicaciones, targets, SDKs ni dashboards ficticios en Fase 0. Instrumentación y pruebas se validan al aparecer el runtime/target real. |
 | 0.8 Gobierno GitHub y paridad | VERIFICADA CON RIESGO REMOTO REGISTRADO | Ruleset, CODEOWNERS, workflows y uso SHA-pinned inspeccionados; política remota allowed_actions=all y pinning opcional está documentada/aceptada por el propietario en PR #43. Los checks documentales y quality del SHA actual se ejecutaron en run [52451450716](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52451450716). | Cambiar la política remota requiere decisión/configuración independiente. No convertir un riesgo aceptado en falso requisito de cierre ni ignorar los checks aplicables a cada PR. |
 | 0.9 Revisión de diseños | VERIFICADA; DECISIONES PROPUESTAS DIFERENCIADAS | ADR-0001–0015, ADR-0012/0013 y la revisión PDLM registran qué está aprobado, qué está propuesto y qué decisión requiere owner antes del primer uso. La aprobación documental no se confunde con operación o revisión legal. | Ratificar cuenta/región/proveedores/PKI y otros parámetros operativos en la fase que consuma esos recursos. La revisión legal independiente se conserva como B-04. |
-| 0.10 Acta y aceptación | ACTA PREPARADA; ACEPTACIÓN PENDIENTE | Esta sección reconcilia 0.1–0.9, delimita exclusiones y reúne la evidencia exacta. CRITERIOS.md, ROADMAP.md, docs/ESTADO-AVANCE.md, los inventarios y este registro se actualizan en el mismo cambio. | Solo falta que el propietario acepte explícitamente este corte y SHA. No se autoacepta por PR merge, CI verde ni aprobación de subfases. |
+| 0.10 Acta y aceptación | ACEPTADA FORMALMENTE / VERIFICADA | El acta §14 reconcilia 0.1–0.9 y reúne exclusiones, SHA y evidencia. El propietario aceptó expresamente el acta para el SHA integrado `905aac01b08100b329c97326eda0edf1ad6f1b41` el 2026-12-29; F0-CIERRE-01 y F0.10-ACTA-C1 están VERIFICADOS. | Las aprobaciones legales y de tratamiento/mercado siguen en las fases/alcances propietarios; no reabren el cierre documental/arquitectónico de Fase 0. |
 
 ### Decisiones explícitas para no volver a bloquear Fase 0
 
@@ -943,20 +943,20 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 
 ### Evidencia CI del cambio de reconciliación
 
-**Verificado sobre el head exacto:** PR #106, SHA `ceb177717f4c95f4cadd141ee14dda01673dc62d`, [Repository quality run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414) terminó `success`.
+**Verificado sobre el head exacto:** PR #106, head documental `57a48215da95f0e17a6f8b835912512f5e4bd903`, [Repository quality run 52461334236](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52461334236), intento 2, terminó `success`. La matriz completa aplicable pasó en ese head. El head previo con las pruebas/código `ceb177717f4c95f4cadd141ee14dda01673dc62d` también pasó en [run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414).
 
 Todos los jobs aplicables pasaron: `classify changed files`, `protobuf-contracts`, `deployment-contract`, `rust-workspace-quality` (`cargo fmt`, `cargo check`, `cargo clippy`, `cargo xtask architecture`), `redis-ha-integration`, `documentation-validation`, `postgres-integration`, `nats-jetstream-ha-integration`, `security-dependencies` y el agregado `repository-quality`. `main-push-gate` quedó `SKIPPED` por ser un evento `pull_request`; ese gate de push no aplica a este evento y no se presenta como aprobado.
 
 PostgreSQL verificó migraciones repetidas/rollback, aislamiento CORE/PLATFORM/BUSINESS, RLS, pruebas Rust, recuperación CORE→PLATFORM con JetStream, Outbox/Inbox, permisos efectivos y ownership desde catálogos. Redis verificó Sentinel y Cluster failover con el runtime BUSINESS después del failover; NATS JetStream HA probó la recuperación del clúster de tres nodos. El gate de arquitectura comprobó los inventarios canónicos de BFF/frontend y el guard de F0-CIERRE-01.
 
-La evidencia se vincula al SHA exacto indicado. El PR sigue abierto; la integración en `main` y la aceptación formal de Fase 0 son decisiones separadas.
+La evidencia se vincula a los SHA exactos indicados. PR #106 se integró en `main` como `905aac01b08100b329c97326eda0edf1ad6f1b41`. El CI posterior al merge [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691) terminó `success`: `main-push-gate`, `documentation-validation`, `security-dependencies` y el agregado `repository-quality` pasaron. Las suites completas de Rust/xtask, Protobuf, deployment-contract, PostgreSQL, Redis HA y NATS JetStream HA habían pasado en el head del PR antes de integrar; no se presentan como repetidas en el evento push.
 
-### Acta de salida propuesta — cierre 2026-12-29
+### Acta de salida aceptada — cierre 2026-12-29
 
 **Resultado técnico/documental:** 0.1–0.9 reconciliadas como verificadas/aceptadas en el alcance documental de Fase 0. La topología, los inventarios y las decisiones no presentan brechas documentales pendientes. Los comportamientos runtime, aprobaciones de operación y revisiones profesionales permanecen trazados en las fases/alcances propietarios.
 
-**Estado de fase:** **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**. Fase 0 **ABIERTA — NO ACEPTADA COMO FASE** hasta la decisión explícita del propietario.
+**Estado de fase:** **ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**. El propietario aceptó el acta §14 para el SHA exacto de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`.
 
-**Criterio de cierre:** F0-CIERRE-01 permanece **PENDIENTE** hasta recibir la aceptación explícita del propietario para el SHA exacto y la evidencia CI de este corte. No se presume la aceptación por silencio ni por la integración del PR.
+**Criterio de cierre:** F0-CIERRE-01 está **VERIFICADO**. Se completaron la reconciliación 0.1–0.10, la evidencia CI y la aceptación explícita del propietario para el SHA exacto indicado. El merge y CI no sustituyeron la decisión humana; la decisión expresa quedó registrada el 2026-12-29.
 
-**Aceptación del propietario:** PENDIENTE. La fecha, el SHA aceptado y la declaración se agregarán únicamente después de la decisión explícita del propietario.
+**Aceptación del propietario:** **ACEPTADA** el 2026-12-29. El propietario respondió afirmativamente a la solicitud explícita de aceptación formal de Fase 0, referida al acta §14 y al SHA `905aac01b08100b329c97326eda0edf1ad6f1b41` de `main`. Este registro acredita la aprobación explícita en la conversación del proyecto; no atribuye firma electrónica ni revisión legal profesional.

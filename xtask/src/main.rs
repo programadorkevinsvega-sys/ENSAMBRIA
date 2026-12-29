@@ -599,25 +599,82 @@ fn validate_phase0_gate_statuses(
     }
 
     let closure = markdown_criterion_row(criteria, "F0-CIERRE-01");
-    if !closure.is_some_and(|row| row.contains("**PENDIENTE**")) {
-        errors.push("F0-CIERRE-01 must remain PENDIENTE".to_owned());
-    }
     let closure_trace = traces.and_then(|entries| {
         entries
             .iter()
             .find(|entry| inventory_string(entry, "id") == Some("F0-CIERRE-01"))
     });
-    if !closure_trace.is_some_and(|entry| inventory_string(entry, "status") == Some("pending")) {
+    let closure_status = closure_trace.and_then(|entry| inventory_string(entry, "status"));
+    let accepted_sha = closure_trace.and_then(|entry| inventory_string(entry, "accepted_sha"));
+    let accepted_on = closure_trace.and_then(|entry| inventory_string(entry, "accepted_on"));
+    let acceptance_status =
+        closure_trace.and_then(|entry| inventory_string(entry, "owner_acceptance_status"));
+    let acceptance_record =
+        closure_trace.and_then(|entry| inventory_string(entry, "acceptance_record"));
+    let accepted_main_sha = "905aac01b08100b329c97326eda0edf1ad6f1b41";
+    let accepted_date = "2026-12-29";
+    let closure_marked_verified = closure.is_some_and(|row| row.contains("**VERIFICADO**"));
+    let closure_marked_pending = closure.is_some_and(|row| row.contains("**PENDIENTE**"));
+    let explicit_owner_acceptance = closure_status == Some("verified")
+        && accepted_sha == Some(accepted_main_sha)
+        && accepted_on == Some(accepted_date)
+        && acceptance_status == Some("accepted")
+        && acceptance_record.is_some_and(|record| record.contains("explicitly accepted"));
+
+    let current_registry_section = registry
+        .split("## 14. Reconciliación final de brechas y acta de salida")
+        .nth(1)
+        .unwrap_or_default();
+    let accepted_phase = closure_marked_verified && explicit_owner_acceptance;
+    let pending_phase = closure_marked_pending && closure_status == Some("pending");
+
+    if accepted_phase {
+        let acta = markdown_criterion_row(criteria, "F0.10-ACTA-C1");
+        let acta_trace = traces.and_then(|entries| {
+            entries
+                .iter()
+                .find(|entry| inventory_string(entry, "id") == Some("F0.10-ACTA-C1"))
+        });
+        if !acta.is_some_and(|row| row.contains("**VERIFICADO**"))
+            || !acta_trace
+                .is_some_and(|entry| inventory_string(entry, "status") == Some("verified"))
+        {
+            errors.push("F0.10-ACTA-C1 must be verified when Phase 0 is accepted".to_owned());
+        }
+        let evidence = closure_trace
+            .and_then(|entry| inventory_string(entry, "evidence"))
+            .unwrap_or_default();
+        if !evidence.contains(accepted_main_sha) || !evidence.contains("52464048691") {
+            errors.push(
+                "F0-CIERRE-01 evidence must bind owner acceptance to the exact merged main SHA and post-merge CI run"
+                    .to_owned(),
+            );
+        }
+        if !roadmap.contains("Fase 0 fue **ACEPTADA FORMALMENTE el 2026-12-29**")
+            || !advancement.contains("Fase 0 está ACEPTADA FORMALMENTE — CERRADA")
+            || !current_registry_section
+                .contains("**ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**")
+        {
+            errors.push(
+                "current roadmap, advancement, and §14 registry must agree that Phase 0 is formally accepted"
+                    .to_owned(),
+            );
+        }
+    } else if pending_phase {
+        if !roadmap.contains("Fase 0 sigue ABIERTA — NO ACEPTADA")
+            || !advancement.contains("Fase 0 permanece ABIERTA — NO ACEPTADA")
+            || !current_registry_section.contains("Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**")
+        {
+            errors.push(
+                "Phase 0 must remain open in all current status documents until exact owner acceptance is recorded"
+                    .to_owned(),
+            );
+        }
+    } else {
         errors.push(
-            "architecture/traceability.yaml must keep F0-CIERRE-01 pending until owner acceptance"
+            "F0-CIERRE-01 must be consistently pending or verified with an exact explicit owner acceptance record"
                 .to_owned(),
         );
-    }
-    if !roadmap.contains("Fase 0 sigue ABIERTA — NO ACEPTADA")
-        || !advancement.contains("Fase 0 permanece ABIERTA — NO ACEPTADA")
-        || !registry.contains("Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**")
-    {
-        errors.push("current roadmap, advancement, and Fase 0 registry must keep the phase open and not accepted".to_owned());
     }
     let current_reconciliation = registry
         .split("## 13. Reconciliación y evidencia base")
@@ -649,12 +706,18 @@ fn validate_phase0_gate_statuses(
         );
     }
     if !ownership.contains("F0.2-ARCH-GATE-03 is verified")
-        || !ownership.contains("F0-CIERRE-01 remains pending")
-        || !ownership.contains("Fase 0 remains open, not accepted")
         || !ownership.contains("52382021649")
         || !ownership.contains("52383207583")
+        || (accepted_phase
+            && (!ownership.contains("F0-CIERRE-01 is verified")
+                || !ownership.contains("Phase 0 is formally accepted")
+                || !ownership.contains(accepted_main_sha)
+                || !ownership.contains("52464048691")))
+        || (pending_phase
+            && (!ownership.contains("F0-CIERRE-01 remains pending")
+                || !ownership.contains("Fase 0 remains open, not accepted")))
     {
-        errors.push("architecture/data-ownership.yaml must retain verified gate evidence without implying phase acceptance".to_owned());
+        errors.push("architecture/data-ownership.yaml must agree with verified architecture evidence and the current Phase 0 acceptance state".to_owned());
     }
 }
 
@@ -1803,45 +1866,59 @@ mod tests {
     }
 
     #[test]
-    fn phase_zero_gate_validator_rejects_status_or_evidence_drift_without_closing_phase() {
+    fn phase_zero_gate_validator_requires_exact_owner_acceptance_before_closure() {
         let ids = [
             "F0.2-ARCH-GATE-01",
             "F0.2-ARCH-GATE-02",
             "F0.2-ARCH-GATE-03",
         ];
-        let evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
+        let architecture_evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
+        let accepted_sha = "905aac01b08100b329c97326eda0edf1ad6f1b41";
+        let owner_evidence = "PR #106 head SHA 57a48215da95f0e17a6f8b835912512f5e4bd903 run 52461334236 PASS; merged main SHA 905aac01b08100b329c97326eda0edf1ad6f1b41 post-merge CI run 52464048691 PASS; explicit project-owner acceptance recorded 2026-12-29";
         let mut traces = ids
             .iter()
             .map(|id| {
                 serde_json::json!({
                     "id": id,
                     "status": "verified",
-                    "evidence": evidence
+                    "evidence": architecture_evidence
                 })
             })
             .collect::<Vec<_>>();
         traces.push(serde_json::json!({
+            "id": "F0.10-ACTA-C1",
+            "status": "verified",
+            "evidence": owner_evidence
+        }));
+        traces.push(serde_json::json!({
             "id": "F0-CIERRE-01",
-            "status": "pending",
+            "status": "verified",
+            "accepted_sha": accepted_sha,
+            "accepted_on": "2026-12-29",
+            "owner_acceptance_status": "accepted",
+            "acceptance_record": "Project owner explicitly accepted the §14 exit act for this exact main SHA in the project conversation on 2026-12-29.",
             "requirement": "Explicit owner acceptance for the exact verified Phase 0 SHA",
             "owner": "project-owner",
-            "cases": ["Owner accepts the act after reviewing exact evidence", "Closure stays pending without acceptance"],
+            "cases": ["Owner accepts the act after reviewing exact evidence", "Closure cannot be inferred from CI or merge"],
             "tests": ["CI traceability gate", "explicit owner acceptance record"],
-            "evidence": "Awaiting explicit owner acceptance; no acceptance is inferred from CI or merge."
+            "evidence": owner_evidence
         }));
         let inventory = serde_json::json!({ "traces": traces });
         let criteria = format!(
-            "{}\n{}\n{}\n| **F0-CIERRE-01** | Cierre | **PENDIENTE** | pendiente |",
+            "{}\n{}\n{}\n| **F0.10-ACTA-C1** | Acta | **VERIFICADO** | {owner_evidence} |\n| **F0-CIERRE-01** | Cierre | **VERIFICADO** | {owner_evidence} |",
             ids.iter()
-                .map(|id| format!("| **{id}** | criterio | **VERIFICADO** | {evidence} |"))
+                .map(|id| format!(
+                    "| **{id}** | criterio | **VERIFICADO** | {architecture_evidence} |"
+                ))
                 .collect::<Vec<_>>()
                 .join("\n"),
             "",
             ""
         );
-        let roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
-        let advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
-        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n## 8. Histórico\n| 0.2 Topología y ownership | PARCIAL | histórico sin los gates vigentes | pendiente |\n## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
+        let roadmap = "Fase 0 fue **ACEPTADA FORMALMENTE el 2026-12-29**";
+        let advancement = "Fase 0 está ACEPTADA FORMALMENTE — CERRADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
+        let registry = "## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | F0.2-ARCH-GATE-01/02/03 VERIFICADOS | 52382021649 52383207583 |\n## 14. Reconciliación final de brechas y acta de salida\n**Estado de fase:** **ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**";
+        let ownership = "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 is verified; Phase 0 is formally accepted; 905aac01b08100b329c97326eda0edf1ad6f1b41; 52382021649 52383207583 52464048691";
         let mut errors = Vec::new();
 
         validate_phase0_gate_statuses(
@@ -1850,69 +1927,70 @@ mod tests {
             roadmap,
             advancement,
             registry,
-            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            ownership,
             &mut errors,
         );
         assert!(errors.is_empty(), "{errors:#?}");
 
-        let mut drifted = inventory.clone();
-        drifted["traces"][2]["status"] = serde_json::Value::String("pending".to_owned());
+        let mut drifted_gate = inventory.clone();
+        drifted_gate["traces"][2]["status"] = serde_json::Value::String("pending".to_owned());
         let mut errors = Vec::new();
         validate_phase0_gate_statuses(
-            Some(&drifted),
+            Some(&drifted_gate),
             &criteria,
             roadmap,
             advancement,
             registry,
-            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            ownership,
             &mut errors,
         );
         assert!(
             errors
                 .iter()
-                .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified"))
-        );
-
-        let mut accepted_trace = inventory.clone();
-        accepted_trace["traces"][3]["status"] = serde_json::Value::String("verified".to_owned());
-        let mut errors = Vec::new();
-        validate_phase0_gate_statuses(
-            Some(&accepted_trace),
-            &criteria,
-            roadmap,
-            advancement,
-            registry,
-            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
-            &mut errors,
-        );
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.contains("F0-CIERRE-01 pending until owner acceptance"))
-                || errors
-                    .iter()
-                    .any(|error| error.contains("F0-CIERRE-01 pending"))
-                || errors
-                    .iter()
-                    .any(|error| error.contains("F0-CIERRE-01 must remain pending")),
+                .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified")),
             "{errors:#?}"
         );
 
-        let closure_accepted = criteria.replace("**PENDIENTE**", "**VERIFICADO**");
+        let mut wrong_sha = inventory.clone();
+        wrong_sha["traces"][4]["accepted_sha"] =
+            serde_json::Value::String("e556ffc562481b113348b307e8e6788e8797e68a".to_owned());
         let mut errors = Vec::new();
         validate_phase0_gate_statuses(
-            Some(&inventory),
-            &closure_accepted,
+            Some(&wrong_sha),
+            &criteria,
             roadmap,
             advancement,
             registry,
-            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            ownership,
             &mut errors,
         );
         assert!(
             errors
                 .iter()
-                .any(|error| error.contains("F0-CIERRE-01 must remain PENDIENTE"))
+                .any(|error| error.contains("consistently pending or verified")),
+            "{errors:#?}"
         );
+
+        let mut pending_trace = inventory.clone();
+        pending_trace["traces"][4]["status"] = serde_json::Value::String("pending".to_owned());
+        let pending_criteria = criteria.replace(
+            "| **F0-CIERRE-01** | Cierre | **VERIFICADO**",
+            "| **F0-CIERRE-01** | Cierre | **PENDIENTE**",
+        );
+        let pending_roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
+        let pending_advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
+        let pending_registry = "## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | F0.2-ARCH-GATE-01/02/03 VERIFICADOS | 52382021649 52383207583 |\n## 14. Reconciliación final de brechas y acta de salida\nFase 0 **ABIERTA — NO ACEPTADA COMO FASE**";
+        let pending_ownership = "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583";
+        let mut errors = Vec::new();
+        validate_phase0_gate_statuses(
+            Some(&pending_trace),
+            &pending_criteria,
+            pending_roadmap,
+            pending_advancement,
+            pending_registry,
+            pending_ownership,
+            &mut errors,
+        );
+        assert!(errors.is_empty(), "{errors:#?}");
     }
 }

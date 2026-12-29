@@ -44,7 +44,6 @@ struct ResendEmailRequest {
     text: String,
 }
 
-
 #[derive(Deserialize)]
 struct ResendApiError {
     name: String,
@@ -223,9 +222,9 @@ impl EmailDelivery for ResendEmailDelivery {
 
 #[cfg(test)]
 mod tests {
-    use super::{EmailMessage, ResendEmailDelivery, classify_resend_response};
-    use http::StatusCode;
+    use super::{classify_resend_response, EmailMessage, ResendEmailDelivery};
     use crate::identity_authentication::service::EmailDeliveryFailure;
+    use http::StatusCode;
     use http_body_util::BodyExt;
     use uuid::Uuid;
 
@@ -279,7 +278,6 @@ mod tests {
         assert_eq!(payload["subject"], "Verify your email");
         assert_eq!(payload["text"], "Verification link");
     }
-
 
     #[test]
     fn concurrent_idempotent_conflict_is_retryable_but_payload_mismatch_is_permanent() {

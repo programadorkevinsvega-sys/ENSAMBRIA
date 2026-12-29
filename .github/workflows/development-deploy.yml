@@ -29,6 +29,7 @@ jobs:
     outputs:
       infra_dev_changed: ${{ steps.read.outputs.infra_dev_changed }}
       backend_dev_changed: ${{ steps.read.outputs.backend_dev_changed }}
+      backend_migrations_changed: ${{ steps.read.outputs.backend_migrations_changed }}
     steps:
       - name: Download classification from the exact source workflow run
         env:
@@ -45,12 +46,16 @@ jobs:
           set -euo pipefail
           infra="$(cat "$RUNNER_TEMP/change-classification/infra_dev_changed")"
           backend="$(cat "$RUNNER_TEMP/change-classification/backend_dev_changed")"
+          migrations="$(cat "$RUNNER_TEMP/change-classification/backend_migrations_changed")"
           [[ "$infra" == true || "$infra" == false ]]
           [[ "$backend" == true || "$backend" == false ]]
+          [[ "$migrations" == true || "$migrations" == false ]]
           echo "infra_dev_changed=$infra" >> "$GITHUB_OUTPUT"
           echo "backend_dev_changed=$backend" >> "$GITHUB_OUTPUT"
+          echo "backend_migrations_changed=$migrations" >> "$GITHUB_OUTPUT"
           echo "infra/dev changed: $infra"
           echo "backend changed: $backend"
+          echo "backend migration files changed: $migrations"
 
   deploy:
     needs: change-classification
@@ -212,13 +217,15 @@ jobs:
         if: needs.change-classification.outputs.backend_dev_changed == 'true'
         env:
           RELEASE_ID: ${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.id }}-${{ github.run_attempt }}
+          RUN_MIGRATIONS: ${{ needs.change-classification.outputs.backend_migrations_changed }}
         run: |
           set -Eeuo pipefail
           target="ubuntu@${ENSAMBRIA_DEV_HOST}"
           tailscale ssh "$target" 'install -d -m 0700 /tmp/ensambria-development-deploy/incoming'
           tailscale ssh "$target" 'tar -xf - --no-same-owner -C /tmp/ensambria-development-deploy/incoming' \
             < "$RUNNER_TEMP/ensambria-development-deploy.tar"
-          tailscale ssh "$target" "RELEASE_ID='${RELEASE_ID}' bash -s" <<'REMOTE'
+          [[ "$RUN_MIGRATIONS" == true || "$RUN_MIGRATIONS" == false ]]
+          tailscale ssh "$target" "RELEASE_ID='${RELEASE_ID}' RUN_MIGRATIONS='${RUN_MIGRATIONS}' bash -s" <<'REMOTE'
           set -Eeuo pipefail
           trap 'rm -rf /tmp/ensambria-development-deploy/incoming; rm -f /tmp/ensambria-development-deploy/release.tar.gz' EXIT
           incoming=/tmp/ensambria-development-deploy/incoming
@@ -234,6 +241,6 @@ jobs:
           sudo -n install -o root -g root -m 0600 "$incoming/release.tar.gz" \
             /tmp/ensambria-development-deploy/release.tar.gz
           sudo -n /usr/local/lib/ensambria-dev/deploy-development.sh \
-            /tmp/ensambria-development-deploy/release.tar.gz "$RELEASE_ID"
+            /tmp/ensambria-development-deploy/release.tar.gz "$RELEASE_ID" "$RUN_MIGRATIONS"
           rm -rf /tmp/ensambria-development-deploy/incoming
           REMOTE

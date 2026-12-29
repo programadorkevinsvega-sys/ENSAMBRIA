@@ -52,7 +52,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
     let business = BusinessService::new(business_pool.clone(), cache, tenancy);
-    let state = Arc::new(ApiState { auth, business });
+    let state = Arc::new(ApiState {
+        auth,
+        business,
+        readiness_pool: business_pool.clone(),
+    });
     let app = router(state);
 
     let address: SocketAddr = std::env::var("BUSINESS_HTTP_LISTEN_ADDRESS")

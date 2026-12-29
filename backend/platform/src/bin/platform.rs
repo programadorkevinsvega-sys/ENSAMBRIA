@@ -60,6 +60,11 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         .map_err(|_| io::Error::other("PLATFORM_HTTP_LISTEN_ADDRESS is required"))?
         .parse::<SocketAddr>()?;
     let core_authentication = CoreAuthenticationClient::from_env().await?;
+    let readiness_pools = [
+        product_pool.clone(),
+        commercial_pool.clone(),
+        subscriptions_pool.clone(),
+    ];
     let catalog = if env::var("PLATFORM_REDIS_URL").is_ok() {
         match TtlCache::connect_from_env("platform").await {
             Ok(cache) => ProductCatalog::with_cache(product_pool.clone(), cache),
@@ -79,7 +84,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         subscriptions_pool,
         commercial_policies,
     ));
-    let http_state = PlatformHttpState::new(subscriptions, core_authentication);
+    let http_state = PlatformHttpState::new(subscriptions, core_authentication, readiness_pools);
     let http_task = tokio::spawn(serve(http_listen_address, http_state));
 
     let platform_grpc_tls = match security {

@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use ensambria_platform_saas_subscriptions_contracts::{
@@ -21,21 +22,26 @@ use crate::core_authentication::{CoreAuthenticationClient, CoreAuthenticationErr
 pub struct PlatformHttpState {
     subscriptions: Arc<dyn SaaSSubscriptionPort>,
     core: CoreAuthenticationClient,
+    readiness_pools: [PgPool; 3],
 }
 
 impl PlatformHttpState {
     pub fn new(
         subscriptions: Arc<dyn SaaSSubscriptionPort>,
         core: CoreAuthenticationClient,
+        readiness_pools: [PgPool; 3],
     ) -> Self {
         Self {
             subscriptions,
             core,
+            readiness_pools,
         }
     }
 
     pub fn router(self) -> Router {
         Router::new()
+            .route("/health/live", get(liveness))
+            .route("/health/ready", get(readiness))
             .route("/v1/subscriptions", post(create_subscription))
             .route(
                 "/v1/subscriptions/{subscription_id}/changes",
@@ -46,6 +52,43 @@ impl PlatformHttpState {
     }
 }
 
+#[derive(Debug, Serialize)]
+struct HealthResponse {
+    status: &'static str,
+}
+
+async fn liveness() -> impl IntoResponse {
+    (StatusCode::OK, Json(HealthResponse { status: "ok" }))
+}
+
+async fn readiness(
+    State(state): State<Arc<PlatformHttpState>>,
+) -> Result<impl IntoResponse, HttpError> {
+    let [product_catalog, commercial_policies, saas_subscriptions] = &state.readiness_pools;
+
+    let (product_ready, commercial_ready, subscriptions_ready) = tokio::join!(
+        database_pool_ready(product_catalog),
+        database_pool_ready(commercial_policies),
+        database_pool_ready(saas_subscriptions),
+    );
+
+    if product_ready && commercial_ready && subscriptions_ready {
+        Ok((StatusCode::OK, Json(HealthResponse { status: "ok" })))
+    } else {
+        Err(HttpError::Unavailable)
+    }
+}
+
+async fn database_pool_ready(pool: &PgPool) -> bool {
+    matches!(
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool),
+        )
+        .await,
+        Ok(Ok(1))
+    )
+}
 struct AuthorizedTenant {
     actor_id: Uuid,
     tenant_id: Uuid,

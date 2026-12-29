@@ -4,6 +4,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly package=${1:?usage: deploy-development.sh PACKAGE.tar.gz RELEASE_ID}
 readonly release_id=${2:?usage: deploy-development.sh PACKAGE.tar.gz RELEASE_ID}
+readonly run_migrations=${3:-true}
 readonly service_root=/opt/apps/ensambria-dev
 readonly release_root="$service_root/releases"
 readonly current_link="$service_root/current"
@@ -18,6 +19,7 @@ fail() { printf 'development deployment failed: %s\n' "$1" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || fail 'must run as root'
 [[ $release_id =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || fail 'invalid release id'
+[[ $run_migrations == true || $run_migrations == false ]] || fail 'RUN_MIGRATIONS must be true or false'
 [[ -f $package && ! -L $package ]] || fail 'package is missing or a symlink'
 [[ ! -e $release && ! -e $temporary_release ]] || fail 'release path already exists'
 
@@ -138,11 +140,21 @@ ln -s "$release" "$service_root/.current-new-$$"
 mv -Tf "$service_root/.current-new-$$" "$current_link"
 changed_current=true
 
-systemctl restart ensambria-core-dev-migrate.service
-systemctl restart ensambria-business-dev-migrate.service
-systemctl restart ensambria-platform-dev-migrate.service
+if [[ $run_migrations == true ]]; then
+    systemctl restart ensambria-core-dev-migrate.service
+    systemctl restart ensambria-business-dev-migrate.service
+    systemctl restart ensambria-platform-dev-migrate.service
+else
+    printf 'Skipping CORE/BUSINESS/PLATFORM migrations: no migration files changed in this release.\n'
+fi
 systemctl enable --now ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service
 systemctl restart ensambria-core-dev.service ensambria-platform-dev.service ensambria-business-dev.service
+
+for service in ensambria-core-dev.service ensambria-business-dev.service ensambria-platform-dev.service; do
+    systemctl is-active --quiet "$service" || fail "$service is not active after restart"
+    main_pid=$(systemctl show --property=MainPID --value "$service")
+    [[ $main_pid =~ ^[0-9]+$ ]] && (( main_pid > 1 )) || fail "$service has no live MainPID"
+done
 
 for attempt in $(seq 1 30); do
     if "$current_link/core" --healthcheck 127.0.0.1:22080; then break; fi
@@ -150,15 +162,24 @@ for attempt in $(seq 1 30); do
     sleep 2
 done
 for attempt in $(seq 1 30); do
-    if curl --fail --silent --show-error --output /dev/null http://127.0.0.1:22100/health; then break; fi
-    [[ $attempt -lt 30 ]] || fail 'BUSINESS HTTP health did not become ready'
+    if business_readiness=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22100/health/ready 2>/dev/null) \
+        && [[ $business_readiness == '{"status":"ok"}' ]]; then
+        break
+    fi
+    [[ $attempt -lt 30 ]] || fail 'BUSINESS database-backed readiness did not become ready'
     sleep 2
 done
 for port in 22081 22090 22190; do
     timeout 2 bash -c "</dev/tcp/127.0.0.1/$port" || fail "expected development listener is unavailable: $port"
 done
-http_status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:22190/v1/subscriptions)
-[[ $http_status == 401 || $http_status == 404 || $http_status == 405 ]] || fail "PLATFORM HTTP endpoint returned unexpected status: $http_status"
+for attempt in $(seq 1 30); do
+    if platform_readiness=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22190/health/ready 2>/dev/null) \
+        && [[ $platform_readiness == '{"status":"ok"}' ]]; then
+        break
+    fi
+    [[ $attempt -lt 30 ]] || fail 'PLATFORM database-backed readiness did not become ready'
+    sleep 2
+done
 
 printf 'ENSAMBRIA_DEVELOPMENT_DEPLOYMENT=healthy\n'
 printf 'release=%s\n' "$release_id"

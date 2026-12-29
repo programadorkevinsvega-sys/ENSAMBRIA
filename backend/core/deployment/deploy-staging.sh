@@ -643,26 +643,26 @@ check_unset_vars() {
 # CORE runtime: must not receive the worker selector or provider credentials.
 check_unset_vars "${staging_directory}/ensambria-core.service" \
     MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
-    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_PROVIDER \
+    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL EMAIL_PROVIDER \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_FROM_ADDRESS CORE_SMTP_ALLOW_INSECURE \
     CORE_EMAIL_RESEND_API_KEY CORE_EMAIL_RESEND_FROM_ADDRESS
 
 # CORE migrator: must not receive the worker selector or provider credentials.
 check_unset_vars "${staging_directory}/ensambria-core-migrate.service" \
     DATABASE_URL BUSINESS_DATABASE_URL BUSINESS_HTTP_LISTEN_ADDRESS \
-    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_PROVIDER \
+    ENSAMBRIA_REDIS_REQUIRED CORE_EMAIL_WORKER_DATABASE_URL EMAIL_PROVIDER \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_FROM_ADDRESS CORE_SMTP_ALLOW_INSECURE \
     CORE_EMAIL_RESEND_API_KEY CORE_EMAIL_RESEND_FROM_ADDRESS
 
-# The worker alone receives CORE_EMAIL_PROVIDER from the shared .env; all other
+# The worker alone receives EMAIL_PROVIDER from the shared .env; all other
 # application and provider-secret variables are removed from its environment.
 grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
     "${staging_directory}/ensambria-core-email-worker.service" \
     || fail "CORE email worker must read the shared provider selector"
 worker_unset_line="$(grep '^UnsetEnvironment=' "${staging_directory}/ensambria-core-email-worker.service" | head -1)"
 [[ -n "$worker_unset_line" ]] || fail "CORE email worker UnsetEnvironment directive is missing"
-if grep -qw CORE_EMAIL_PROVIDER <<< "$worker_unset_line"; then
-    fail "CORE email worker must receive CORE_EMAIL_PROVIDER"
+if grep -qw EMAIL_PROVIDER <<< "$worker_unset_line"; then
+    fail "CORE email worker must receive EMAIL_PROVIDER"
 fi
 check_unset_vars "${staging_directory}/ensambria-core-email-worker.service" \
     DATABASE_URL MIGRATIONS_DATABASE_URL BUSINESS_DATABASE_URL \
@@ -679,7 +679,7 @@ grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
 
 # BUSINESS runtime: must not receive the worker selector or provider credentials.
 check_unset_vars "${staging_directory}/ensambria-business.service" \
-    MIGRATIONS_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_PROVIDER \
+    MIGRATIONS_DATABASE_URL CORE_EMAIL_WORKER_DATABASE_URL EMAIL_PROVIDER \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_FROM_ADDRESS CORE_SMTP_ALLOW_INSECURE \
     CORE_EMAIL_RESEND_API_KEY CORE_EMAIL_RESEND_FROM_ADDRESS
 
@@ -690,7 +690,7 @@ grep -Fqx 'EnvironmentFile=/etc/apps/ensambria/core/.env' \
 # BUSINESS migrator: must not receive the worker selector or provider credentials.
 check_unset_vars "${staging_directory}/ensambria-business-migrate.service" \
     DATABASE_URL BUSINESS_DATABASE_URL \
-    CORE_EMAIL_WORKER_DATABASE_URL CORE_EMAIL_PROVIDER \
+    CORE_EMAIL_WORKER_DATABASE_URL EMAIL_PROVIDER \
     CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM CORE_SMTP_FROM_ADDRESS CORE_SMTP_ALLOW_INSECURE \
     CORE_EMAIL_RESEND_API_KEY CORE_EMAIL_RESEND_FROM_ADDRESS
 
@@ -886,15 +886,15 @@ find "$release_directory/migrations" "$release_directory/business-migrations" -t
 
 # Validate only the selected provider secret through the UID-authorized broker.
 # Credentials are never placed in .env or inherited by non-worker units.
-if grep -q '^CORE_EMAIL_PROVIDER=' "$environment_file"; then
-    email_provider="$(sed -n 's/^CORE_EMAIL_PROVIDER=//p' "$environment_file")"
+if grep -q '^EMAIL_PROVIDER=' "$environment_file"; then
+    email_provider="$(sed -n 's/^EMAIL_PROVIDER=//p' "$environment_file")"
 else
     email_provider=smtp
 fi
 [[ "$email_provider" == smtp || "$email_provider" == resend ]] \
-    || fail "CORE_EMAIL_PROVIDER must be exactly smtp or resend"
+    || fail "EMAIL_PROVIDER must be exactly smtp or resend"
 provider_secret_name="ensambria/staging/core/email/${email_provider}"
-if ! runuser -u "$email_worker_user" -- env ENSAMBRIA_ENV=staging CORE_EMAIL_PROVIDER="$email_provider" \
+if ! runuser -u "$email_worker_user" -- env ENSAMBRIA_ENV=staging EMAIL_PROVIDER="$email_provider" \
     "$release_directory/core-email-worker" --check-email-config; then
     fail "CORE email Secrets Manager preflight failed; verify ${provider_secret_name}, the exact app-principal GetSecretValue policy and email-worker broker allowlist. No CORE/BUSINESS migrations or application runtime services were started."
 fi

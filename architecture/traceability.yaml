@@ -158,15 +158,20 @@ traces:
     owner: project-owner
     cases:
       - subphases 0.1-0.9 are reconciled with exclusions and owners
-      - phase remains open until the owner accepts F0-CIERRE-01
+      - the owner acceptance and exact accepted main SHA are recorded in the exit act
     tests:
       - documentation-validation
       - repository-quality
-    evidence: "PR #106 head SHA ceb177717f4c95f4cadd141ee14dda01673dc62d run 52460180414 URL https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414; exit act and reconciliation validation passed; explicit owner acceptance remains pending"
-    status: implemented
+      - explicit owner acceptance record
+    evidence: "PR #106 head SHA 57a48215da95f0e17a6f8b835912512f5e4bd903 run 52461334236 PASS; main merge SHA 905aac01b08100b329c97326eda0edf1ad6f1b41 post-merge CI run 52464048691 PASS; owner explicitly accepted the exit act for this SHA on 2026-12-29"
+    status: verified
   - id: F0-CIERRE-01
     requirement: Phase 0 closes only after all applicable 0.1-0.10 deliverables are reconciled and the project owner explicitly accepts the exact SHA and evidence
     owner: project-owner
+    accepted_sha: 905aac01b08100b329c97326eda0edf1ad6f1b41
+    accepted_on: "2026-12-29"
+    owner_acceptance_status: accepted
+    acceptance_record: "Project owner explicitly accepted the §14 exit act for this exact main SHA in the project conversation on 2026-12-29."
     cases:
       - all Phase 0 criteria and subphase evidence are reconciled without stale conflicting status
       - owner reviews the exit act and explicitly accepts the identified post-CI SHA
@@ -176,8 +181,8 @@ traces:
       - documentation-validation
       - repository-quality
       - explicit owner acceptance record
-    evidence: "PR #106 head SHA ceb177717f4c95f4cadd141ee14dda01673dc62d run 52460180414 URL https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414; closure validator passed while owner acceptance intentionally remains pending"
-    status: pending
+    evidence: "PR #106 head SHA 57a48215da95f0e17a6f8b835912512f5e4bd903 run 52461334236 PASS; merged main SHA 905aac01b08100b329c97326eda0edf1ad6f1b41 post-merge CI run 52464048691 PASS; explicit project-owner acceptance recorded 2026-12-29"
+    status: verified
   - id: F1.2-SEC-C5
     requirement: PRD RF-102 and RF-103; gRPC plaintext is development-only and staging/production require complete TLS configuration
     owner: CORE and PLATFORM

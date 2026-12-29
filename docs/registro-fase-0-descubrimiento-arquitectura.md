@@ -813,7 +813,7 @@ El inventario de 0.1 queda actualizado al SHA exacto de `main`; no se solicita a
 
 ### Alcance y base inspeccionada
 
-Este corte sustituye la fotografía de §12 como estado vigente. La rama base local `main` estaba limpia y sincronizada con `origin/main` en [`6f2ab14d6b36d1695e9845669637676195ae8ca6`](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/commit/6f2ab14d6b36d1695e9845669637676195ae8ca6) al iniciar la revisión. La presente rama contiene solo este cambio documental. Fase 0 sigue siendo documental: la existencia de código de Fase 1 se registra como realidad del repositorio, no como entregable de Fase 0.
+Este corte fue la reconciliación intermedia del 2026-12-27 y conserva la evidencia observada entonces; la sección §14, fechada el 2026-12-29, contiene el acta final y es la fuente del estado vigente de Fase 0. Ante cualquier discrepancia, prevalece §14. La rama base local `main` estaba limpia y sincronizada con `origin/main` en [`6f2ab14d6b36d1695e9845669637676195ae8ca6`](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/commit/6f2ab14d6b36d1695e9845669637676195e8) al iniciar aquella revisión. Fase 0 sigue siendo documental: la existencia de código de Fase 1 se registra como realidad del repositorio, no como entregable de Fase 0.
 
 Se contrastaron `docs/requerimiento.md` §§14, 22–23, `ARCHITECTURE_RULES.md`, `docs/arquitectura-dominios.md`, ADR-0001–0015 y las reglas especializadas de arquitectura modular, gobierno GitHub, privacidad/PDLM, geografía, PostgreSQL, Outbox/Inbox, observabilidad, SEO/web, frontend, k6, trazabilidad y calidad de ingeniería. ADR-0012 y su regla aclaran que cada módulo **implementado** requiere crate propietario y contracts; los módulos aún no implementados no reciben crates vacíos.
 

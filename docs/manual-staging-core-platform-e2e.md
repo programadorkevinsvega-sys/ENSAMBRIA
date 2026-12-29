@@ -310,6 +310,39 @@ preflight subsequently confirmed product
 `01a28854-224f-73e6-9638-9c3ccd7a3ec8` as active at configuration version 1
 using the restricted product-catalog runtime identity.
 
+## F1.2 RF-101: identidad real del creador
+
+The RF-101 staging assertion must use the UUID of a real CORE identity that
+was registered and email-verified through the staging identity flow. Obtain
+the ID from the successful `VerifyEmail` result; do not invent an UUID, reuse
+a development/CI fixture, or insert an identity directly with SQL.
+
+The runner does **not** register or verify the identity and does not query the
+identity schema to prove its state. It accepts the supplied ID as the caller's
+authenticated-identity contract. After creating the tenant, it independently
+checks in the tenancy schema that the creator has exactly one active
+membership, exactly one `tenant_owner` system role, and
+`has_permission('tenant.manage') = true`. Preserve the successful
+registration/verification evidence alongside the local E2E report; the
+post-creation tenancy assertions alone do not prove how the identity was
+created or verified.
+
+Before using the identity flow, inspect the actual staging configuration to
+confirm that CORE's optional gRPC listener is enabled with
+`CORE_GRPC_LISTEN_ADDRESS` and all three mTLS files:
+`CORE_GRPC_SERVER_CERT_FILE`, `CORE_GRPC_SERVER_KEY_FILE`, and
+`CORE_GRPC_CLIENT_CA_CERT_FILE`. Staging must use mTLS; the plaintext
+exception is development-only. The checked-in staging environment example
+does not enable this optional listener, so do not assume it is available on
+the VM. If it is not configured, stop and resolve the authorized identity
+entry path; do not enable plaintext or bypass identity verification to make
+the test pass.
+
+This run verifies the RF-101 creator bootstrap against staging. It does not by
+itself complete the full F1.2 acceptance matrix (identity, authentication,
+sessions, recovery, MFA, tenancy, RLS/RBAC and negative cases), nor does it
+change the separate formal acceptance record for F1.3.
+
 ## Run
 
 From the repository root:
@@ -317,6 +350,7 @@ From the repository root:
 ```bash
 AWS_PROFILE=ensambria-staging-local-e2e \
 ENSAMBRIA_E2E_PRODUCT_ID=<active-staging-product-uuid> \
+ENSAMBRIA_E2E_CREATOR_IDENTITY_ID=<active-email-verified-core-identity-uuid> \
 bash scripts/manual-staging-core-platform-e2e.sh
 ```
 

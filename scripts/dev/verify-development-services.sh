@@ -29,10 +29,14 @@ sudo -n -u ensambria-core-dev \
     "$current_link/core" --healthcheck 127.0.0.1:22080
 printf 'core.grpc_health=serving\n'
 
-business_health="$(curl --fail --silent --show-error --max-time 5 \
+business_liveness="$(curl --fail --silent --show-error --max-time 5 \
     http://127.0.0.1:22100/health)"
-[[ "$business_health" == ok ]] || fail "BUSINESS /health returned an unexpected body"
-printf 'business.http_health=ok\n'
+[[ "$business_liveness" == ok ]] || fail "BUSINESS liveness response is invalid"
+business_readiness="$(curl --fail --silent --show-error --max-time 8 \
+    http://127.0.0.1:22100/health/ready)"
+[[ "$business_readiness" == '{"status":"ok"}' ]] || fail "BUSINESS database-backed readiness is not ready"
+printf 'business.http_liveness=ok\n'
+printf 'business.database_readiness=ok (SELECT 1)\n'
 
 platform_liveness="$(curl --fail --silent --show-error --max-time 5 \
     http://127.0.0.1:22190/health/live)"

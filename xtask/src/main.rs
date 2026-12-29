@@ -623,7 +623,7 @@ fn validate_phase0_gate_statuses(
         .split("## 13. Reconciliación y evidencia base")
         .nth(1)
         .unwrap_or_default()
-        .split("\\n## ")
+        .split("\n## ")
         .next()
         .unwrap_or_default();
     let current_architecture_row = current_reconciliation

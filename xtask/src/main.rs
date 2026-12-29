@@ -1440,7 +1440,12 @@ fn validate_bff_frontend_inventory(
         let actual_refs = entry
             .get("entry_bffs")
             .and_then(serde_json::Value::as_array)
-            .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         if actual_refs.as_slice() != expected_refs {
             errors.push(format!("{id} BFF mapping differs from ADR-0004/0006"));

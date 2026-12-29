@@ -809,7 +809,7 @@ Este corte se refiere al `main` en [`cb64e4f`](https://github.com/programadorkev
 
 El inventario de 0.1 queda actualizado al SHA exacto de `main`; no se solicita aceptación de Fase 0 ni de Fase 1. La revisión técnica formal PDLM y las designaciones técnicas/documentales pendientes deben completarse, pero la revisión de un abogado no detiene la construcción general ni el trabajo independiente: se agenda separadamente después de la implementación técnica y solo mantiene deshabilitado el tratamiento, mercado o comportamiento que requiera una validación previa concreta. Los demás criterios de Fase 0 incluyen reconciliar arquitectura/ADR-0012 y el gate con el árbol real, mejorar la política remota de Actions y reproducir localmente los gates. La Fase 1 además requiere resolver el fallo de migración y obtener evidencia de staging para el SHA que se acepte. La elección de AWS no equivale a ratificar el mapa técnico, aprobar región/costo/ubicación ni desplegar recursos.
 
-## 13. Reconciliación y evidencia base — 2026-12-27
+## 13. Reconciliación y evidencia base — 2026-12-27 (fotografía histórica, sustituida por §14)
 
 ### Alcance y base inspeccionada
 

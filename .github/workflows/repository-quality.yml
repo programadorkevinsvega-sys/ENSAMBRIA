@@ -255,6 +255,7 @@ jobs:
           set -euo pipefail
           bash -n backend/core/deployment/deploy-staging.sh
           bash -n infra/core/provision-core-smtp-secret.sh
+          bash -n infra/core/provision-core-resend-secret.sh
           bash -n scripts/dev/run-plaintext-stack.sh
           bash -n scripts/dev/deploy-development.sh
           bash -n scripts/dev/verify-development-services.sh
@@ -327,11 +328,15 @@ jobs:
           grep -Fq 'scripts/validate_staging_package.py' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'StartLimitBurst=5' backend/business/deployment/ensambria-business.service
           grep -Fq 'ExecStartPre=/bin/systemctl reset-failed' backend/core/deployment/ensambria-env-reload.service
-          grep -Fq -- '--check-smtp-config' backend/core/deployment/deploy-staging.sh
+          grep -Fq -- '--check-email-config' backend/core/deployment/deploy-staging.sh
           grep -Fq 'runuser -u "$email_worker_user"' backend/core/deployment/deploy-staging.sh
           grep -Fq 'SECRET_ACCESS' backend/core/deployment/ensambria-postgres-ssm.py
           grep -Fq 'secretsmanager' backend/core/deployment/ensambria-postgres-ssm.py
           grep -Fq 'resolve_core_smtp_secret' backend/aws-runtime-config/src/lib.rs
+          grep -Fq 'resolve_core_resend_secret' backend/aws-runtime-config/src/lib.rs
+          grep -Fq 'ResendEmailDelivery' backend/core/src/bin/core-email-worker.rs
+          grep -Fq 'Idempotency-Key' backend/core-identity-auth/src/identity_authentication/resend.rs
+          grep -Fq 'get_resend_secret' backend/core/deployment/ensambria-postgres-ssm.py
           grep -Fq 'User=ensambria-core-email-worker' backend/core/deployment/ensambria-core-email-worker.service
           ! grep -Eq '^CORE_SMTP_' .env.example
           grep -Fq -- '--check-smtp-config' backend/core/src/bin/core-email-worker.rs

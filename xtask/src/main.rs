@@ -636,7 +636,8 @@ fn validate_phase0_gate_statuses(
                 .find(|entry| inventory_string(entry, "id") == Some("F0.10-ACTA-C1"))
         });
         if !acta.is_some_and(|row| row.contains("**VERIFICADO**"))
-            || !acta_trace.is_some_and(|entry| inventory_string(entry, "status") == Some("verified"))
+            || !acta_trace
+                .is_some_and(|entry| inventory_string(entry, "status") == Some("verified"))
         {
             errors.push("F0.10-ACTA-C1 must be verified when Phase 0 is accepted".to_owned());
         }
@@ -651,7 +652,8 @@ fn validate_phase0_gate_statuses(
         }
         if !roadmap.contains("Fase 0 fue **ACEPTADA FORMALMENTE el 2026-12-29**")
             || !advancement.contains("Fase 0 está ACEPTADA FORMALMENTE — CERRADA")
-            || !current_registry_section.contains("**ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**")
+            || !current_registry_section
+                .contains("**ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29**")
         {
             errors.push(
                 "current roadmap, advancement, and §14 registry must agree that Phase 0 is formally accepted"
@@ -1905,7 +1907,9 @@ mod tests {
         let criteria = format!(
             "{}\n{}\n{}\n| **F0.10-ACTA-C1** | Acta | **VERIFICADO** | {owner_evidence} |\n| **F0-CIERRE-01** | Cierre | **VERIFICADO** | {owner_evidence} |",
             ids.iter()
-                .map(|id| format!("| **{id}** | criterio | **VERIFICADO** | {architecture_evidence} |"))
+                .map(|id| format!(
+                    "| **{id}** | criterio | **VERIFICADO** | {architecture_evidence} |"
+                ))
                 .collect::<Vec<_>>()
                 .join("\n"),
             "",
@@ -1941,7 +1945,9 @@ mod tests {
             &mut errors,
         );
         assert!(
-            errors.iter().any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified")),
+            errors
+                .iter()
+                .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified")),
             "{errors:#?}"
         );
 
@@ -1959,23 +1965,22 @@ mod tests {
             &mut errors,
         );
         assert!(
-            errors.iter().any(|error| error.contains("consistently pending or verified")),
+            errors
+                .iter()
+                .any(|error| error.contains("consistently pending or verified")),
             "{errors:#?}"
         );
 
         let mut pending_trace = inventory.clone();
-        pending_trace["traces"][4]["status"] =
-            serde_json::Value::String("pending".to_owned());
+        pending_trace["traces"][4]["status"] = serde_json::Value::String("pending".to_owned());
         let pending_criteria = criteria.replace(
             "| **F0-CIERRE-01** | Cierre | **VERIFICADO**",
             "| **F0-CIERRE-01** | Cierre | **PENDIENTE**",
         );
         let pending_roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
-        let pending_advancement =
-            "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
+        let pending_advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
         let pending_registry = "## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | F0.2-ARCH-GATE-01/02/03 VERIFICADOS | 52382021649 52383207583 |\n## 14. Reconciliación final de brechas y acta de salida\nFase 0 **ABIERTA — NO ACEPTADA COMO FASE**";
-        let pending_ownership =
-            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583";
+        let pending_ownership = "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583";
         let mut errors = Vec::new();
         validate_phase0_gate_statuses(
             Some(&pending_trace),

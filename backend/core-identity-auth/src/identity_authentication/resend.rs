@@ -61,7 +61,8 @@ impl ResendEmailDelivery {
             .to_string();
 
         let connector = HttpsConnectorBuilder::new()
-            .with_webpki_roots()
+            .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
+            .map_err(|_| EmailDeliveryError::permanent())?
             .https_only()
             .enable_http1()
             .build();

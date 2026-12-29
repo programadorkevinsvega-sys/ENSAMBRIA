@@ -78,12 +78,11 @@ surfaces:
       - "POST /v1/subscriptions/{subscription_id}/changes"
       - "GET /v1/subscriptions/{subscription_id}"
     status: implemented
-  - id: public.bff
+  - id: public.discovery.grpc
     backend: PUBLIC
     module: public.discovery
-    transport: http
+    transport: grpc
     source: null
-    routes: []
     status: not_implemented
 
 # Architectural application boundaries. These entries describe approved ownership

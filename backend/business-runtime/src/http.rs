@@ -65,7 +65,9 @@ async fn readiness(State(state): State<Arc<ApiState>>) -> impl IntoResponse {
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthResponse { status: "unavailable" }),
+            Json(HealthResponse {
+                status: "unavailable",
+            }),
         )
             .into_response()
     }

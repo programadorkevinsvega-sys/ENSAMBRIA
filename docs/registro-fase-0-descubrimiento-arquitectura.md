@@ -870,7 +870,7 @@ Las aceptaciones del 2026-11-18 sí acreditan el diseño documental C01–C10 y 
 
 **Resultado de revisión:** no se encontró evidencia que autorice runtime PDLM en Fase 0 ni que convierta propuestas o borradores en decisiones/aprobaciones legales. El inventario inicial, el diseño de amenazas y los documentos de ciclo de vida son suficientes como base documental, con las brechas por owner descritas arriba. La revisión fue preparada por el agente como análisis técnico de documentos; no representa firmas, concurrencia ni aprobación de los responsables humanos asignados. El propietario aprobó el diseño técnico/documental PDLM el 2026-11-11 y lo reafirmó el 2026-11-18; esta aprobación cubre la concurrencia humana del diseño y no se atribuye a una revisión independiente. La revisión jurídica profesional y las validaciones concretas por jurisdicción permanecen separadas.
 
-### Acta de salida propuesta
+### Acta de salida de este corte histórico (superada por el acta aceptada de §14)
 
 **Resultado del corte:** Fase 0 queda **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA**. Los entregables documentales 0.1–0.9 están reconciliados; las brechas de inventario BFF/frontend, la discrepancia de estados y la antigüedad de fuentes legales quedaron corregidas. F0-CIERRE-01 sigue PENDIENTE únicamente por la aceptación explícita del propietario sobre un SHA y evidencia CI exactos. La revisión profesional legal y las validaciones por tratamiento/mercado continúan separadas y restringen solo el alcance dependiente. Los comportamientos no implementados se conservan en sus fases propietarias; no se han declarado como runtime ni eliminado del requerimiento.
 

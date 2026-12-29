@@ -220,19 +220,27 @@ impl EmailOutboxWorker {
                 }
                 Err(error) => {
                     let delay_seconds = 30_i64.saturating_mul(1_i64 << attempts.min(10));
-                    let retryable =
-                        error.failure() == super::service::EmailDeliveryFailure::Retryable
-                            && attempts < MAX_ATTEMPTS;
+                    let retryable = error.failure()
+                        == super::service::EmailDeliveryFailure::Retryable
+                        && attempts < MAX_ATTEMPTS;
                     let (status, outcome, redact, last_error) = match error.failure() {
                         super::service::EmailDeliveryFailure::Retryable if retryable => (
                             "pending",
-                            if idempotent_provider { "unknown" } else { "known" },
+                            if idempotent_provider {
+                                "unknown"
+                            } else {
+                                "known"
+                            },
                             false,
                             "email delivery is safe to retry with the same provider idempotency key or after an explicit SMTP 4yz rejection",
                         ),
                         super::service::EmailDeliveryFailure::Retryable => (
                             "dead",
-                            if idempotent_provider { "unknown" } else { "known" },
+                            if idempotent_provider {
+                                "unknown"
+                            } else {
+                                "known"
+                            },
                             true,
                             "email delivery retry limit exhausted",
                         ),

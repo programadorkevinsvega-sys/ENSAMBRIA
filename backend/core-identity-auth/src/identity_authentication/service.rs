@@ -83,15 +83,21 @@ pub struct EmailDeliveryError {
 
 impl EmailDeliveryError {
     pub const fn retryable() -> Self {
-        Self { failure: EmailDeliveryFailure::Retryable }
+        Self {
+            failure: EmailDeliveryFailure::Retryable,
+        }
     }
 
     pub const fn permanent() -> Self {
-        Self { failure: EmailDeliveryFailure::Permanent }
+        Self {
+            failure: EmailDeliveryFailure::Permanent,
+        }
     }
 
     pub const fn unknown() -> Self {
-        Self { failure: EmailDeliveryFailure::Unknown }
+        Self {
+            failure: EmailDeliveryFailure::Unknown,
+        }
     }
 
     pub const fn failure(self) -> EmailDeliveryFailure {
@@ -1853,7 +1859,6 @@ mod smtp_tests {
     }
 }
 
-
 #[cfg(test)]
 mod smtp_idempotency_tests {
     use super::smtp_message_id;
@@ -1861,8 +1866,7 @@ mod smtp_idempotency_tests {
 
     #[test]
     fn smtp_message_id_is_stable_for_the_persisted_outbox_uuid() {
-        let id = Uuid::parse_str("01942b84-7b5d-7c9f-9d50-3a5f0d92db6f")
-            .expect("valid test UUID");
+        let id = Uuid::parse_str("01942b84-7b5d-7c9f-9d50-3a5f0d92db6f").expect("valid test UUID");
         assert_eq!(
             smtp_message_id(id),
             "<01942b84-7b5d-7c9f-9d50-3a5f0d92db6f@email.ensambria>"

@@ -126,9 +126,8 @@ impl ResendEmailDelivery {
                 .map_err(|_| EmailDeliveryError::retryable())?;
             let status = response.status();
             let successful = status.is_success();
-            let retryable_status = status.is_server_error()
-                || status.as_u16() == 408
-                || status.as_u16() == 429;
+            let retryable_status =
+                status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429;
             let mut body = response.into_body();
             let mut response_bytes = 0usize;
 

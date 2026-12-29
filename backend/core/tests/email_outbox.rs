@@ -225,7 +225,10 @@ async fn ambiguous_delivery_and_expired_smtp_lease_are_never_replayed() {
         sent: Arc::new(AtomicUsize::new(0)),
     };
     assert_eq!(
-        worker.deliver_batch(&worker_pool, &ambiguous, 10).await.expect("claim and send"),
+        worker
+            .deliver_batch(&worker_pool, &ambiguous, 10)
+            .await
+            .expect("claim and send"),
         0
     );
 
@@ -329,17 +332,19 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
         sent: Arc::new(AtomicUsize::new(0)),
     };
     assert_eq!(
-        worker.deliver_batch(&worker_pool, &delivery, 10).await.expect("safe replay"),
+        worker
+            .deliver_batch(&worker_pool, &delivery, 10)
+            .await
+            .expect("safe replay"),
         1
     );
     assert_eq!(delivery.sent.load(Ordering::SeqCst), 1);
-    let replayed_status: String = sqlx::query_scalar(
-        "SELECT status FROM core_identity_auth.email_outbox WHERE id = $1",
-    )
-    .bind(within_window_id)
-    .fetch_one(&worker_pool)
-    .await
-    .expect("inspect idempotent replay");
+    let replayed_status: String =
+        sqlx::query_scalar("SELECT status FROM core_identity_auth.email_outbox WHERE id = $1")
+            .bind(within_window_id)
+            .fetch_one(&worker_pool)
+            .await
+            .expect("inspect idempotent replay");
     assert_eq!(replayed_status, "sent");
 
     let expired_id = Uuid::now_v7();
@@ -353,7 +358,10 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
     .expect("insert an expired lease outside provider idempotency window");
 
     assert_eq!(
-        worker.deliver_batch(&worker_pool, &delivery, 10).await.expect("expire old idempotency"),
+        worker
+            .deliver_batch(&worker_pool, &delivery, 10)
+            .await
+            .expect("expire old idempotency"),
         0
     );
     let expired_state: (String, String) = sqlx::query_as(
@@ -436,7 +444,10 @@ async fn outbox_pins_provider_and_blocks_switch_until_pending_messages_drain() {
     .await
     .expect("make SMTP retry due");
     assert_eq!(
-        worker.deliver_batch(&worker_pool, &smtp_recovery, 10).await.expect("retry same provider"),
+        worker
+            .deliver_batch(&worker_pool, &smtp_recovery, 10)
+            .await
+            .expect("retry same provider"),
         1
     );
     assert_eq!(smtp_recovery.sent.load(Ordering::SeqCst), 1);

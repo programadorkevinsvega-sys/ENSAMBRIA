@@ -290,6 +290,7 @@ jobs:
           grep -Fq 'RUN_MIGRATIONS must be true or false' scripts/dev/deploy-development.sh
           grep -Fq 'Skipping CORE/BUSINESS/PLATFORM migrations' scripts/dev/deploy-development.sh
           grep -Fq 'backend_migrations_changed' .github/workflows/development-deploy.yml
+          grep -Fq 'infra_dev_changed=true; fi' .github/workflows/repository-quality.yml
           grep -Fq 'scripts/dev/verify-development-services.sh' .github/workflows/development-verify.yml
           grep -Fq 'systemctl is-active' scripts/dev/verify-development-services.sh
           grep -Fq 'SELECT 1' backend/business-runtime/src/http.rs
@@ -1140,7 +1141,7 @@ jobs:
           fi
           if (( ${#changed[@]} == 0 )); then docs_only=false; fi
           for path in "${changed[@]}"; do
-            if [[ "$path" == infra/dev/* ]]; then infra_dev_changed=true; fi
+            if [[ "$path" == infra/dev/* ]] && ! is_documentation_file "$path"; then infra_dev_changed=true; fi
             case "$path" in
               backend/*|crates/*|contracts/*|Cargo.toml|Cargo.lock|scripts/dev/deploy-development.sh|scripts/validate_development_package.py|backend/*/deployment/*-dev.service)
                 backend_dev_changed=true

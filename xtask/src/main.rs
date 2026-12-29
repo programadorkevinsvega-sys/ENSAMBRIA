@@ -1454,12 +1454,10 @@ fn validate_bff_frontend_inventory(
     if let Some(corporate) = frontends
         .iter()
         .find(|entry| inventory_string(entry, "id") == Some("ensambria-corporate"))
+        && (inventory_string(corporate, "delivery") != Some("static_or_authorized_public_contract")
+            || inventory_string(corporate, "content_owner") != Some("PLATFORM"))
     {
-        if inventory_string(corporate, "delivery") != Some("static_or_authorized_public_contract")
-            || inventory_string(corporate, "content_owner") != Some("PLATFORM")
-        {
-            errors.push("ENSAMBRIA Corporate must remain PLATFORM-owned static/public-contract content, not a product BFF consumer".to_owned());
-        }
+        errors.push("ENSAMBRIA Corporate must remain PLATFORM-owned static/public-contract content, not a product BFF consumer".to_owned());
     }
 }
 

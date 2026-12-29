@@ -50,25 +50,27 @@ aprobación explícita del propietario.
 
 ---
 
-### 3.1 Plataforma y arquitectura base (Fase 0–1.1)
+### 3.1 Plataforma y arquitectura base (requisitos transversales; fundamento CORE en Fase 1.1)
 
-**RF-01.** El repositorio debe mantener un único manifiesto Cargo en la raíz con cuatro crates de backend (CORE, BUSINESS, PLATFORM, PUBLIC) y crates de contratos, bibliotecas compartidas y herramientas auxiliares, con despliegues binarios independientes por proceso. (requerimiento §22 Fase 0, ADR-0003)
+Los RF de esta sección definen restricciones arquitectónicas y controles transversales de ENSAMBRIA; su inclusión en esta sección no significa que los cuatro backends, todos sus módulos o todas las integraciones estén implementados en la subfase 1.1. Su materialización es progresiva, por owner y por primer comportamiento funcional, conforme a `docs/requerimiento.md` §22 y al [ROADMAP](../ROADMAP.md). La subfase 1.1 aceptada entrega el fundamento técnico ejecutable de CORE y conserva los N/A explícitos de su acta; no crea runtime ficticio ni adelanta las capacidades de otras subfases.
 
-**RF-02.** El sistema debe exponer endpoints de health check en cada backend que validen conectividad real con PostgreSQL, Redis y NATS antes de reportar estado saludable. (requerimiento §22 Fase 1.1)
+**RF-01.** El repositorio mantiene un único workspace Cargo con manifiesto en la raíz para los cuatro backends, sus contratos y las bibliotecas técnicas neutrales. El workspace incorpora únicamente paquetes, crates y targets funcionales: cada backend y bounded context se materializa cuando introduce su primer comportamiento propio, sin crear crates, bins, targets o manifests placeholder para aparentar que todos existen. Cada backend que se materializa conserva composición, artefacto y despliegue independientes. (requerimiento §22 Fase 0–1; ADR-0003 y ADR-0012)
 
-**RF-03.** Cada módulo propietario de datos debe inicializar su propio pool SQLx y usar su propio usuario PostgreSQL, con grants mínimos acotados a su schema/objetos autorizados, incluso si comparte proceso con otros módulos; solo las contraseñas pueden coincidir. (requerimiento §16, ADR-0001)
+**RF-02.** Cada backend ejecutable expone health/liveness/readiness mediante su interfaz operativa definida. La readiness verifica con dependencias reales y timeouts las dependencias críticas que el proceso utiliza y tiene configuradas para sus comportamientos implementados; no exige conectar PostgreSQL, Redis y NATS indiscriminadamente en cada backend ni simular dependencias no utilizadas. En la subfase 1.1, CORE implementa health gRPC interno: liveness es independiente de PostgreSQL y readiness comprueba PostgreSQL. Redis, NATS Core y JetStream/Outbox son N/A para el alcance aceptado de 1.1; se incorporan y verifican en el owner/subfase que introduzca un caso que los requiera. (requerimiento §22 Fase 1; ROADMAP.md, subfase 1.1; acta de aceptación PR #11)
 
-**RF-04.** La base de datos PostgreSQL es compartida entre los cuatro backends; cada módulo propietario posee su schema, migraciones versionadas, pool SQLx, usuario/rol y grants independientes, sin acceso cruzado a tablas de otro módulo. (requerimiento §16, ADR-0001)
+**RF-03.** Cada módulo propietario de datos, desde que incorpora comportamiento ejecutable, inicializa su propio pool SQLx y utiliza su propio usuario PostgreSQL, con grants mínimos acotados a su schema/objetos autorizados, incluso si comparte proceso con otros módulos; solo las contraseñas pueden coincidir. La subfase 1.1 verifica el corte CORE que introduce, sin exigir pools ficticios para módulos aún no implementados. (requerimiento §16 y §22 Fase 1; ADR-0001)
 
-**RF-05.** Todos los IDs canónicos de entidades del sistema deben ser UUID v7; el uso de BIGINT requiere evidencia técnica documentada y nunca debe exponerse en APIs ni eventos. (requerimiento §2.1, ARCHITECTURE_RULES.md)
+**RF-04.** La arquitectura de ENSAMBRIA utiliza PostgreSQL compartido entre los cuatro backends; cada módulo propietario, cuando se implementa, posee su schema, migraciones versionadas, pool SQLx, usuario/rol y grants independientes, sin acceso cruzado a tablas de otro módulo. La definición de la topología no afirma que los cuatro backends estén desplegados ni obliga a implementarlos todos en 1.1. (requerimiento §16 y §22 Fase 1; ADR-0001)
 
-**RF-06.** El sistema debe implementar observabilidad desde el primer corte ejecutable de Fase 1: logs estructurados, métricas, trazas distribuidas y correlación mediante `correlation_id` / `trace_id`. (requerimiento §17)
+**RF-05.** Los IDs canónicos de las entidades que se introducen en ENSAMBRIA son UUID v7 y se preservan entre persistencia, contratos y eventos; el uso de BIGINT requiere evidencia técnica documentada y nunca puede exponerse en APIs ni eventos. La regla se aplica al introducir cada entidad y no exige crear entidades placeholder durante 1.1. (requerimiento §2.1; ARCHITECTURE_RULES.md)
+
+**RF-06.** El sistema implementa observabilidad desde el primer corte ejecutable de cada comportamiento: logs estructurados, métricas, trazas y correlación mediante `correlation_id` / `trace_id`. La propagación distribuida se verifica en las integraciones síncronas o durables reales desde que existen; no se exige crear tráfico artificial ni exportación externa sin un destino aprobado y configurado. En 1.1, CORE entrega logs JSON locales, métricas Prometheus loopback y diagnósticos correlacionados de health/migraciones; la exportación Sentry/OpenTelemetry y las trazas distribuidas de flujos de negocio no forman parte de la aceptación de 1.1. (requerimiento §17 y §22 Fase 1; registro de aceptación de F1.1)
 
 #### Reglas y casos límite — sección 3.1
 
 - El `compose.yaml` raíz es exclusivamente para infraestructura compartida de desarrollo (PostgreSQL, Redis, NATS, observabilidad); los procesos de los backends no se agregan a ese Compose para producción.
 - Una imagen o unidad de despliegue no puede arrancar más de un backend.
-- INFERRED: El crate `public` (backend PUBLIC) debe existir como crate funcional en el workspace; actualmente no se lista en el inventario de código. La decisión existente es no crear crates ficticios: PUBLIC se materializa cuando exista su primer comportamiento propietario (proyecciones de 5.3). (`docs/arquitectura-dominios.md` — sin crates ficticios; requerimiento §22 Fases 5.3/9)
+- Aclaración de materialización: la topología de cuatro backends no exige crear cuatro paquetes ejecutables en la misma subfase. PUBLIC se materializa cuando incorpora su primer comportamiento propietario, inicialmente las proyecciones autorizadas de 5.3; no se crea un crate placeholder para anticipar ese runtime. (ADR-0003, ADR-0012; requerimiento §22 Fases 5.3/9)
 
 > Las reglas de paridad local/CI y de integración mediante PR son reglas de proceso, no requisitos de producto. Se encuentran en [`docs/ESTADO-AVANCE.md`](ESTADO-AVANCE.md).
 
@@ -119,7 +121,7 @@ aprobación explícita del propietario.
 
 **RF-103.** PLATFORM solo puede conectar a CORE por `http://` en development cuando `ENSAMBRIA_DEV_INSECURE_GRPC=1` y el destino es una IP loopback. Las conexiones `https://` deben validar el certificado de servidor y presentar la identidad cliente mTLS configurada. *(Fase 1.2; requerimiento §15)*
 
-**RF-104.** CORE no reporta readiness hasta que `SELECT 1` termine con éxito por separado en los pools PostgreSQL de identidad/autenticación y tenancy. Un fallo de adquisición o consulta en cualquiera deja readiness en estado no disponible; liveness permanece independiente. *(Fase 1.2; requerimiento §22 Fase 1.1, §15)*
+**RF-104.** CORE no reporta readiness hasta que `SELECT 1` termine con éxito por separado en los pools PostgreSQL de identidad/autenticación y tenancy. Un fallo de adquisición o consulta en cualquiera deja readiness en estado no disponible; liveness permanece independiente. *(Fase 1.2; requerimiento §22 Fase 1, §15; fundamento de health/readiness establecido en ROADMAP.md, subfase 1.1)*
 
 ---
 

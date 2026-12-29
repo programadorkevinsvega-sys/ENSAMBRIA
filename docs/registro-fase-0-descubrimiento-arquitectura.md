@@ -943,7 +943,14 @@ La suite completa de PR #96 pasó en su head actualizado `b41356d42ed60c7d31ace0
 
 ### Evidencia CI del cambio de reconciliación
 
-La evidencia de esta misma reconciliación se completará con el head SHA y run CI del PR que materializa esta sección y los gates del inventario BFF/frontend. No se copiarán resultados de un SHA distinto ni se marcará el cambio como verificado antes de que sus checks aplicables pasen.
+**Verificado sobre el mismo corte:** PR #106, head SHA `60cc1da63e2318e5a57ad23f7fb1a0b8aef94187`, [Repository quality run 52457406523](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523) terminó `success`.
+
+Los diez jobs aplicables pasaron: `classify changed files`, `protobuf-contracts`, `deployment-contract`, `rust-workspace-quality` (`cargo fmt`, `cargo check`, `cargo clippy`, `cargo xtask architecture`), `redis-ha-integration`, `documentation-validation`, `postgres-integration`, `nats-jetstream-ha-integration`, `security-dependencies` y agregado `repository-quality`. `main-push-gate` quedó `SKIPPED` porque el evento fue `pull_request`; no se declara como aprobado ni era aplicable a ese evento.
+
+La ejecución PostgreSQL verificó migraciones repetidas/rollback, aislamiento CORE/PLATFORM/BUSINESS, RLS, suite Rust contra PostgreSQL, recuperación CORE→PLATFORM con NATS, Outbox/Inbox, permisos efectivos y ownership desde catálogos. Redis HA ejecutó Sentinel y Cluster failover y probó el runtime BUSINESS posterior al failover. El gate de arquitectura comprobó el inventario canónico BFF/frontend y sus mappings.
+
+Este SHA verifica los cambios de arquitectura y documentación de esta PR. Los commits posteriores que solo actualizan evidencias/estados se validarán de nuevo mediante los checks correspondientes; no se atribuye esta ejecución a otro SHA.
+
 
 ### Acta de salida propuesta — cierre 2026-12-29
 

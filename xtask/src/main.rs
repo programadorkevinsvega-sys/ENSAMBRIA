@@ -619,7 +619,14 @@ fn validate_phase0_gate_statuses(
     {
         errors.push("current roadmap, advancement, and Fase 0 registry must keep the phase open and not accepted".to_owned());
     }
-    let current_architecture_row = registry
+    let current_reconciliation = registry
+        .split("## 13. Reconciliación y evidencia base")
+        .nth(1)
+        .unwrap_or_default()
+        .split("\\n## ")
+        .next()
+        .unwrap_or_default();
+    let current_architecture_row = current_reconciliation
         .lines()
         .find(|line| line.starts_with("| 0.2 Topología y ownership |"));
     if !current_architecture_row.is_some_and(|row| {
@@ -1834,7 +1841,7 @@ mod tests {
         );
         let roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
         let advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
-        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
+        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n## 8. Histórico\n| 0.2 Topología y ownership | PARCIAL | histórico sin los gates vigentes | pendiente |\n## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
         let mut errors = Vec::new();
 
         validate_phase0_gate_statuses(

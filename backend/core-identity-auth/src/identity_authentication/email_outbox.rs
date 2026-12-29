@@ -155,46 +155,49 @@ impl EmailOutboxWorker {
         .await
         .map_err(|_| EmailOutboxError::Storage)?;
 
-        let messages = sqlx::query_as::<_, (Uuid, String, String, String, i32)>(
-            "WITH candidates AS (
-                SELECT id
-                FROM core_identity_auth.email_outbox
-                WHERE (
-                    (status = 'pending' AND available_at <= clock_timestamp())
-                    OR (
-                        $4
-                        AND status = 'processing'
-                        AND locked_until <= clock_timestamp()
-                        AND first_attempt_at > clock_timestamp() - interval '23 hours'
-                    )
-                )
-                AND attempts < $1
-                AND ($5::text IS NULL OR delivery_provider IS NULL OR delivery_provider = $5)
-                ORDER BY available_at, created_at
-                LIMIT $2
-                FOR UPDATE SKIP LOCKED
-             )
-             UPDATE core_identity_auth.email_outbox AS outbox
-             SET status = 'processing',
-                 delivery_provider = COALESCE(delivery_provider, $5),
-                 attempts = attempts + 1,
-                 first_attempt_at = COALESCE(first_attempt_at, clock_timestamp()),
-                 locked_until = clock_timestamp() + ($3 * interval '1 second')
-             FROM candidates
-             WHERE outbox.id = candidates.id
-             RETURNING outbox.id, outbox.recipient, outbox.subject, outbox.text_body, outbox.attempts",
-        )
-        .bind(MAX_ATTEMPTS)
-        .bind(limit)
-        .bind(LEASE_SECONDS)
-        .bind(idempotent_provider)
-        .bind(provider_name)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| EmailOutboxError::Storage)?;
-
         let mut delivered = 0;
-        for (id, recipient, subject, text_body, attempts) in messages {
+        for _ in 0..limit {
+            let message = sqlx::query_as::<_, (Uuid, String, String, String, i32)>(
+                "WITH candidates AS (
+                    SELECT id
+                    FROM core_identity_auth.email_outbox
+                    WHERE (
+                        (status = 'pending' AND available_at <= clock_timestamp())
+                        OR (
+                            $3
+                            AND status = 'processing'
+                            AND locked_until <= clock_timestamp()
+                            AND first_attempt_at > clock_timestamp() - interval '23 hours'
+                        )
+                    )
+                    AND attempts < $1
+                    AND ($4::text IS NULL OR delivery_provider IS NULL OR delivery_provider = $4)
+                    ORDER BY available_at, created_at
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                 )
+                 UPDATE core_identity_auth.email_outbox AS outbox
+                 SET status = 'processing',
+                     delivery_provider = COALESCE(delivery_provider, $4),
+                     attempts = attempts + 1,
+                     first_attempt_at = COALESCE(first_attempt_at, clock_timestamp()),
+                     locked_until = clock_timestamp() + ($2 * interval '1 second')
+                 FROM candidates
+                 WHERE outbox.id = candidates.id
+                 RETURNING outbox.id, outbox.recipient, outbox.subject, outbox.text_body, outbox.attempts",
+            )
+            .bind(MAX_ATTEMPTS)
+            .bind(LEASE_SECONDS)
+            .bind(idempotent_provider)
+            .bind(provider_name)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| EmailOutboxError::Storage)?;
+
+            let Some((id, recipient, subject, text_body, attempts)) = message else {
+                break;
+            };
+
             let message = EmailMessage {
                 recipient,
                 subject,

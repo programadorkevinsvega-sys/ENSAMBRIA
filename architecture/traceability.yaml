@@ -223,6 +223,7 @@ traces:
       - SMTP uses STARTTLS and a provider-specific Secrets Manager secret
       - Resend uses HTTPS Bearer authentication, bounded response handling and an Idempotency-Key derived from the persisted Outbox UUID; retries stop before its 24-hour provider idempotency retention expires
       - SMTP adds a stable RFC Message-ID derived from the Outbox UUID, retries only explicit 4yz negative responses, and permanently suppresses automatic replay after unknown network/timeout outcomes or expired in-flight leases
+      - SMTP commands have a 15-second timeout and a complete send has a 60-second timeout under the 120-second lease; the worker claims one message at a time rather than leasing a serial batch
       - the broker grants smtp and resend secret operations only to the dedicated email-worker UID
       - CORE API, BUSINESS and migration units do not receive the selector or provider credentials
       - deployment preflights the selected secret before applying database migrations

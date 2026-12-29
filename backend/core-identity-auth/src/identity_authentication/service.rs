@@ -41,6 +41,8 @@ const RATE_WINDOW_SECONDS: i32 = 60;
 const RATE_MAX_ATTEMPTS: i32 = 10;
 const RATE_BLOCK_SECONDS: i32 = 300;
 const MFA_RECOVERY_CODE_COUNT: usize = 10;
+const SMTP_DELIVERY_TIMEOUT: Duration = Duration::from_secs(60);
+const SMTP_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct EmailMessage {
     pub recipient: String,
@@ -179,6 +181,7 @@ impl SmtpEmailDelivery {
         let transport = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host.trim())
             .map_err(|_| EmailDeliveryError::permanent())?
             .port(port)
+            .timeout(Some(SMTP_COMMAND_TIMEOUT))
             .credentials(Credentials::new(username, password))
             .build();
         Ok(Self { transport, from })
@@ -215,6 +218,7 @@ impl SmtpEmailDelivery {
             .map_err(|_| EmailDeliveryError::permanent())?;
         let transport = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
             .port(port)
+            .timeout(Some(SMTP_COMMAND_TIMEOUT))
             .credentials(Credentials::new(username, password))
             .build();
         Ok(Self { transport, from })
@@ -257,14 +261,23 @@ impl EmailDelivery for SmtpEmailDelivery {
                 .body(message.text_body)
                 .map_err(|_| EmailDeliveryError::permanent())?;
 
-            self.transport.send(email).await.map_err(|error| {
+            let result = tokio::time::timeout(
+                SMTP_DELIVERY_TIMEOUT,
+                self.transport.send(email),
+            )
+            .await
+            // Cancelling an in-flight SMTP transaction may happen after the relay
+            // accepted DATA, so the caller must never automatically replay it.
+            .map_err(|_| EmailDeliveryError::unknown())?;
+
+            result.map_err(|error| {
                 if error.is_transient() {
                     // SMTP 4yz replies explicitly mean the command was not accepted.
                     EmailDeliveryError::retryable()
                 } else if error.is_permanent() {
                     EmailDeliveryError::permanent()
                 } else {
-                    // Timeout/socket loss can happen after DATA was accepted.
+                    // Socket loss can happen after DATA was accepted.
                     // Never automatically replay an ambiguous SMTP submission.
                     EmailDeliveryError::unknown()
                 }

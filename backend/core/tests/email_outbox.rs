@@ -233,9 +233,9 @@ async fn ambiguous_delivery_and_expired_smtp_lease_are_never_replayed() {
     );
 
     let state: (String, String, i32) = sqlx::query_as(
-        "SELECT status, delivery_outcome, attempts FROM core_identity_auth.email_outbox WHERE id = $1",
+        "SELECT status, delivery_outcome, attempts FROM core_identity_auth.email_outbox WHERE recipient = $1",
     )
-    .bind(id)
+    .bind(&recipient)
     .fetch_one(&worker_pool)
     .await
     .expect("unknown state must persist");
@@ -254,12 +254,31 @@ async fn ambiguous_delivery_and_expired_smtp_lease_are_never_replayed() {
     );
     assert_eq!(would_duplicate.sent.load(Ordering::SeqCst), 0);
 
-    let crashed_id = Uuid::now_v7();
+    let crashed_recipient = format!("{}@example.test", Uuid::now_v7());
+    outbox
+        .send(EmailMessage {
+            recipient: crashed_recipient.clone(),
+            subject: "SMTP crash after send".into(),
+            text_body: "sensitive body".into(),
+        })
+        .await
+        .expect("queue the crashed worker message");
+    let crashed_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
+    )
+    .bind(&crashed_recipient)
+    .fetch_one(&worker_pool)
+    .await
+    .expect("find the Outbox-generated id");
     sqlx::query(
-        "INSERT INTO core_identity_auth.email_outbox (id, recipient, subject, text_body, status, attempts, first_attempt_at, locked_until) VALUES ($1, $2, 'SMTP crash after send', 'sensitive body', 'processing', 1, clock_timestamp(), clock_timestamp() - interval '1 second')",
+        "UPDATE core_identity_auth.email_outbox
+         SET status = 'processing',
+             attempts = 1,
+             first_attempt_at = clock_timestamp(),
+             locked_until = clock_timestamp() - interval '1 second'
+         WHERE id = $1",
     )
     .bind(crashed_id)
-    .bind(format!("{crashed_id}@example.test"))
     .execute(&worker_pool)
     .await
     .expect("simulate a crashed in-flight SMTP worker");
@@ -317,16 +336,35 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
     let _guard = EMAIL_OUTBOX_TEST_LOCK.lock().await;
     let (runtime_pool, worker_pool) = test_pools().await;
     let worker = EmailOutboxWorker;
-    let within_window_id = Uuid::now_v7();
-
+    let outbox = OutboxEmailDelivery::new(runtime_pool.clone());
+    let within_window_recipient = format!("{}@example.test", Uuid::now_v7());
+    outbox
+        .send(EmailMessage {
+            recipient: within_window_recipient.clone(),
+            subject: "Resend retry inside window".into(),
+            text_body: "same payload".into(),
+        })
+        .await
+        .expect("queue the Resend retry message");
+    let within_window_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
+    )
+    .bind(&within_window_recipient)
+    .fetch_one(&worker_pool)
+    .await
+    .expect("find the Resend Outbox id");
     sqlx::query(
-        "INSERT INTO core_identity_auth.email_outbox (id, recipient, subject, text_body, status, attempts, first_attempt_at, locked_until) VALUES ($1, $2, 'Resend retry inside window', 'same payload', 'processing', 1, clock_timestamp() - interval '22 hours', clock_timestamp() - interval '1 second')",
+        "UPDATE core_identity_auth.email_outbox
+         SET status = 'processing',
+             attempts = 1,
+             first_attempt_at = clock_timestamp() - interval '22 hours',
+             locked_until = clock_timestamp() - interval '1 second'
+         WHERE id = $1",
     )
     .bind(within_window_id)
-    .bind(format!("{within_window_id}@example.test"))
     .execute(&worker_pool)
     .await
-    .expect("insert an expired lease inside provider idempotency window");
+    .expect("simulate expired Resend lease inside provider idempotency window");
 
     let delivery = IdempotentDelivery {
         sent: Arc::new(AtomicUsize::new(0)),
@@ -347,15 +385,34 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
             .expect("inspect idempotent replay");
     assert_eq!(replayed_status, "sent");
 
-    let expired_id = Uuid::now_v7();
+    let expired_recipient = format!("{}@example.test", Uuid::now_v7());
+    outbox
+        .send(EmailMessage {
+            recipient: expired_recipient.clone(),
+            subject: "Resend retry beyond window".into(),
+            text_body: "same payload".into(),
+        })
+        .await
+        .expect("queue the expired Resend retry message");
+    let expired_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
+    )
+    .bind(&expired_recipient)
+    .fetch_one(&worker_pool)
+    .await
+    .expect("find the expired Resend Outbox id");
     sqlx::query(
-        "INSERT INTO core_identity_auth.email_outbox (id, recipient, subject, text_body, status, attempts, first_attempt_at, locked_until) VALUES ($1, $2, 'Resend retry beyond window', 'same payload', 'processing', 1, clock_timestamp() - interval '24 hours', clock_timestamp() - interval '1 second')",
+        "UPDATE core_identity_auth.email_outbox
+         SET status = 'processing',
+             attempts = 1,
+             first_attempt_at = clock_timestamp() - interval '24 hours',
+             locked_until = clock_timestamp() - interval '1 second'
+         WHERE id = $1",
     )
     .bind(expired_id)
-    .bind(format!("{expired_id}@example.test"))
     .execute(&worker_pool)
     .await
-    .expect("insert an expired lease outside provider idempotency window");
+    .expect("simulate expired Resend lease outside provider idempotency window");
 
     assert_eq!(
         worker
@@ -410,9 +467,9 @@ async fn outbox_pins_provider_and_blocks_switch_until_pending_messages_drain() {
     );
 
     let pinned: (String, String) = sqlx::query_as(
-        "SELECT status, delivery_provider FROM core_identity_auth.email_outbox WHERE id = $1",
+        "SELECT status, delivery_provider FROM core_identity_auth.email_outbox WHERE recipient = $1",
     )
-    .bind(id)
+    .bind(&recipient)
     .fetch_one(&worker_pool)
     .await
     .expect("provider pin must persist");
@@ -437,9 +494,9 @@ async fn outbox_pins_provider_and_blocks_switch_until_pending_messages_drain() {
         fail_retryably: false,
     };
     sqlx::query(
-        "UPDATE core_identity_auth.email_outbox SET available_at = clock_timestamp() WHERE id = $1",
+        "UPDATE core_identity_auth.email_outbox SET available_at = clock_timestamp() WHERE recipient = $1",
     )
-    .bind(id)
+    .bind(&recipient)
     .execute(&worker_pool)
     .await
     .expect("make SMTP retry due");

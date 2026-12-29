@@ -164,6 +164,20 @@ traces:
       - repository-quality
     evidence: "Exit act proposed in docs/registro-fase-0-descubrimiento-arquitectura.md §14; the reconciled act and traceability passed documentation-validation on PR #106 head 60cc1da63e2318e5a57ad23f7fb1a0b8aef94187, run 52457406523 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52457406523; owner acceptance intentionally remains pending."
     status: implemented
+  - id: F0-CIERRE-01
+    requirement: Phase 0 closes only after all applicable 0.1-0.10 deliverables are reconciled and the project owner explicitly accepts the exact SHA and evidence
+    owner: project-owner
+    cases:
+      - all Phase 0 criteria and subphase evidence are reconciled without stale conflicting status
+      - owner reviews the exit act and explicitly accepts the identified post-CI SHA
+      - CI success or PR merge alone never changes phase acceptance
+    tests:
+      - xtask phase-zero closure status validator
+      - documentation-validation
+      - repository-quality
+      - explicit owner acceptance record
+    evidence: "Awaiting explicit owner acceptance. The phase remains open and unaccepted; a CI run or PR merge does not substitute for the owner's decision."
+    status: pending
   - id: F1.2-SEC-C5
     requirement: PRD RF-102 and RF-103; gRPC plaintext is development-only and staging/production require complete TLS configuration
     owner: CORE and PLATFORM

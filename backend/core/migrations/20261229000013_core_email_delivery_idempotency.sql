@@ -7,6 +7,14 @@ ALTER TABLE core_identity_auth.email_outbox
     ADD COLUMN delivery_outcome text NOT NULL DEFAULT 'known',
     ADD COLUMN delivery_provider text;
 
+-- Before this selector existed, the only CORE email transport was SMTP.
+-- Pin any existing in-flight/pending message to SMTP so a later provider switch
+-- cannot re-submit an old message through Resend and bypass its delivery history.
+UPDATE core_identity_auth.email_outbox
+SET delivery_provider = 'smtp'
+WHERE status IN ('pending', 'processing')
+  AND delivery_provider IS NULL;
+
 ALTER TABLE core_identity_auth.email_outbox
     ADD CONSTRAINT email_outbox_delivery_outcome_check
     CHECK (delivery_outcome IN ('known', 'unknown')),

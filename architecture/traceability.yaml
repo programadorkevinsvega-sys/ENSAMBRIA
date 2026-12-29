@@ -228,6 +228,7 @@ traces:
       - CORE API, BUSINESS and migration units do not receive the selector or provider credentials
       - deployment preflights the selected secret before applying database migrations
       - the Outbox pins each row to the first provider; a provider switch is rejected while pending/processing rows remain pinned to another provider
+      - migration 20261229000013 backfills existing pending/processing rows to smtp before the selector can change providers
     tests:
       - backend/core/src/bin/core-email-worker.rs provider selection tests
       - backend/core-identity-auth/src/identity_authentication/resend.rs request, header, idempotency and configuration tests

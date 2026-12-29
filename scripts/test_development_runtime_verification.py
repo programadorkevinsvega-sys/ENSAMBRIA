@@ -14,6 +14,9 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.platform_http = (
             self.root / "backend/platform/src/http.rs"
         ).read_text(encoding="utf-8")
+        self.business_http = (
+            self.root / "backend/business-runtime/src/http.rs"
+        ).read_text(encoding="utf-8")
         self.platform_bin = (
             self.root / "backend/platform/src/bin/platform.rs"
         ).read_text(encoding="utf-8")

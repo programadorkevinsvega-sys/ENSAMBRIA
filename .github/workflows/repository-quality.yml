@@ -195,11 +195,6 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component clippy --component rustfmt
 
-      - name: Diagnose Cargo.lock resolution
-        run: |
-          cargo metadata --format-version 1 >/dev/null
-          git diff -- Cargo.lock
-
       - name: Validate engineering skills and agent profiles
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py'

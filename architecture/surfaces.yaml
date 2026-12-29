@@ -1,5 +1,5 @@
 version: 1
-description: "Implemented HTTP and gRPC entry points observed in source; BFF ownership remains an explicit architecture gap."
+description: "Canonical registry of implemented backend entry points and planned BFF/frontend boundaries. Planned surfaces are inventory only and do not assert executable applications."
 surfaces:
   - id: core.identity-auth.grpc
     backend: CORE
@@ -78,10 +78,93 @@ surfaces:
       - "POST /v1/subscriptions/{subscription_id}/changes"
       - "GET /v1/subscriptions/{subscription_id}"
     status: implemented
-  - id: public.bff
+  - id: public.discovery.grpc
     backend: PUBLIC
     module: public.discovery
-    transport: http
+    transport: grpc
     source: null
-    routes: []
     status: not_implemented
+
+# Architectural application boundaries. These entries describe approved ownership
+# and composition; not_implemented means no executable app/release is asserted.
+bffs:
+  - id: product.bff.beauty-wellness
+    owner: PRODUCT
+    kind: product
+    repository_path: apps/bffs/products/beauty-wellness
+    hosting: independent_application
+    transport: http_openapi
+    authorized_backend_contracts: [CORE, BUSINESS, PLATFORM]
+    consumers: [ensambria-business, ensambria-tenant-portal, ensambria-app]
+    direct_store_access: false
+    owns_domain_rules: false
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0004-plataforma-multiproducto.md
+  - id: public.bff.discovery
+    owner: PUBLIC
+    kind: public_discovery
+    repository_path: bff-public
+    hosting: independent_application
+    transport: http_openapi
+    authorized_backend_contracts: [PUBLIC]
+    consumers: [ensambria-marketplace, ensambria-app]
+    direct_store_access: false
+    owns_domain_rules: false
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0004-plataforma-multiproducto.md
+  - id: platform.admin.bff
+    owner: PLATFORM
+    kind: platform_admin
+    repository_path: backend/platform
+    hosting: integrated_in_platform
+    transport: http_openapi
+    authorized_backend_contracts: [PLATFORM, CORE, BUSINESS, PUBLIC]
+    consumers: [ensambria-platform-admin]
+    direct_store_access: false
+    owns_domain_rules: false
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+frontends:
+  - id: ensambria-business
+    technology: Flutter + Dart
+    audience: business_operators_and_staff
+    entry_bffs: [product.bff.beauty-wellness]
+    delivery: mobile_tablet_desktop
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+  - id: ensambria-tenant-portal
+    technology: React + TypeScript + Next.js
+    audience: tenant_operators_and_staff
+    entry_bffs: [product.bff.beauty-wellness]
+    delivery: web_private
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+  - id: ensambria-app
+    technology: Flutter + Dart
+    audience: end_customers
+    entry_bffs: [product.bff.beauty-wellness, public.bff.discovery]
+    delivery: mobile_tablet
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+  - id: ensambria-marketplace
+    technology: React + TypeScript + Next.js
+    audience: public_visitors_and_customers
+    entry_bffs: [public.bff.discovery]
+    delivery: web_public
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+  - id: ensambria-platform-admin
+    technology: React + TypeScript + Next.js
+    audience: authorized_platform_operators
+    entry_bffs: [platform.admin.bff]
+    delivery: web_private
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md
+  - id: ensambria-corporate
+    technology: React + TypeScript + Next.js
+    audience: public_institutional_visitors
+    entry_bffs: []
+    delivery: static_or_authorized_public_contract
+    content_owner: PLATFORM
+    status: not_implemented
+    decision_ref: docs/adr/ADR-0006-arquitectura-multiplataforma-aplicaciones.md

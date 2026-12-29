@@ -1,7 +1,7 @@
 # PostgreSQL desde cero: propiedad modular y bootstrap reproducible
 
 **Decisión:** ADR-0012 y confirmaciones del propietario del 2026-11-24 y 2026-12-28.
-**Estado:** diseño de destino aprobado; implementación completa y pruebas de aislamiento pendientes.
+**Estado al 2026-12-29:** ownership, inventario y pruebas de aislamiento verificados para el conjunto de módulos/migraciones implementado en los SHAs de evidencia indicados en §7. El procedimiento no autoriza ni ejecuta traslado de datos históricos, cutover ni modificación de bases persistentes.
 **Alcance:** crear una base nueva y vacía. No existe cutover de datos históricos.
 
 Este documento sustituye cualquier procedimiento anterior de traslado, reconciliación, comparación de hashes o rollback de registros históricos. La base anterior fue eliminada por el propietario. No se deben inventar mecanismos para recuperar o reconciliar datos que ya no existen.
@@ -53,7 +53,7 @@ Las migraciones no pueden depender de superusuario, crear objetos en schemas aje
 
 CI debe comparar el inventario con los catálogos reales de PostgreSQL después de las migraciones. Un objeto sin propietario declarado, un objeto extra no inventariado o un objeto ubicado en schema ajeno falla el gate. No se aceptan dos owners para el mismo objeto.
 
-El inventario actual es una base inicial, no evidencia de cobertura completa. No se declara completo hasta que la comparación automática contra PostgreSQL real pase.
+La cobertura del inventario para el conjunto de migraciones ejecutado quedó contrastada contra los catálogos PostgreSQL reales en el run 52185176046 (SHA `6f2ab14d6b36d1695e9845669637676195ae8ca6`), con comprobación de objetos estáticos/dinámicos y permisos efectivos. Esta evidencia cierra el corte probado; toda nueva migración u objeto debe volver a pasar la misma comparación en el SHA que lo introduce. No se extrapola la cobertura a módulos u objetos futuros.
 
 ## 5. Pruebas PostgreSQL obligatorias
 
@@ -83,18 +83,18 @@ Antes de habilitar grants runtime, el código debe consumir exclusivamente contr
 
 La llamada síncrona in-process implementa el mismo trait que podrá adaptar a Tonic al separar procesos. No se crea un runtime gRPC ficticio en esta fase.
 
-## 7. Estado verificable y bloqueos
+## 7. Estado verificable y evidencia del corte
 
-A la fecha de esta revisión, el repositorio contiene un provisionamiento inicial de roles/schemas y un test preliminar de ACLs. Eso no demuestra todavía:
+La preparación de ownership de PostgreSQL para los módulos actualmente implementados dejó de ser una brecha pendiente de Fase 0. La verificación se limita a las migraciones, objetos, roles y contratos presentes en los SHAs indicados; no declara que contextos aún no implementados tengan schemas, crates o tablas.
 
-- que todas las migraciones creen objetos en los siete schemas;
-- que todos los objetos estén inventariados;
-- que las membresías de roles estén cerradas;
-- que existan grants runtime mínimos y positivos;
-- que las pruebas negativas cubran tablas, secuencias y funciones;
-- que workers y tests usen credenciales runtime propias.
+| Control | Evidencia exacta | Resultado / límite |
+| --- | --- | --- |
+| Inventario SQL frente a PostgreSQL | `postgres-integration`, Repository quality, run [52185176046](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52185176046), SHA `6f2ab14d6b36d1695e9845669637676195ae8ca6`. | PASS: comparación del inventario con catálogos PostgreSQL, ownership de objetos, ACLs/membresías, FK entre contextos, forced RLS, políticas estáticas/dinámicas y pruebas negativas. |
+| Fronteras/crates/contratos | PR #96 head `b41356d42ed60c7d31ace04c7f10a340d4c79ae2`, run [52382021649](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649); merge `f8ca762a69ebcd84f8944ecaf954df28021f3026`, run [52383207583](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583). | PASS: inventarios canónicos, separación de contextos PLATFORM, contratos v2 y eliminación de dependencias de implementación cruzadas para los módulos implementados. |
+| Suite completa más reciente antes del merge de desarrollo | PR #105 head `4bad2ec96eb2ba8d8d71d6ed7783896627d38c21`, run [52450205265](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52450205265). | PASS: PostgreSQL, Redis HA, NATS JetStream HA, Protobuf, workspace Rust, arquitectura, seguridad, deployment contract y quality aggregate. Esta suite valida el código de ese head; no sustituye las referencias exactas anteriores para el inventario SQL ni para PR #96. |
+| Alcance actual | `architecture/data-ownership.yaml` y este procedimiento. | Solo los bounded contexts implementados tienen owners/schema/rol/crate/contracts. Los módulos futuros no reciben objetos vacíos ni se declaran implementados. |
 
-Estos puntos permanecen pendientes hasta que el código y el CI los demuestren. No se marcarán como completados por documentación o por la mera existencia de roles/schemas.
+No queda una brecha de evidencia de ownership PostgreSQL para el conjunto probado. Permanecen como obligaciones recurrentes por cada cambio: regenerar el inventario cuando se agreguen objetos, ejecutar comparación automática después de migraciones, demostrar denegaciones con roles runtime y mantener las pruebas RLS aplicables. La futura creación de contextos no es un pendiente de provisión de Fase 0.
 
 ## 8. Fuera de alcance
 

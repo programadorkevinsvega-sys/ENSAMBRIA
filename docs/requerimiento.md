@@ -832,7 +832,7 @@ Preparar integraciones futuras con sistemas contables, plataformas comerciales, 
 
 ENSAMBRIA debe tener un panel administrativo global independiente de los paneles de los establecimientos.
 
-PLATFORM es propietario de la administración global de ENSAMBRIA y se despliega independientemente de CORE, BUSINESS y PUBLIC. Cada backend conserva composición, identidad de servicio, configuración, secretos, permisos, datos y ciclo de despliegue propios. El BFF público es una aplicación independiente que consume PUBLIC por gRPC; el BFF de administración reside inicialmente como módulo dentro de PLATFORM. BUSINESS puede alojar su BFF de operación; CORE no se expone directamente a navegadores ni aplicaciones. Los BFF no son backends de dominio adicionales. El panel global no es solo un rol o una sección del producto de tenant.
+PLATFORM es propietario de la administración global de ENSAMBRIA y se despliega independientemente de CORE, BUSINESS y PUBLIC. Cada backend conserva composición, identidad de servicio, configuración, secretos, permisos, datos y ciclo de despliegue propios. Cada producto implementado dispone de un BFF REST/OpenAPI especializado como aplicación y unidad de despliegue independiente; no se aloja dentro del backend BUSINESS ni se convierte en backend de dominio. El BFF público es una aplicación independiente que consume PUBLIC por gRPC; el BFF de administración reside inicialmente integrado en PLATFORM y consume contratos autorizados de los demás owners cuando corresponda. CORE no se expone directamente a navegadores ni aplicaciones. Los BFF no poseen reglas de dominio ni acceden directamente a PostgreSQL, Redis o NATS. El panel global no es solo un rol o una sección del producto de tenant.
 
 Debe permitir:
 

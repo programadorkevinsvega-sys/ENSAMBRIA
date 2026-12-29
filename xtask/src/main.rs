@@ -602,13 +602,31 @@ fn validate_phase0_gate_statuses(
     if !closure.is_some_and(|row| row.contains("**PENDIENTE**")) {
         errors.push("F0-CIERRE-01 must remain PENDIENTE".to_owned());
     }
+    let closure_trace = traces.and_then(|entries| {
+        entries
+            .iter()
+            .find(|entry| inventory_string(entry, "id") == Some("F0-CIERRE-01"))
+    });
+    if !closure_trace.is_some_and(|entry| inventory_string(entry, "status") == Some("pending")) {
+        errors.push(
+            "architecture/traceability.yaml must keep F0-CIERRE-01 pending until owner acceptance"
+                .to_owned(),
+        );
+    }
     if !roadmap.contains("Fase 0 sigue ABIERTA — NO ACEPTADA")
         || !advancement.contains("Fase 0 permanece ABIERTA — NO ACEPTADA")
         || !registry.contains("Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**")
     {
         errors.push("current roadmap, advancement, and Fase 0 registry must keep the phase open and not accepted".to_owned());
     }
-    let current_architecture_row = registry
+    let current_reconciliation = registry
+        .split("## 13. Reconciliación y evidencia base")
+        .nth(1)
+        .unwrap_or_default()
+        .split("\n## ")
+        .next()
+        .unwrap_or_default();
+    let current_architecture_row = current_reconciliation
         .lines()
         .find(|line| line.starts_with("| 0.2 Topología y ownership |"));
     if !current_architecture_row.is_some_and(|row| {
@@ -1174,6 +1192,291 @@ fn validate_canonical_inventories(
             }
         }
     }
+    validate_bff_frontend_inventory(root, surfaces, errors);
+}
+
+fn validate_bff_frontend_inventory(
+    root: &Path,
+    inventory: Option<&serde_json::Value>,
+    errors: &mut Vec<String>,
+) {
+    let bffs = inventory
+        .and_then(|value| value.get("bffs"))
+        .and_then(serde_json::Value::as_array);
+    let Some(bffs) = bffs else {
+        errors.push("canonical surfaces inventory must declare a bffs list".to_owned());
+        return;
+    };
+
+    let expected_bffs = [
+        (
+            "product.bff.beauty-wellness",
+            "PRODUCT",
+            "product",
+            "apps/bffs/products/beauty-wellness",
+            "independent_application",
+            &["CORE", "BUSINESS", "PLATFORM"][..],
+            &[
+                "ensambria-business",
+                "ensambria-tenant-portal",
+                "ensambria-app",
+            ][..],
+        ),
+        (
+            "public.bff.discovery",
+            "PUBLIC",
+            "public_discovery",
+            "bff-public",
+            "independent_application",
+            &["PUBLIC"][..],
+            &["ensambria-marketplace", "ensambria-app"][..],
+        ),
+        (
+            "platform.admin.bff",
+            "PLATFORM",
+            "platform_admin",
+            "backend/platform",
+            "integrated_in_platform",
+            &["PLATFORM", "CORE", "BUSINESS", "PUBLIC"][..],
+            &["ensambria-platform-admin"][..],
+        ),
+    ];
+    let mut bff_ids = std::collections::BTreeSet::new();
+    for bff in bffs {
+        let id = inventory_string(bff, "id").unwrap_or_default();
+        if id.is_empty() {
+            errors.push("BFF inventory entries require id".to_owned());
+            continue;
+        }
+        if !bff_ids.insert(id) {
+            errors.push(format!("BFF inventory contains duplicate id {id}"));
+        }
+        for field in [
+            "owner",
+            "kind",
+            "repository_path",
+            "hosting",
+            "transport",
+            "status",
+            "decision_ref",
+        ] {
+            if inventory_string(bff, field).is_none() {
+                errors.push(format!("BFF {id} is missing {field}"));
+            }
+        }
+        if inventory_string(bff, "status") != Some("not_implemented") {
+            errors.push(format!(
+                "BFF {id} must remain not_implemented until its executable app is delivered"
+            ));
+        }
+        if bff
+            .get("direct_store_access")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        {
+            errors.push(format!(
+                "BFF {id} must not access PostgreSQL, Redis or NATS directly"
+            ));
+        }
+        if bff
+            .get("owns_domain_rules")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        {
+            errors.push(format!("BFF {id} must not own backend domain rules"));
+        }
+        let contracts = bff
+            .get("authorized_backend_contracts")
+            .and_then(serde_json::Value::as_array);
+        if !contracts.is_some_and(|items| {
+            !items.is_empty() && items.iter().all(serde_json::Value::is_string)
+        }) {
+            errors.push(format!(
+                "BFF {id} must declare authorized backend contracts"
+            ));
+        }
+        if let Some(reference) = inventory_string(bff, "decision_ref") {
+            require_file(root, reference, errors);
+        }
+    }
+    if bff_ids.len() != expected_bffs.len() {
+        errors.push(format!(
+            "BFF inventory must contain exactly {} approved boundaries",
+            expected_bffs.len()
+        ));
+    }
+    for (id, owner, kind, path, hosting, contracts, consumers) in expected_bffs {
+        let entry = bffs
+            .iter()
+            .find(|entry| inventory_string(entry, "id") == Some(id));
+        let Some(entry) = entry else {
+            errors.push(format!("canonical BFF inventory is missing {id}"));
+            continue;
+        };
+        if inventory_string(entry, "owner") != Some(owner)
+            || inventory_string(entry, "kind") != Some(kind)
+            || inventory_string(entry, "repository_path") != Some(path)
+            || inventory_string(entry, "hosting") != Some(hosting)
+            || inventory_string(entry, "transport") != Some("http_openapi")
+        {
+            errors.push(format!(
+                "{id} owner, repository path or hosting differs from the approved ADRs"
+            ));
+        }
+        let actual_contracts = entry
+            .get("authorized_backend_contracts")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if actual_contracts.as_slice() != contracts {
+            errors.push(format!(
+                "{id} authorized backend contract list differs from the approved topology"
+            ));
+        }
+        let actual_consumers = entry
+            .get("consumers")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if actual_consumers.as_slice() != consumers {
+            errors.push(format!(
+                "{id} consumer list differs from the approved topology"
+            ));
+        }
+    }
+
+    let frontends = inventory
+        .and_then(|value| value.get("frontends"))
+        .and_then(serde_json::Value::as_array);
+    let Some(frontends) = frontends else {
+        errors.push("canonical surfaces inventory must declare a frontends list".to_owned());
+        return;
+    };
+    let expected_frontends: [(&str, &str, &[&str]); 6] = [
+        (
+            "ensambria-business",
+            "Flutter + Dart",
+            &["product.bff.beauty-wellness"],
+        ),
+        (
+            "ensambria-tenant-portal",
+            "React + TypeScript + Next.js",
+            &["product.bff.beauty-wellness"],
+        ),
+        (
+            "ensambria-app",
+            "Flutter + Dart",
+            &["product.bff.beauty-wellness", "public.bff.discovery"],
+        ),
+        (
+            "ensambria-marketplace",
+            "React + TypeScript + Next.js",
+            &["public.bff.discovery"],
+        ),
+        (
+            "ensambria-platform-admin",
+            "React + TypeScript + Next.js",
+            &["platform.admin.bff"],
+        ),
+        (
+            "ensambria-corporate",
+            "React + TypeScript + Next.js",
+            &[] as &[&str],
+        ),
+    ];
+    let mut frontend_ids = std::collections::BTreeSet::new();
+    for frontend in frontends {
+        let id = inventory_string(frontend, "id").unwrap_or_default();
+        if id.is_empty() {
+            errors.push("frontend inventory entries require id".to_owned());
+            continue;
+        }
+        if !frontend_ids.insert(id) {
+            errors.push(format!("frontend inventory contains duplicate id {id}"));
+        }
+        for field in [
+            "technology",
+            "audience",
+            "delivery",
+            "status",
+            "decision_ref",
+        ] {
+            if inventory_string(frontend, field).is_none() {
+                errors.push(format!("frontend {id} is missing {field}"));
+            }
+        }
+        if inventory_string(frontend, "status") != Some("not_implemented") {
+            errors.push(format!(
+                "frontend {id} must remain not_implemented until its executable app is delivered"
+            ));
+        }
+        let refs = frontend
+            .get("entry_bffs")
+            .and_then(serde_json::Value::as_array);
+        if !refs.is_some_and(|items| items.iter().all(serde_json::Value::is_string)) {
+            errors.push(format!(
+                "frontend {id} must declare entry_bffs as a string list"
+            ));
+        } else if let Some(refs) = refs {
+            for reference in refs.iter().filter_map(serde_json::Value::as_str) {
+                if !bff_ids.contains(reference) {
+                    errors.push(format!("frontend {id} references unknown BFF {reference}"));
+                }
+            }
+        }
+        if let Some(reference) = inventory_string(frontend, "decision_ref") {
+            require_file(root, reference, errors);
+        }
+    }
+    if frontend_ids.len() != expected_frontends.len() {
+        errors.push(format!(
+            "frontend inventory must contain exactly {} approved applications",
+            expected_frontends.len()
+        ));
+    }
+    for (id, technology, expected_refs) in expected_frontends {
+        let entry = frontends
+            .iter()
+            .find(|entry| inventory_string(entry, "id") == Some(id));
+        let Some(entry) = entry else {
+            errors.push(format!("canonical frontend inventory is missing {id}"));
+            continue;
+        };
+        if inventory_string(entry, "technology") != Some(technology) {
+            errors.push(format!("{id} technology differs from ADR-0006"));
+        }
+        let actual_refs = entry
+            .get("entry_bffs")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if actual_refs.as_slice() != expected_refs {
+            errors.push(format!("{id} BFF mapping differs from ADR-0004/0006"));
+        }
+    }
+    if let Some(corporate) = frontends
+        .iter()
+        .find(|entry| inventory_string(entry, "id") == Some("ensambria-corporate"))
+        && (inventory_string(corporate, "delivery") != Some("static_or_authorized_public_contract")
+            || inventory_string(corporate, "content_owner") != Some("PLATFORM"))
+    {
+        errors.push("ENSAMBRIA Corporate must remain PLATFORM-owned static/public-contract content, not a product BFF consumer".to_owned());
+    }
 }
 
 fn ownership_modules(inventory: Option<&serde_json::Value>) -> Vec<&serde_json::Value> {
@@ -1391,8 +1694,8 @@ fn rust_files(path: PathBuf, errors: &mut Vec<String>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        validate_business_core_boundary, validate_ownership_inventory,
-        validate_phase0_gate_statuses,
+        validate_bff_frontend_inventory, validate_business_core_boundary,
+        validate_ownership_inventory, validate_phase0_gate_statuses,
     };
     use std::path::Path;
 
@@ -1408,6 +1711,44 @@ mod tests {
         let mut errors = Vec::new();
         validate_business_core_boundary(root, Some(&surfaces), &mut errors);
         assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn canonical_bff_frontend_inventory_matches_approved_product_boundaries() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root");
+        let content = std::fs::read_to_string(root.join("architecture/surfaces.yaml"))
+            .expect("canonical surfaces inventory");
+        let inventory = yaml_serde::from_str::<serde_json::Value>(&content)
+            .expect("valid canonical surfaces inventory");
+        let mut errors = Vec::new();
+
+        validate_bff_frontend_inventory(root, Some(&inventory), &mut errors);
+
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn canonical_bff_inventory_rejects_direct_store_access() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root");
+        let content = std::fs::read_to_string(root.join("architecture/surfaces.yaml"))
+            .expect("canonical surfaces inventory");
+        let mut inventory = yaml_serde::from_str::<serde_json::Value>(&content)
+            .expect("valid canonical surfaces inventory");
+        inventory["bffs"][0]["direct_store_access"] = serde_json::Value::Bool(true);
+        let mut errors = Vec::new();
+
+        validate_bff_frontend_inventory(root, Some(&inventory), &mut errors);
+
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("BFF product.bff.beauty-wellness must not access")),
+            "{errors:#?}"
+        );
     }
 
     #[test]
@@ -1469,13 +1810,26 @@ mod tests {
             "F0.2-ARCH-GATE-03",
         ];
         let evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
-        let inventory = serde_json::json!({
-            "traces": ids.iter().map(|id| serde_json::json!({
-                "id": id,
-                "status": "verified",
-                "evidence": evidence
-            })).collect::<Vec<_>>()
-        });
+        let mut traces = ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "status": "verified",
+                    "evidence": evidence
+                })
+            })
+            .collect::<Vec<_>>();
+        traces.push(serde_json::json!({
+            "id": "F0-CIERRE-01",
+            "status": "pending",
+            "requirement": "Explicit owner acceptance for the exact verified Phase 0 SHA",
+            "owner": "project-owner",
+            "cases": ["Owner accepts the act after reviewing exact evidence", "Closure stays pending without acceptance"],
+            "tests": ["CI traceability gate", "explicit owner acceptance record"],
+            "evidence": "Awaiting explicit owner acceptance; no acceptance is inferred from CI or merge."
+        }));
+        let inventory = serde_json::json!({ "traces": traces });
         let criteria = format!(
             "{}\n{}\n{}\n| **F0-CIERRE-01** | Cierre | **PENDIENTE** | pendiente |",
             ids.iter()
@@ -1487,7 +1841,7 @@ mod tests {
         );
         let roadmap = "Fase 0 sigue ABIERTA — NO ACEPTADA";
         let advancement = "Fase 0 permanece ABIERTA — NO ACEPTADA; F0.2-ARCH-GATE-01/02/03 52382021649 52383207583";
-        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
+        let registry = "Fase 0 **ABIERTA — NO ACEPTADA COMO FASE**\n## 8. Histórico\n| 0.2 Topología y ownership | PARCIAL | histórico sin los gates vigentes | pendiente |\n## 13. Reconciliación y evidencia base\n| 0.2 Topología y ownership | **PARCIAL; F0.2-ARCH-GATE-01/02/03 VERIFICADOS** | 52382021649 52383207583 | pendiente |";
         let mut errors = Vec::new();
 
         validate_phase0_gate_statuses(
@@ -1517,6 +1871,31 @@ mod tests {
             errors
                 .iter()
                 .any(|error| error.contains("F0.2-ARCH-GATE-03 must be verified"))
+        );
+
+        let mut accepted_trace = inventory.clone();
+        accepted_trace["traces"][3]["status"] = serde_json::Value::String("verified".to_owned());
+        let mut errors = Vec::new();
+        validate_phase0_gate_statuses(
+            Some(&accepted_trace),
+            &criteria,
+            roadmap,
+            advancement,
+            registry,
+            "F0.2-ARCH-GATE-03 is verified; F0-CIERRE-01 remains pending; Fase 0 remains open, not accepted; 52382021649 52383207583",
+            &mut errors,
+        );
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("F0-CIERRE-01 pending until owner acceptance"))
+                || errors
+                    .iter()
+                    .any(|error| error.contains("F0-CIERRE-01 pending"))
+                || errors
+                    .iter()
+                    .any(|error| error.contains("F0-CIERRE-01 must remain pending")),
+            "{errors:#?}"
         );
 
         let closure_accepted = criteria.replace("**PENDIENTE**", "**VERIFICADO**");

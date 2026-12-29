@@ -1,7 +1,7 @@
 use std::{future::Future, pin::Pin, time::Duration};
 
 use http::{
-    HeaderValue, Method, Request,
+    HeaderValue, Method, Request, StatusCode,
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
 use http_body_util::{BodyExt, Full};
@@ -12,7 +12,7 @@ use hyper_util::{
     rt::TokioExecutor,
 };
 use lettre::message::Mailbox;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -42,6 +42,46 @@ struct ResendEmailRequest {
     to: Vec<String>,
     subject: String,
     text: String,
+}
+
+
+#[derive(Deserialize)]
+struct ResendApiError {
+    name: String,
+}
+
+/// Classifies provider responses without logging or exposing their bodies.
+///
+/// Resend uses HTTP 409 for both a permanent payload/key mismatch and a
+/// temporary concurrent request using the same idempotency key. Only the
+/// latter is safe to retry with the same durable Outbox UUID.
+fn classify_resend_response(
+    status: StatusCode,
+    response_body: &[u8],
+) -> Result<(), EmailDeliveryError> {
+    if status.is_success() {
+        return Ok(());
+    }
+
+    if status == StatusCode::CONFLICT {
+        let error_name = serde_json::from_slice::<ResendApiError>(response_body)
+            .map(|error| error.name)
+            .unwrap_or_default();
+        return if error_name == "concurrent_idempotent_requests" {
+            Err(EmailDeliveryError::retryable())
+        } else {
+            Err(EmailDeliveryError::permanent())
+        };
+    }
+
+    if status.is_server_error()
+        || status == StatusCode::REQUEST_TIMEOUT
+        || status == StatusCode::TOO_MANY_REQUESTS
+    {
+        Err(EmailDeliveryError::retryable())
+    } else {
+        Err(EmailDeliveryError::permanent())
+    }
 }
 
 impl ResendEmailDelivery {
@@ -126,34 +166,28 @@ impl ResendEmailDelivery {
                 // Replaying this exact Outbox key is safe within the provider window.
                 .map_err(|_| EmailDeliveryError::retryable())?;
             let status = response.status();
-            let successful = status.is_success();
-            let retryable_status =
-                status.is_server_error() || status.as_u16() == 408 || status.as_u16() == 429;
             let mut body = response.into_body();
-            let mut response_bytes = 0usize;
+            let mut response_body = Vec::new();
 
             // Consume only a bounded response body so the connection can be
             // reused without allowing an unexpected provider response to grow
-            // memory without limit.
+            // memory without limit. The bounded bytes are also used to
+            // distinguish Resend's retryable and permanent HTTP 409 errors.
             while let Some(frame) = body.frame().await {
                 let frame = frame.map_err(|_| EmailDeliveryError::retryable())?;
                 if let Ok(data) = frame.into_data() {
-                    response_bytes = response_bytes
+                    let response_bytes = response_body
+                        .len()
                         .checked_add(data.len())
                         .ok_or(EmailDeliveryError::retryable())?;
                     if response_bytes > MAX_RESPONSE_BODY_BYTES {
                         return Err(EmailDeliveryError::retryable());
                     }
+                    response_body.extend_from_slice(&data);
                 }
             }
 
-            if successful {
-                Ok(())
-            } else if retryable_status {
-                Err(EmailDeliveryError::retryable())
-            } else {
-                Err(EmailDeliveryError::permanent())
-            }
+            classify_resend_response(status, &response_body)
         };
 
         timeout(REQUEST_TIMEOUT, exchange)
@@ -189,7 +223,9 @@ impl EmailDelivery for ResendEmailDelivery {
 
 #[cfg(test)]
 mod tests {
-    use super::{EmailMessage, ResendEmailDelivery};
+    use super::{EmailMessage, ResendEmailDelivery, classify_resend_response};
+    use http::StatusCode;
+    use crate::identity_authentication::service::EmailDeliveryFailure;
     use http_body_util::BodyExt;
     use uuid::Uuid;
 
@@ -242,6 +278,59 @@ mod tests {
         assert_eq!(payload["to"][0], "user@example.test");
         assert_eq!(payload["subject"], "Verify your email");
         assert_eq!(payload["text"], "Verification link");
+    }
+
+
+    #[test]
+    fn concurrent_idempotent_conflict_is_retryable_but_payload_mismatch_is_permanent() {
+        let concurrent = br#"{"name":"concurrent_idempotent_requests","statusCode":409,"message":"A request with this idempotency key is already in progress."}"#;
+        assert_eq!(
+            classify_resend_response(StatusCode::CONFLICT, concurrent)
+                .expect_err("concurrent request must be retried")
+                .failure(),
+            EmailDeliveryFailure::Retryable
+        );
+
+        let mismatched = br#"{"name":"invalid_idempotent_request","statusCode":409,"message":"The key was used with a different payload."}"#;
+        assert_eq!(
+            classify_resend_response(StatusCode::CONFLICT, mismatched)
+                .expect_err("different payload must not be retried")
+                .failure(),
+            EmailDeliveryFailure::Permanent
+        );
+
+        assert_eq!(
+            classify_resend_response(StatusCode::CONFLICT, br#"not-json"#)
+                .expect_err("unknown conflict must fail closed")
+                .failure(),
+            EmailDeliveryFailure::Permanent
+        );
+    }
+
+    #[test]
+    fn resend_retryable_http_statuses_are_limited_to_transient_responses() {
+        for status in [
+            StatusCode::REQUEST_TIMEOUT,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::BAD_GATEWAY,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::GATEWAY_TIMEOUT,
+        ] {
+            assert_eq!(
+                classify_resend_response(status, b"")
+                    .expect_err("transient response must be retried")
+                    .failure(),
+                EmailDeliveryFailure::Retryable
+            );
+        }
+
+        assert_eq!(
+            classify_resend_response(StatusCode::UNAUTHORIZED, b"")
+                .expect_err("invalid credentials must not be retried")
+                .failure(),
+            EmailDeliveryFailure::Permanent
+        );
+        assert!(classify_resend_response(StatusCode::OK, b"").is_ok());
     }
 
     #[test]

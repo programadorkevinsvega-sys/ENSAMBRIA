@@ -222,7 +222,7 @@ impl EmailDelivery for ResendEmailDelivery {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_resend_response, EmailMessage, ResendEmailDelivery};
+    use super::{EmailMessage, ResendEmailDelivery, classify_resend_response};
     use crate::identity_authentication::service::EmailDeliveryFailure;
     use http::StatusCode;
     use http_body_util::BodyExt;

@@ -8,7 +8,7 @@ Este documento recoge el estado operativo de cada subfase y los bloqueos vigente
 
 | Fase | Estado |
 | --- | --- |
-| **0** | **LISTA PARA ACEPTACIÓN FORMAL — ABIERTA / NO ACEPTADA.** La reconciliación de 0.1–0.9 y sus evidencias está completada; 0.10 tiene el acta preparada. El único pendiente de cierre de fase es la aceptación explícita del propietario mediante F0-CIERRE-01. Las validaciones jurídicas profesionales siguen como precondiciones de los tratamientos/mercados dependientes, no como bloqueo de arquitectura documental. |
+| **0** | **ACEPTADA FORMALMENTE — CERRADA EL 2026-12-29.** El propietario aceptó expresamente el acta §14 para el SHA exacto de `main` `905aac01b08100b329c97326eda0edf1ad6f1b41`. F0-CIERRE-01 y F0.10-ACTA-C1 están VERIFICADOS. La matriz completa aplicable pasó en PR #106 ([run 52461334236](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52461334236)) y el CI posterior al merge pasó en [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691). La revisión profesional legal y las validaciones por tratamiento/mercado siguen como precondiciones de sus alcances dependientes, no como bloqueos de Fase 0. |
 | **1.1** | Aceptada por el propietario. La aceptación de esta subfase no cierra Fase 1. |
 | **1.2** | ABIERTA — NO ACEPTADA. RF-101 está implementado por PR #90 y su prueba de integración con PostgreSQL real pasó en CI (run 50961786053). Falta la E2E manual de staging para el creador y la evidencia/aceptación del resto de los casos de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC. |
 | **1.3** | Aceptada formalmente por el propietario con E2E de staging sobre el source commit `0950c17ddcd5c73af77ad87c4d1362d7a361c5ea`. PR #86 está fusionado en `6123a56cc89bc791a28d5295e4761df04fb4a11f`; sus checks aplicables pasaron en run 50878091029. |
@@ -28,7 +28,7 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | B-03 | mTLS PLATFORM→CORE pendiente; JetStream durable de suscripciones pendiente; realtime y recuperación pendiente. | Cierre de 1.4 |
 | B-04 | Revisión jurídica profesional (Colombia) pendiente. | Activación de producción |
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
-| B-06 | Fase 0 está técnicamente/documentalmente lista para aceptación: 0.1–0.9 están reconciliadas en el acta §14 del registro de Fase 0; los BFF y seis frontends tienen inventario canónico y validación de arquitectura. Fase 0 permanece ABIERTA — NO ACEPTADA hasta que el propietario emita su aceptación explícita; F0-CIERRE-01 continúa PENDIENTE exclusivamente por esa decisión sobre el corte identificado por SHA. F0.2-ARCH-GATE-01/02/03 están VERIFICADOS: PR #96 head `b41356d42ed60c7d31ace04c7f10a340d4c79ae2` pasó CI en [run 52382021649](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649), y el merge `f8ca762a69ebcd84f8944ecaf954df28021f3026` pasó CI en [run 52383207583](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583). La reconciliación de Fase 0 pasó CI en PR #106, head `ceb177717f4c95f4cadd141ee14dda01673dc62d`, [Repository quality run 52460180414](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52460180414), con todos los jobs aplicables en PASS; `main-push-gate` fue SKIPPED porque el evento era PR y no resultaba aplicable. La revisión profesional legal sigue separada y bloquea solo los tratamientos/mercados que dependan de ella. | Aceptación formal de Fase 0 (propietario) |
+
 | B-07 | RF-101: la E2E manual de staging aún no está ejecutada/registrada con `ENSAMBRIA_E2E_CREATOR_IDENTITY_ID` de una identidad activa y verificada. El runner comprueba la membresía activa, el único rol `tenant_owner` y `has_permission('tenant.manage')`; hasta ejecutar y conservar su salida, ese escenario permanece PENDIENTE. La prueba de integración PostgreSQL del PR #90 ya pasó en CI. | Verificación de staging de RF-101 y cierre de 1.2 |
 
 ## Bloqueos resueltos
@@ -36,6 +36,7 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | ID | Resolución | Evidencia |
 | --- | --- | --- |
 | B-01 | PR #86 dejó de estar abierto: fue fusionado el 2026-12-21 en el commit `6123a56cc89bc791a28d5295e4761df04fb4a11f`. | [PR #86](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/pull/86); CI del head `d6eed8baa5fd115ed7ffc0fe52b8e190457945e3`, [run 50878091029](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/50878091029), checks aplicables PASS. |
+| B-06 | Resuelto: el propietario aceptó formalmente Fase 0 el 2026-12-29, tras la reconciliación de 0.1–0.10. | Acta §14 del registro de Fase 0; SHA aceptado e integrado `905aac01b08100b329c97326eda0edf1ad6f1b41` (PR #106); matriz aplicable PASS en [run 52461334236](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52461334236) y CI posterior al merge PASS en [run 52464048691](https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52464048691). |
 
 ---
 

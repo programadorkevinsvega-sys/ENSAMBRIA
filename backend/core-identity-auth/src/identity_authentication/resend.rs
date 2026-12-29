@@ -1,14 +1,14 @@
 use std::{future::Future, pin::Pin, time::Duration};
 
 use http::{
-    header::{AUTHORIZATION, CONTENT_TYPE},
     HeaderValue, Method, Request,
+    header::{AUTHORIZATION, CONTENT_TYPE},
 };
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
 use hyper_util::{
-    client::legacy::{connect::HttpConnector, Client},
+    client::legacy::{Client, connect::HttpConnector},
     rt::TokioExecutor,
 };
 use lettre::message::Mailbox;
@@ -103,7 +103,10 @@ impl ResendEmailDelivery {
             .uri(RESEND_EMAILS_ENDPOINT)
             .header(AUTHORIZATION, authorization)
             .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
-            .header("Idempotency-Key", format!("ensambria-core-email-{message_id}"))
+            .header(
+                "Idempotency-Key",
+                format!("ensambria-core-email-{message_id}"),
+            )
             .body(Full::new(Bytes::from(body)))
             .map_err(|_| EmailDeliveryError)
     }
@@ -182,8 +185,7 @@ mod tests {
             "ENSAMBRIA <no-reply@example.test>",
         )
         .expect("valid Resend configuration");
-        let id = Uuid::parse_str("01942b84-7b5d-7c9f-9d50-3a5f0d92db6f")
-            .expect("valid test UUID");
+        let id = Uuid::parse_str("01942b84-7b5d-7c9f-9d50-3a5f0d92db6f").expect("valid test UUID");
         let request = delivery
             .build_request(
                 id,
@@ -198,16 +200,27 @@ mod tests {
         assert_eq!(request.method(), http::Method::POST);
         assert_eq!(request.uri().as_str(), "https://api.resend.com/emails");
         assert_eq!(
-            request.headers().get("Idempotency-Key").and_then(|value| value.to_str().ok()),
+            request
+                .headers()
+                .get("Idempotency-Key")
+                .and_then(|value| value.to_str().ok()),
             Some("ensambria-core-email-01942b84-7b5d-7c9f-9d50-3a5f0d92db6f")
         );
         assert_eq!(
-            request.headers().get(http::header::AUTHORIZATION).and_then(|value| value.to_str().ok()),
+            request
+                .headers()
+                .get(http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()),
             Some("Bearer re_test_sending_key")
         );
         assert!(request.headers()[http::header::AUTHORIZATION].is_sensitive());
 
-        let body = request.into_body().collect().await.expect("collect body").to_bytes();
+        let body = request
+            .into_body()
+            .collect()
+            .await
+            .expect("collect body")
+            .to_bytes();
         let payload: serde_json::Value =
             serde_json::from_slice(&body).expect("payload is valid JSON");
         assert_eq!(payload["from"], "ENSAMBRIA <no-reply@example.test>");
@@ -227,11 +240,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            ResendEmailDelivery::new(
-                "re_test_key".to_owned(),
-                "not-an-email-address"
-            )
-            .is_err()
+            ResendEmailDelivery::new("re_test_key".to_owned(), "not-an-email-address").is_err()
         );
     }
 }

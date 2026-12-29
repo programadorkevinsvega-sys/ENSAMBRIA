@@ -1074,7 +1074,6 @@ dependencies = [
  "ensambria-platform-product-catalog-contracts",
  "ensambria-postgres-context",
  "ensambria-shared-cache",
- "http 1.6.0",
  "lettre",
  "metrics",
  "metrics-exporter-prometheus",

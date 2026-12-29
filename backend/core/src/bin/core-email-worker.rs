@@ -330,7 +330,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     let check_only = arguments.len() == 1
-        && matches!(arguments[0].as_str(), "--check-email-config" | "--check-smtp-config");
+        && matches!(
+            arguments[0].as_str(),
+            "--check-email-config" | "--check-smtp-config"
+        );
     if !arguments.is_empty() && !check_only {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -383,8 +386,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        DevSmtpEnvError, EmailProvider, development_insecure_smtp_allowed,
-        parse_resend_secret, smtp_secret_from_lookup,
+        DevSmtpEnvError, EmailProvider, development_insecure_smtp_allowed, parse_resend_secret,
+        smtp_secret_from_lookup,
     };
     fn lookup_with(values: &[(&'static str, &str)]) -> impl Fn(&'static str) -> Option<String> {
         let owned: std::collections::HashMap<&'static str, String> = values
@@ -395,9 +398,18 @@ mod tests {
     }
     #[test]
     fn email_provider_defaults_to_smtp_and_rejects_unknown_values() {
-        assert_eq!(EmailProvider::parse(None).expect("default"), EmailProvider::Smtp);
-        assert_eq!(EmailProvider::parse(Some("smtp")).expect("SMTP"), EmailProvider::Smtp);
-        assert_eq!(EmailProvider::parse(Some("resend")).expect("Resend"), EmailProvider::Resend);
+        assert_eq!(
+            EmailProvider::parse(None).expect("default"),
+            EmailProvider::Smtp
+        );
+        assert_eq!(
+            EmailProvider::parse(Some("smtp")).expect("SMTP"),
+            EmailProvider::Smtp
+        );
+        assert_eq!(
+            EmailProvider::parse(Some("resend")).expect("Resend"),
+            EmailProvider::Resend
+        );
         assert!(EmailProvider::parse(Some("SMTP")).is_err());
         assert!(EmailProvider::parse(Some("mailgun")).is_err());
         assert!(EmailProvider::parse(Some("")).is_err());

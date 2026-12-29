@@ -43,6 +43,127 @@ traces:
     evidence: "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 run 52382021649 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge commit f8ca762a69ebcd84f8944ecaf954df28021f3026 run 52383207583 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583"
     history: "The local blockers recorded before PR #96 were resolved by the merged implementation and the successful PR/merge CI runs linked above. They are retained in prior repository history, not as current blockers."
     status: verified
+  - id: F0.1-DISCOVERY-C1
+    requirement: Phase 0.1 inventories requirements, source tree, technologies, GitHub, CI and operational state with dates and exact references
+    owner: architecture
+    cases:
+      - current repository snapshot reconciles source files, docs, CI and workflow state
+      - historical snapshots are retained but do not override the current registry
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "Reconciled against main base SHA e556ffc562481b113348b307e8e6788e8797e68a; PR branch implementation awaiting its exact CI run."
+    status: implemented
+  - id: F0.2-TOPOLOGY-C1
+    requirement: ADR-0003/0004/0006/0012 topology covers four backends, products, bounded contexts, three BFF boundaries and six frontends without asserting future runtime
+    owner: architecture
+    cases:
+      - product BFF is an independent application using authorized CORE/BUSINESS/PLATFORM contracts
+      - public discovery BFF is independent and consumes PUBLIC only
+      - platform admin BFF remains integrated in PLATFORM
+      - six frontend applications map to their approved BFFs or authorized static/public surface
+      - BFFs do not own domain rules or access stores directly
+    tests:
+      - cargo xtask architecture
+      - xtask canonical BFF/frontend inventory tests
+    evidence: "Canonical surfaces inventory and xtask validator added on PR branch from main base e556ffc562481b113348b307e8e6788e8797e68a; exact PR CI pending."
+    status: implemented
+  - id: F0.3-POSTGRES-C1
+    requirement: Phase 0.3 verifies PostgreSQL owner/schema/catalog inventory, effective ACLs and memberships, object ownership, FK boundaries and forced RLS for implemented contexts
+    owner: data-owners
+    cases:
+      - exact SQL inventory matches real PostgreSQL catalogs
+      - positive owner access and negative cross-owner access are enforced with real runtime identities
+      - forced RLS and static/dynamic policies are verified
+    tests:
+      - postgres-integration
+      - scripts/ci/check-postgres-ownership-catalog.sql
+    evidence: "Exact main SHA 6f2ab14d6b36d1695e9845669637676195ae8ca6 passed postgres-integration in run 52185176046 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52185176046."
+    status: verified
+  - id: F0.4-PDLM-C1
+    requirement: Phase 0.4 produces an initial technical/documental processing inventory, threat model and official-jurisdiction source register with explicit legal limitations and treatment gates
+    owner: privacy-and-data-owners
+    cases:
+      - processing purposes, actors, categories, owners and data destinations are inventoried
+      - official sources are revalidated and their access/review limits recorded
+      - professional legal review is distinct from technical design approval
+      - unvalidated treatments and markets remain disabled
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "LEGAL_JURISDICTIONS.md refreshed on 2026-12-29 with official sources including Ley 1581, Decreto 1074, Leyes 1480/2439/2444, Ley 2300, Ley 527, Sentencia C-192/26 and DIAN compilations; PR CI pending."
+    status: implemented
+  - id: F0.5-INTEGRATION-C1
+    requirement: Phase 0.5 documents owners, contracts, transport, trust boundaries, durable-event chains, failure/recovery and applicability or N/A for each planned integration
+    owner: backend-owners
+    cases:
+      - CORE to PLATFORM onboarding durable flow has real PostgreSQL and JetStream evidence
+      - future or partial producers/consumers and non-implemented surfaces remain clearly classified
+      - runtime implementation is retained by the phase that owns each behavior
+    tests:
+      - postgres-integration
+      - nats-jetstream-ha-integration
+      - cargo xtask architecture
+    evidence: "CORE to PLATFORM PostgreSQL/JetStream evidence in run 52185176046; canonical BFF/frontend mapping and CI validation added on the reconciliation PR."
+    status: implemented
+  - id: F0.6-CAPABILITIES-C1
+    requirement: Phase 0.6 records C01-C10 ownership, actors/data, boundaries, contracts, dependencies, controls, criteria and approvals
+    owner: product-and-domain-owners
+    cases:
+      - all ten cross-cutting capabilities have scope, owners and phase dependencies
+      - decisions that require Product/Finance/Legal approval are not inferred
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; current reconciliation links it to the canonical capability matrix. Exact PR CI pending."
+    status: implemented
+  - id: F0.7-INTERFACES-QUALITY-C1
+    requirement: Phase 0.7 defines six frontend applications, technologies, audiences, BFF mappings and the applicable SEO, accessibility, security, privacy, observability and k6 strategy
+    owner: product-frontend-qa
+    cases:
+      - six frontend applications map to approved backend/BFF surfaces
+      - private/public route criteria and performance preconditions are defined
+      - no non-existent application, SDK, load target or dashboard is declared implemented
+    tests:
+      - cargo xtask architecture
+      - documentation-validation
+    evidence: "Owner's documentary design acceptance dated 2026-11-18 is recorded in the Phase 0 register; canonical six-frontend registry and BFF mappings added on reconciliation PR."
+    status: implemented
+  - id: F0.8-GITHUB-GOV-C1
+    requirement: Phase 0.8 verifies effective repository governance, branch protection, workflow pinning and quality evidence while recording accepted remote policy risks
+    owner: repository
+    cases:
+      - current workflow references are SHA-pinned
+      - CODEOWNERS and ruleset were inspected
+      - allowed_actions=all and optional remote pinning remain explicitly recorded
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "Exact main SHA e556ffc562481b113348b307e8e6788e8797e68a passed repository-quality/documentation-validation in run 52451450716 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52451450716; remote policy risk remains recorded in ADR-0010."
+    status: verified
+  - id: F0.9-DECISIONS-C1
+    requirement: Phase 0.9 reviews ADR and design decisions, distinguishes accepted versus proposed and assigns ratification to the owner before dependent use
+    owner: project-owner-and-technical-owners
+    cases:
+      - accepted decisions and scope are linked to ADRs
+      - proposed AWS services/account/region and PKI operations are not reported as provisioned
+      - external legal review is not represented as completed
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "ADR-0001 through ADR-0015 and PDLM review record decisions and approval boundaries; reconciliation PR refreshes cross-document status."
+    status: implemented
+  - id: F0.10-ACTA-C1
+    requirement: Phase 0.10 publishes a reconciled exit act with exact evidence and requires explicit owner acceptance on an identified SHA
+    owner: project-owner
+    cases:
+      - subphases 0.1-0.9 are reconciled with exclusions and owners
+      - phase remains open until the owner accepts F0-CIERRE-01
+    tests:
+      - documentation-validation
+      - repository-quality
+    evidence: "Exit act proposed in docs/registro-fase-0-descubrimiento-arquitectura.md §14; owner acceptance is intentionally pending."
+    status: implemented
   - id: F1.2-SEC-C5
     requirement: PRD RF-102 and RF-103; gRPC plaintext is development-only and staging/production require complete TLS configuration
     owner: CORE and PLATFORM

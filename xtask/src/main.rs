@@ -1805,11 +1805,13 @@ mod tests {
         let evidence = "PR #96 head b41356d42ed60c7d31ace04c7f10a340d4c79ae2 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52382021649; merge f8ca762a69ebcd84f8944ecaf954df28021f3026 https://github.com/programadorkevinsvega-sys/ENSAMBRIA/actions/runs/52383207583";
         let mut traces = ids
             .iter()
-            .map(|id| serde_json::json!({
-                "id": id,
-                "status": "verified",
-                "evidence": evidence
-            }))
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "status": "verified",
+                    "evidence": evidence
+                })
+            })
             .collect::<Vec<_>>();
         traces.push(serde_json::json!({
             "id": "F0-CIERRE-01",

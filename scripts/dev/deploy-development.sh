@@ -162,7 +162,7 @@ for attempt in $(seq 1 30); do
     sleep 2
 done
 for attempt in $(seq 1 30); do
-    if business_readiness=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22100/health/ready 2>/dev/null) \\
+    if business_readiness=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22100/health/ready 2>/dev/null) \
         && [[ $business_readiness == '{"status":"ok"}' ]]; then
         break
     fi

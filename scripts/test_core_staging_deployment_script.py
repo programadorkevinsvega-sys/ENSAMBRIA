@@ -53,11 +53,11 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
             self.assertIn("EnvironmentFile=/etc/apps/ensambria/core/.env", service)
             if name == "email_worker":
                 unset_line = next(line for line in service.splitlines() if line.startswith("UnsetEnvironment="))
-                self.assertNotIn("CORE_EMAIL_PROVIDER", unset_line)
+                self.assertNotIn("EMAIL_PROVIDER", unset_line)
                 self.assertIn("Environment=RUST_LOG=info", service)
             else:
                 unset_line = next(line for line in service.splitlines() if line.startswith("UnsetEnvironment="))
-                self.assertIn("CORE_EMAIL_PROVIDER", unset_line)
+                self.assertIn("EMAIL_PROVIDER", unset_line)
             self.assertIn("Environment=ENSAMBRIA_ENV=staging", service)
             self.assertIn(expected_groups[name], service)
             self.assertNotIn("AWS_PROFILE=", service)
@@ -247,7 +247,7 @@ class CoreStagingDeploymentScriptTests(unittest.TestCase):
         self.assertLess(preflight, first_migration)
         self.assertIn('env ENSAMBRIA_ENV=staging', self.script_source)
         self.assertIn('--check-email-config', self.script_source)
-        self.assertIn('CORE_EMAIL_PROVIDER', self.script_source)
+        self.assertIn('EMAIL_PROVIDER', self.script_source)
         self.assertIn('[[ "$email_provider" == smtp || "$email_provider" == resend ]]', self.script_source)
         self.assertIn('provider_secret_name="ensambria/staging/core/email/${email_provider}"', self.script_source)
         self.assertIn("No CORE/BUSINESS migrations or application runtime services were started", self.script_source)

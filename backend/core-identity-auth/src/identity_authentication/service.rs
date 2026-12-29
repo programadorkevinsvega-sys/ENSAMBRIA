@@ -261,14 +261,11 @@ impl EmailDelivery for SmtpEmailDelivery {
                 .body(message.text_body)
                 .map_err(|_| EmailDeliveryError::permanent())?;
 
-            let result = tokio::time::timeout(
-                SMTP_DELIVERY_TIMEOUT,
-                self.transport.send(email),
-            )
-            .await
-            // Cancelling an in-flight SMTP transaction may happen after the relay
-            // accepted DATA, so the caller must never automatically replay it.
-            .map_err(|_| EmailDeliveryError::unknown())?;
+            let result = tokio::time::timeout(SMTP_DELIVERY_TIMEOUT, self.transport.send(email))
+                .await
+                // Cancelling an in-flight SMTP transaction may happen after the relay
+                // accepted DATA, so the caller must never automatically replay it.
+                .map_err(|_| EmailDeliveryError::unknown())?;
 
             result.map_err(|error| {
                 if error.is_transient() {

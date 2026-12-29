@@ -263,13 +263,12 @@ async fn ambiguous_delivery_and_expired_smtp_lease_are_never_replayed() {
         })
         .await
         .expect("queue the crashed worker message");
-    let crashed_id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
-    )
-    .bind(&crashed_recipient)
-    .fetch_one(&worker_pool)
-    .await
-    .expect("find the Outbox-generated id");
+    let crashed_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1")
+            .bind(&crashed_recipient)
+            .fetch_one(&worker_pool)
+            .await
+            .expect("find the Outbox-generated id");
     sqlx::query(
         "UPDATE core_identity_auth.email_outbox
          SET status = 'processing',
@@ -346,13 +345,12 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
         })
         .await
         .expect("queue the Resend retry message");
-    let within_window_id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
-    )
-    .bind(&within_window_recipient)
-    .fetch_one(&worker_pool)
-    .await
-    .expect("find the Resend Outbox id");
+    let within_window_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1")
+            .bind(&within_window_recipient)
+            .fetch_one(&worker_pool)
+            .await
+            .expect("find the Resend Outbox id");
     sqlx::query(
         "UPDATE core_identity_auth.email_outbox
          SET status = 'processing',
@@ -394,13 +392,12 @@ async fn provider_idempotent_retry_reuses_same_outbox_row_but_stops_before_key_e
         })
         .await
         .expect("queue the expired Resend retry message");
-    let expired_id: Uuid = sqlx::query_scalar(
-        "SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1",
-    )
-    .bind(&expired_recipient)
-    .fetch_one(&worker_pool)
-    .await
-    .expect("find the expired Resend Outbox id");
+    let expired_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM core_identity_auth.email_outbox WHERE recipient = $1")
+            .bind(&expired_recipient)
+            .fetch_one(&worker_pool)
+            .await
+            .expect("find the expired Resend Outbox id");
     sqlx::query(
         "UPDATE core_identity_auth.email_outbox
          SET status = 'processing',

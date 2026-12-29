@@ -17,9 +17,9 @@ changed_current=false
 
 fail() { printf 'development deployment failed: %s\n' "$1" >&2; exit 1; }
 
-email_provider="${CORE_EMAIL_PROVIDER-smtp}"
+email_provider="${EMAIL_PROVIDER-smtp}"
 [[ "$email_provider" == smtp || "$email_provider" == resend ]] \
-    || fail "CORE_EMAIL_PROVIDER must be exactly smtp or resend"
+    || fail "EMAIL_PROVIDER must be exactly smtp or resend"
 
 [[ $EUID -eq 0 ]] || fail 'must run as root'
 [[ $release_id =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || fail 'invalid release id'
@@ -136,7 +136,7 @@ write_env migrator.env "ENSAMBRIA_ENV=development
 MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
 RUST_LOG=info"
 write_env core-email-worker.env "ENSAMBRIA_ENV=development
-CORE_EMAIL_PROVIDER=$email_provider
+EMAIL_PROVIDER=$email_provider
 CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
 CORE_SMTP_HOST=127.0.0.1
 CORE_SMTP_PORT=1025

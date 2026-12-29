@@ -951,7 +951,6 @@ La ejecución PostgreSQL verificó migraciones repetidas/rollback, aislamiento C
 
 Este SHA verifica los cambios de arquitectura y documentación de esta PR. Los commits posteriores que solo actualizan evidencias/estados se validarán de nuevo mediante los checks correspondientes; no se atribuye esta ejecución a otro SHA.
 
-
 ### Acta de salida propuesta — cierre 2026-12-29
 
 **Resultado técnico/documental:** 0.1–0.9 reconciliadas como verificadas/aceptadas en el alcance documental de Fase 0. La topología, los inventarios y las decisiones no presentan brechas documentales pendientes. Los comportamientos runtime, aprobaciones de operación y revisiones profesionales permanecen trazados en las fases/alcances propietarios.

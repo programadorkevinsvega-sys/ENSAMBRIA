@@ -61,7 +61,10 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn("systemctl show --property=MainPID", self.verifier_source)
         self.assertIn("--healthcheck 127.0.0.1:22080", self.verifier_source)
         self.assertIn("http://127.0.0.1:22100/health", self.verifier_source)
-        self.assertIn("http://127.0.0.1:22190/health/ready", self.verifier_source)
+        self.assertIn("http://127.0.0.1:22100/health/ready", self.verifier_source)
+        self.assertIn('sqlx::query_scalar::<_, i32>("SELECT 1")', self.business_http)
+        self.assertIn('.route("/health/ready", get(readiness))', self.business_http)
+        self.assertIn("readiness_pool: business_pool.clone()", (self.root / "backend/business-runtime/src/main.rs").read_text(encoding="utf-8"))
 
     def test_verifier_is_read_only_and_never_runs_migrations_or_restarts_services(self):
         forbidden = (

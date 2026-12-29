@@ -1,9 +1,7 @@
 # Registro inicial de obligaciones por jurisdicción y tratamiento
 
 > **Actualización de proveedores — 2026-11-26:** AWS fue elegido por el propietario para configuración, custodia de secretos y mTLS (ADR-0013). La cuenta, región, ubicación, subprocesadores y contratos no están definidos; esta decisión técnica no valida transferencias, roles legales ni obligaciones por jurisdicción. Registrar y revisar esos aspectos antes de transferir datos personales o habilitar un tratamiento dependiente.
-
 > **BORRADOR TEMPORAL — ENSAMBRIA — PENDIENTE DE REVISIÓN Y APROBACIÓN POR ABOGADO COMPETENTE EN COLOMBIA.**
-
 > **Estado:** investigación documental preliminar de Fase 0; corte de verificación de fuentes: 11 de noviembre de 2026. No es asesoría legal, dictamen, aprobación de cumplimiento ni autorización de mercado. Colombia es el mercado inicial de diseño del producto, no un lanzamiento aprobado. Ninguna aplicación o tratamiento runtime de ENSAMBRIA ha sido verificado. Un abogado competente debe confirmar fuentes vigentes, aplicabilidad, roles, bases, plazos, contratos y textos antes de habilitar datos reales.
 
 La investigación se basa en la descripción del producto; no inspecciona entidad operadora, aplicaciones, contratos, flujo real de fondos o proveedores. El propietario coordina el inventario y los controles técnicos. El 2026-11-11, Kevins Yesid Vega Marmolejo aceptó por declaración propia la responsabilidad interna DPO/Legal y declaró ser abogado; sus credenciales no se verificaron independientemente. El abogado revisor, distinto del responsable interno DPO/Legal, está pendiente de designación, sin fecha establecida. La revisión profesional de fuentes consolidadas, aplicabilidad por tratamiento y textos continúa pendiente; la asignación interna no equivale a aprobación legal ni a autorización de mercado.

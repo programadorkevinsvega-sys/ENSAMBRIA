@@ -108,3 +108,28 @@ identidad Roles Anywhere, secreto SMTP por broker, E2E contra staging y la
 integración mTLS PLATFORM↔CORE de Fase 1.4. El modo desarrollo no sustituye la
 evidencia de aceptación exigida por ADR-0013 ni por los criterios de cierre de
 fase (§23 del requerimiento).
+
+## Entrega continua de desarrollo
+
+El workflow [ENSAMBRIA development deploy](../../.github/workflows/development-deploy.yml)
+mantiene `vm-ovh` como destino de desarrollo. Después de que `Repository quality`
+termine correctamente para el SHA de `main`, actualiza PostgreSQL, Redis y NATS
+JetStream cuando cambió `infra/dev/`; compila y despliega CORE, BUSINESS y
+PLATFORM cuando cambió código, contratos, migraciones o configuración de esos
+backends. El despliegue aplica las migraciones empaquetadas contra PostgreSQL de
+desarrollo y verifica los listeners y health checks locales. No despliega el
+worker SMTP, el relay Outbox ni el consumidor Inbox; esos procesos quedan fuera
+de este runtime hasta que sus dependencias locales y su aceptación aislada estén
+preparadas.
+
+El CD automático de backends a staging está pausado por instrucción del
+propietario. Los entornos staging/producción permanecen separados y conservan
+TLS/mTLS y secretos operativos; ningún backend de esos entornos debe apuntar a
+los servicios de `infra/dev`. Los cambios de CD solo se activan al integrarse
+por PR a `main` y pasar sus checks obligatorios.
+
+El workflow usa Tailscale SSH como `ubuntu` con la etiqueta `tag:ci`; el entorno
+de GitHub `ensambria-dev` debe tener configurados los secretos
+`TS_OAUTH_CLIENT_ID` y `TS_OAUTH_SECRET`, y la política de Tailscale debe
+autorizar al runner a conectarse a `vm-ovh`. Los servicios conservan sus puertos
+ligados a loopback en la VM.

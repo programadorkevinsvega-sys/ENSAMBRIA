@@ -27,6 +27,8 @@ jobs:
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       markdown_files: ${{ steps.classify.outputs.markdown_files }}
+      infra_dev_changed: ${{ steps.classify.outputs.infra_dev_changed }}
+      backend_dev_changed: ${{ steps.classify.outputs.backend_dev_changed }}
     steps:
       - name: Check out complete history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,6 +47,8 @@ jobs:
         run: |
           set -euo pipefail
           docs_only=true
+          infra_dev_changed=false
+          backend_dev_changed=false
           is_documentation_file() {
             case "${1,,}" in
               *.md|*.mdx|*.markdown|*.txt|*.text|*.rst|*.adoc|*.asciidoc) return 0 ;;
@@ -72,12 +76,21 @@ jobs:
           fi
           if (( ${#changed[@]} == 0 )); then docs_only=false; fi
           for path in "${changed[@]}"; do
+            if [[ "$path" == infra/dev/* ]]; then
+              infra_dev_changed=true
+            fi
+            case "$path" in
+              backend/*|crates/*|contracts/*|Cargo.toml|Cargo.lock|scripts/dev/deploy-development.sh|scripts/validate_development_package.py|backend/*/deployment/*-dev.service)
+                backend_dev_changed=true
+                ;;
+            esac
             if ! is_documentation_file "$path"; then
               docs_only=false
-              break
             fi
           done
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "infra_dev_changed=$infra_dev_changed" >> "$GITHUB_OUTPUT"
+          echo "backend_dev_changed=$backend_dev_changed" >> "$GITHUB_OUTPUT"
           delimiter="markdown-files-$$-$RANDOM"
           {
             printf 'markdown_files<<%s\n' "$delimiter"
@@ -236,13 +249,38 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate staging deployment scripts and systemd contract
+      - name: Validate development deployment and paused staging contract
         shell: bash
         run: |
           set -euo pipefail
           bash -n backend/core/deployment/deploy-staging.sh
           bash -n infra/core/provision-core-smtp-secret.sh
           bash -n scripts/dev/run-plaintext-stack.sh
+          bash -n scripts/dev/deploy-development.sh
+          test ! -e .github/workflows/core-staging-deploy.yml
+          test -s .github/disabled-workflows/core-staging-deploy.yml.disabled
+          test -s .github/workflows/development-deploy.yml
+          python3 -m unittest discover -s scripts -p 'test_development_package_validation.py'
+          for unit in \
+            backend/core/deployment/ensambria-core-dev.service \
+            backend/core/deployment/ensambria-core-dev-migrate.service \
+            backend/business/deployment/ensambria-business-dev.service \
+            backend/business/deployment/ensambria-business-dev-migrate.service \
+            backend/platform/deployment/ensambria-platform-dev.service \
+            backend/platform/deployment/ensambria-platform-dev-migrate.service; do
+            test -s "$unit"
+          done
+          grep -Fq 'needs.change-classification.outputs.backend_dev_changed' .github/workflows/development-deploy.yml
+          grep -Fq 'github.event.workflow_run.head_sha' .github/workflows/development-deploy.yml
+          grep -Fq 'vm-ovh' .github/workflows/development-deploy.yml
+          grep -Fq 'deploy-development.sh' .github/workflows/development-deploy.yml
+          grep -Fq 'ENSAMBRIA_ENV=development' scripts/dev/deploy-development.sh
+          grep -Fq 'ENSAMBRIA_DEV_INSECURE_GRPC=1' scripts/dev/deploy-development.sh
+          grep -Fq 'systemctl restart ensambria-core-dev-migrate.service' scripts/dev/deploy-development.sh
+          grep -Fq 'systemctl restart ensambria-business-dev-migrate.service' scripts/dev/deploy-development.sh
+          grep -Fq 'systemctl restart ensambria-platform-dev-migrate.service' scripts/dev/deploy-development.sh
+          ! grep -Fq 'CORE_STAGING_HOST' scripts/dev/deploy-development.sh
+          ! grep -Fq 'AWS_PROFILE' scripts/dev/deploy-development.sh
           test "$(grep -Fc '  ENSAMBRIA_ENV=development' scripts/dev/run-plaintext-stack.sh)" -eq 2
           test "$(grep -Fc '  ENSAMBRIA_DEV_INSECURE_GRPC=1' scripts/dev/run-plaintext-stack.sh)" -eq 2
           grep -Fq 'secretsmanager:GetSecretValue' infra/core/provision-core-smtp-secret.sh
@@ -251,7 +289,7 @@ jobs:
           grep -Fq 'validate_staging_package.py' backend/core/deployment/deploy-staging.sh
           grep -Fq 'SHA256SUMS' backend/core/deployment/deploy-staging.sh
           ! grep -Eq 'provision_postgres_module_ownership|ENSAMBRIA_POSTGRES_ADMIN' backend/core/deployment/deploy-staging.sh
-          ! grep -Eq 'CORE_STAGING_POSTGRES_ADMIN|provision-module-ownership.sql' .github/workflows/core-staging-deploy.yml
+          ! grep -Eq 'CORE_STAGING_POSTGRES_ADMIN|provision-module-ownership.sql' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'issue_comment' .github/workflows/postgres-admin.yml
           grep -Fq '/ensambria postgres provision' .github/workflows/postgres-admin.yml
           grep -Fq '/ensambria postgres verify' .github/workflows/postgres-admin.yml
@@ -274,8 +312,8 @@ jobs:
           grep -Fq 'failure_reason = error.message' backend/core/src/core_migrations.rs
           grep -Fq 'failure_reason' backend/core/deployment/deploy-staging.sh
           test -s backend/core/deployment/provision-module-ownership.sql
-          grep -Fq 'SHA256SUMS' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'scripts/validate_staging_package.py' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'SHA256SUMS' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'scripts/validate_staging_package.py' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'StartLimitBurst=5' backend/business/deployment/ensambria-business.service
           grep -Fq 'ExecStartPre=/bin/systemctl reset-failed' backend/core/deployment/ensambria-env-reload.service
           grep -Fq -- '--check-smtp-config' backend/core/deployment/deploy-staging.sh
@@ -288,7 +326,7 @@ jobs:
           grep -Fq -- '--check-smtp-config' backend/core/src/bin/core-email-worker.rs
           grep -Fq 'chmod 0550' backend/core/deployment/deploy-staging.sh
           git fetch --no-tags origin main:refs/remotes/origin/main
-          changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"
+          changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations backend/platform/migrations)"
           changed_migrations=()
           if [[ -n "$changed_migrations_output" ]]; then
             mapfile -t changed_migrations <<< "$changed_migrations_output"
@@ -320,45 +358,55 @@ jobs:
           grep -Fqx 'PathModified=/etc/apps/ensambria/core' backend/core/deployment/ensambria-env-reload.path
           grep -Fq 'ensambria-business.service' backend/core/deployment/deploy-staging.sh
           grep -Fq 'ensambria-business-migrate.service' backend/core/deployment/deploy-staging.sh
-          grep -Fq 'business-migrate' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'business-migrate' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'ensambria-core-email-worker.service' backend/core/deployment/deploy-staging.sh
           grep -Fq 'ensambria-env-reload.path' backend/core/deployment/deploy-staging.sh
-          grep -Fq 'business-migrations' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'backend/business/deployment/ensambria-business.service' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'core-staging.tar.gz' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'business-migrations' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'backend/business/deployment/ensambria-business.service' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'core-staging.tar.gz' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'core-staging.tar.gz' backend/core/deployment/deploy-staging.sh
           # Keep the main push path cheap while preserving the PR aggregate gate.
           grep -Fq 'main-push-gate:' .github/workflows/repository-quality.yml
           grep -Fq 'classify changed files' .github/workflows/repository-quality.yml
           grep -Fq "needs.changes.outputs.docs_only != 'true'" .github/workflows/repository-quality.yml
           grep -Fq 'change-classification' .github/workflows/repository-quality.yml
-          grep -Fq 'needs.change-classification.outputs.docs_only !=' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'needs.change-classification.outputs.docs_only !=' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq "if: github.event_name == 'push'" .github/workflows/repository-quality.yml
           test "$(grep -Fxc "    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'push'" .github/workflows/repository-quality.yml)" -eq 6
           grep -Fq '      - main-push-gate' .github/workflows/repository-quality.yml
           grep -Fq 'MAIN_PUSH_GATE_RESULT:' .github/workflows/repository-quality.yml
           grep -Fq 'fetch-depth: 0' .github/workflows/repository-quality.yml
-          grep -Fq 'changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations)"' .github/workflows/repository-quality.yml
+          grep -Fq 'changed_migrations_output="$(git diff --name-only refs/remotes/origin/main...HEAD -- backend/core/migrations backend/business/migrations backend/platform/migrations)"' .github/workflows/repository-quality.yml
           grep -Fq 'if [[ "$EVENT_NAME" == push ]]' .github/workflows/repository-quality.yml
           grep -Fq 'needs:' .github/workflows/repository-quality.yml
-          grep -Fq 'tags: tag:ci' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'tags: tag:ci' .github/disabled-workflows/core-staging-deploy.yml.disabled
           grep -Fq 'tags: tag:ci' .github/workflows/postgres-admin.yml
-          grep -Fq 'tailscale ssh "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}"' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'tailscale ssh "$target"' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'tar -xf - --no-same-owner -C' .github/workflows/core-staging-deploy.yml
-          grep -Fq 'steps.transfer.outputs.path' .github/workflows/core-staging-deploy.yml
-          ! grep -Eq '^[[:space:]]+(ssh|scp)[[:space:]]' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'tailscale ssh "${CORE_STAGING_SSH_USER}@${CORE_STAGING_HOST}"' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'tailscale ssh "$target"' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'tar -xf - --no-same-owner -C' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'steps.transfer.outputs.path' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          ! grep -Eq '^[[:space:]]+(ssh|scp)[[:space:]]' .github/disabled-workflows/core-staging-deploy.yml.disabled
+          grep -Fq 'infra_dev_changed' .github/workflows/repository-quality.yml
+          grep -Fq 'backend_dev_changed' .github/workflows/repository-quality.yml
+          grep -Fq 'backend_dev_changed' .github/workflows/development-deploy.yml
+          grep -Fq 'name: ENSAMBRIA development deploy' .github/workflows/development-deploy.yml
+          grep -Fq 'environment: ensambria-dev' .github/workflows/development-deploy.yml
+          grep -Fq 'ENSAMBRIA_DEV_HOST: vm-ovh' .github/workflows/development-deploy.yml
+          grep -Fq 'docker compose -f "$base/postgres/docker-compose.yml" up -d --wait' .github/workflows/development-deploy.yml
+          grep -Fq 'docker compose -f "$base/redis/docker-compose.yml" up -d --wait' .github/workflows/development-deploy.yml
+          grep -Fq 'docker compose -f "$base/nats-jetstream/docker-compose.yml" up -d --wait' .github/workflows/development-deploy.yml
+          ! grep -Eq 'CORE_STAGING_HOST|core-staging|down -v' .github/workflows/development-deploy.yml
           grep -Fq 'tailscale ssh "$target"' .github/workflows/postgres-admin.yml
           ! grep -Fq 'ssh "${ssh_args[@]}"' .github/workflows/postgres-admin.yml
           grep -Fq 'including on userspace-networking runners' docs/operations/postgres-admin.md
-          ! grep -Fq 'tag:core-staging-deployer' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'tag:core-staging-deployer' .github/disabled-workflows/core-staging-deploy.yml.disabled
           ! grep -Fq 'tag:core-staging-deployer' .github/workflows/postgres-admin.yml
-          ! grep -Fq 'DEPLOY_SSH_KEY' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'DEPLOY_SSH_KEY' .github/disabled-workflows/core-staging-deploy.yml.disabled
           ! grep -Fq 'DEPLOY_SSH_KEY' .github/workflows/postgres-admin.yml
-          ! grep -Fq 'id_ed25519' .github/workflows/core-staging-deploy.yml
+          ! grep -Fq 'id_ed25519' .github/disabled-workflows/core-staging-deploy.yml.disabled
           ! grep -Fq 'id_ed25519' .github/workflows/postgres-admin.yml
           grep -Fq 'Tailscale SSH' docs/operations/postgres-admin.md
-          grep -Fq 'ref: ${{ github.event.workflow_run.head_sha }}' .github/workflows/core-staging-deploy.yml
+          grep -Fq 'ref: ${{ github.event.workflow_run.head_sha }}' .github/disabled-workflows/core-staging-deploy.yml.disabled
 
   postgres-integration:
     name: postgres-integration
@@ -1052,7 +1100,7 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test "$(git cat-file -t "$EXPECTED_SHA")" = "commit"
-      - name: Classify pushed main changes for staging deployment
+      - name: Classify pushed main changes for development deployment
         shell: bash
         env:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
@@ -1060,6 +1108,8 @@ jobs:
         run: |
           set -euo pipefail
           docs_only=true
+          infra_dev_changed=false
+          backend_dev_changed=false
           is_documentation_file() {
             case "${1,,}" in
               *.md|*.mdx|*.markdown|*.txt|*.text|*.rst|*.adoc|*.asciidoc) return 0 ;;
@@ -1074,20 +1124,32 @@ jobs:
           fi
           if (( ${#changed[@]} == 0 )); then docs_only=false; fi
           for path in "${changed[@]}"; do
+            if [[ "$path" == infra/dev/* ]]; then infra_dev_changed=true; fi
+            case "$path" in
+              backend/*|crates/*|contracts/*|Cargo.toml|Cargo.lock|scripts/dev/deploy-development.sh|scripts/validate_development_package.py|backend/*/deployment/*-dev.service)
+                backend_dev_changed=true
+                ;;
+            esac
             if ! is_documentation_file "$path"; then
               docs_only=false
-              break
             fi
           done
           mkdir -p "$RUNNER_TEMP/change-classification"
           printf '%s\n' "$docs_only" > "$RUNNER_TEMP/change-classification/docs_only"
+          printf '%s\n' "$infra_dev_changed" > "$RUNNER_TEMP/change-classification/infra_dev_changed"
+          printf '%s\n' "$backend_dev_changed" > "$RUNNER_TEMP/change-classification/backend_dev_changed"
+          echo "Backend development deployment change: $backend_dev_changed"
           echo "Documentation-only change: $docs_only"
+          echo "infra/dev changed: $infra_dev_changed"
           printf '%s\n' "${changed[@]}"
       - name: Publish change classification for the deployment workflow
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: change-classification
-          path: ${{ runner.temp }}/change-classification/docs_only
+          path: |
+            ${{ runner.temp }}/change-classification/docs_only
+            ${{ runner.temp }}/change-classification/infra_dev_changed
+            ${{ runner.temp }}/change-classification/backend_dev_changed
           if-no-files-found: error
           retention-days: 2
 

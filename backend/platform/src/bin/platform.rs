@@ -84,8 +84,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         subscriptions_pool,
         commercial_policies,
     ));
-    let http_state =
-        PlatformHttpState::new(subscriptions, core_authentication, readiness_pools);
+    let http_state = PlatformHttpState::new(subscriptions, core_authentication, readiness_pools);
     let http_task = tokio::spawn(serve(http_listen_address, http_state));
 
     let platform_grpc_tls = match security {

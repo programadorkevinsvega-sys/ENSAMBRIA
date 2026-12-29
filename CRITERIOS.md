@@ -62,6 +62,6 @@ Seguimiento de los gates documentales F0.2-ARCH-GATE-01/02/03, conservando su re
 
 ## Regla de aceptación de fase
 
-- **Fase 0:** ABIERTA — NO ACEPTADA.
+- **Fase 0:** ACEPTADA FORMALMENTE — CERRADA el 2026-12-29, conforme al SHA `905aac01b08100b329c97326eda0edf1ad6f1b41`; F0-CIERRE-01 está VERIFICADO.
 - **Fase 1:** ABIERTA — NO ACEPTADA. 1.1 está aceptada por el propietario; 1.2 no está aceptada; 1.3 está aceptada formalmente; 1.4 y 1.5 siguen abiertas.
 - Las fases futuras no reciben criterios inventados en este registro: antes de iniciar cada una, se incorporan criterios numerados con el método de comprobación y se espera la aprobación del propietario.

@@ -129,23 +129,33 @@ jobs:
           tailscale ssh "$target" "bash -s" <<'REMOTE'
           set -Eeuo pipefail
           base=/home/ubuntu/ensambria-dev-stack/infra/dev
-          for file in postgres/docker-compose.yml redis/docker-compose.yml nats-jetstream/docker-compose.yml mailpit/docker-compose.yml; do
+          # Remove the legacy development email sink and its open SMTP listener.
+          if [[ -f "$base/mailpit/docker-compose.yml" ]]; then
+            docker compose -f "$base/mailpit/docker-compose.yml" down --remove-orphans || true
+          fi
+          docker rm -f ensambria-mailpit-dev >/dev/null 2>&1 || true
+          rm -f "$base/mailpit/docker-compose.yml"
+          rmdir "$base/mailpit" 2>/dev/null || true
+
+          for file in postgres/docker-compose.yml redis/docker-compose.yml nats-jetstream/docker-compose.yml; do
             docker compose -f "$base/$file" config --quiet
           done
           docker compose -f "$base/postgres/docker-compose.yml" up -d --wait
           docker compose -f "$base/redis/docker-compose.yml" up -d --wait
           docker compose -f "$base/nats-jetstream/docker-compose.yml" up -d --wait
-          docker compose -f "$base/mailpit/docker-compose.yml" up -d --wait
-          for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev ensambria-mailpit-dev; do
+          for container in ensambria-postgres-dev ensambria-redis-dev ensambria-nats-dev; do
             state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}missing-healthcheck{{end}}' "$container")"
             [[ "$state" == 'running healthy' ]] || { printf '%s unhealthy: %s\n' "$container" "$state" >&2; exit 1; }
           done
           docker exec ensambria-postgres-dev pg_isready -U ensambria_dev -d ensambria_dev
           docker exec ensambria-redis-dev redis-cli ping | grep -Fx PONG
           curl --fail --silent --show-error http://127.0.0.1:8223/healthz
-          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8025/ >/dev/null
           printf '\n'
-          ss -ltn | grep -E '127\.0\.0\.1:(5433|6380|4223|8223|1025|8025)([[:space:]]|$)'
+          ss -ltn | grep -E '127\\.0\\.0\\.1:(5433|6380|4223|8223)([[:space:]]|$)'
+          if ss -ltn | grep -Eq '127\\.0\\.0\\.1:(1025|8025)([[:space:]]|$)'; then
+            printf 'legacy Mailpit port is still listening after cleanup\n' >&2
+            exit 1
+          fi
           printf 'ENSAMBRIA_INFRA_DEV=healthy\n'
           REMOTE
 

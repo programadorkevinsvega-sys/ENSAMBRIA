@@ -138,7 +138,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     client.request_recovery(&email).await?;
-    println!("A password-recovery message has been requested from the configured real email provider.");
+    println!(
+        "A password-recovery message has been requested from the configured real email provider."
+    );
     let recovery_token = read_hidden_token(
         "Open the message and paste only the 64-character token from reset-password?token=: ",
     )?;
@@ -206,7 +208,9 @@ mod tests {
     #[test]
     fn accepts_only_real_controlled_mailbox_addresses() {
         assert!(is_valid_email_address("developer@example.com"));
-        assert!(is_valid_email_address("identity-test+dev@ensambria.example.org"));
+        assert!(is_valid_email_address(
+            "identity-test+dev@ensambria.example.org"
+        ));
         assert!(!is_valid_email_address("identity-e2e@example.test"));
         assert!(!is_valid_email_address("not-an-email"));
         assert!(!is_valid_email_address("user @example.org"));

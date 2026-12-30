@@ -394,7 +394,10 @@ mod tests {
             smtp_secret_from_lookup(&port_only),
             Err(DevSmtpEnvError::MissingVariable("CORE_SMTP_HOST"))
         );
-        let zero_port = lookup_with(&[("CORE_SMTP_HOST", "smtp.example.org"), ("CORE_SMTP_PORT", "0")]);
+        let zero_port = lookup_with(&[
+            ("CORE_SMTP_HOST", "smtp.example.org"),
+            ("CORE_SMTP_PORT", "0"),
+        ]);
         assert_eq!(
             smtp_secret_from_lookup(&zero_port),
             Err(DevSmtpEnvError::InvalidPort)

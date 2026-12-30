@@ -53,15 +53,15 @@ platform_readiness="$(curl --fail --silent --show-error --max-time 8 \
 printf 'platform.http_liveness=ok\n'
 printf 'platform.database_readiness=ok (3 module pools; SELECT 1)\n'
 
-curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8025/ >/dev/null \
-    || fail "Mailpit HTTP endpoint is unavailable"
-printf 'mailpit.http=serving (127.0.0.1:8025)\n'
+email_provider="$(sudo -n sed -n 's/^EMAIL_PROVIDER=//p' /etc/apps/ensambria/dev/core-email-worker.env)"
+[[ "$email_provider" == smtp || "$email_provider" == resend ]] \
+    || fail "EMAIL_PROVIDER must be exactly smtp or resend"
+printf 'email.provider=%s (worker active; real-provider delivery is verified by the controlled-mailbox E2E)\n' "$email_provider"
 
-for port in 22080 22081 22100 22090 22190 1025; do
+for port in 22080 22081 22100 22090 22190; do
     timeout 3 bash -c ":</dev/tcp/127.0.0.1/$port" \
         || fail "expected loopback listener is unavailable: $port"
     printf 'listener.127.0.0.1:%s=accepting\n' "$port"
 done
 
-printf 'mailpit.smtp=accepting (127.0.0.1:1025)\n'
 printf 'ENSAMBRIA_DEVELOPMENT_VERIFICATION=healthy\n'

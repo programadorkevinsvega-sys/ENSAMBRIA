@@ -121,44 +121,14 @@ impl std::fmt::Debug for SmtpSecret {
     }
 }
 
-/// Development-only SMTP override, accepted exclusively while the worker runs
-/// with a direct database URL — the same CI/test injection condition that
-/// already gates the PostgreSQL pool override. Staging systemd units never set
-/// that variable and therefore always resolve SMTP through the broker-backed
-/// secret; plaintext local credentials never reach staging.
+/// Development SMTP settings are injected from the root-only local SMTP env file.
+/// The adapter still requires STARTTLS; there is no plaintext development bypass.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DevSmtpEnvError {
     MissingVariable(&'static str),
     InvalidPort,
-    InvalidInsecureFlag,
-    InsecureSmtpRequiresDevelopment,
-    InsecureSmtpRequiresLoopback,
 }
 
-fn development_insecure_smtp_allowed(
-    environment: Option<&str>,
-    flag: Option<&str>,
-    host: &str,
-) -> Result<bool, DevSmtpEnvError> {
-    match flag {
-        None => Ok(false),
-        Some("1") => {
-            if environment != Some("development") {
-                return Err(DevSmtpEnvError::InsecureSmtpRequiresDevelopment);
-            }
-            let host = host.trim();
-            let loopback = host.eq_ignore_ascii_case("localhost")
-                || host
-                    .parse::<std::net::IpAddr>()
-                    .is_ok_and(|address| address.is_loopback());
-            if !loopback {
-                return Err(DevSmtpEnvError::InsecureSmtpRequiresLoopback);
-            }
-            Ok(true)
-        }
-        Some(_) => Err(DevSmtpEnvError::InvalidInsecureFlag),
-    }
-}
 fn dev_direct_url_override_is_active() -> bool {
     std::env::var("CORE_EMAIL_WORKER_DATABASE_URL").is_ok_and(|value| !value.is_empty())
 }
@@ -188,43 +158,23 @@ fn smtp_secret_from_lookup(
     })
 }
 async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
-    let direct_override = dev_direct_url_override_is_active();
-    let environment = std::env::var("ENSAMBRIA_ENV").ok();
-    let insecure_flag = std::env::var("CORE_SMTP_ALLOW_INSECURE").ok();
-    if insecure_flag.is_some() && !direct_override {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "CORE_SMTP_ALLOW_INSECURE is only accepted with the development direct SMTP/DB override",
-        )
-        .into());
-    }
-
-    let secret = if direct_override {
+    let secret = if dev_direct_url_override_is_active() {
         let dev_secret = smtp_secret_from_dev_env().map_err(|error| {
             let message = match error {
                 DevSmtpEnvError::MissingVariable(name) => {
-                    format!("development SMTP override requires {name}")
+                    format!("development SMTP configuration requires {name}")
                 }
                 DevSmtpEnvError::InvalidPort => {
                     "CORE_SMTP_PORT must be a non-zero TCP port".to_owned()
                 }
-                DevSmtpEnvError::InvalidInsecureFlag => {
-                    "CORE_SMTP_ALLOW_INSECURE must be exactly 1 when set".to_owned()
-                }
-                DevSmtpEnvError::InsecureSmtpRequiresDevelopment => {
-                    "CORE_SMTP_ALLOW_INSECURE requires ENSAMBRIA_ENV=development".to_owned()
-                }
-                DevSmtpEnvError::InsecureSmtpRequiresLoopback => {
-                    "insecure development SMTP requires a loopback host".to_owned()
-                }
             };
             std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
         })?;
-        tracing::warn!(
-            event = "core.smtp.dev_env_override_enabled",
+        tracing::info!(
+            event = "core.smtp.dev_env_configuration_enabled",
             component = "backend-core-email-worker",
             operation = "smtp.load",
-            result = "development_only_credentials_from_env"
+            result = "STARTTLS"
         );
         dev_secret
     } else {
@@ -237,51 +187,17 @@ async fn load_smtp_delivery() -> Result<SmtpEmailDelivery, Box<dyn Error>> {
         })?
     };
 
-    let insecure = development_insecure_smtp_allowed(
-        environment.as_deref(),
-        insecure_flag.as_deref(),
+    SmtpEmailDelivery::new(
         &secret.host,
+        secret.port,
+        secret.username,
+        secret.password,
+        &secret.from_address,
     )
-    .map_err(|error| {
-        let message = match error {
-            DevSmtpEnvError::MissingVariable(name) => {
-                format!("development SMTP override requires {name}")
-            }
-            DevSmtpEnvError::InvalidPort => "CORE_SMTP_PORT must be a non-zero TCP port".to_owned(),
-            DevSmtpEnvError::InvalidInsecureFlag => {
-                "CORE_SMTP_ALLOW_INSECURE must be exactly 1 when set".to_owned()
-            }
-            DevSmtpEnvError::InsecureSmtpRequiresDevelopment => {
-                "CORE_SMTP_ALLOW_INSECURE requires ENSAMBRIA_ENV=development".to_owned()
-            }
-            DevSmtpEnvError::InsecureSmtpRequiresLoopback => {
-                "insecure development SMTP requires a loopback host".to_owned()
-            }
-        };
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
-    })?;
-
-    let delivery = if insecure {
-        SmtpEmailDelivery::new_development_insecure(
-            &secret.host,
-            secret.port,
-            secret.username,
-            secret.password,
-            &secret.from_address,
-        )
-    } else {
-        SmtpEmailDelivery::new(
-            &secret.host,
-            secret.port,
-            secret.username,
-            secret.password,
-            &secret.from_address,
-        )
-    };
-    delivery.map_err(|_| {
+    .map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            "CORE SMTP configuration is invalid or violates the environment transport policy",
+            "CORE SMTP configuration is invalid or does not satisfy the STARTTLS transport policy",
         )
         .into()
     })
@@ -393,10 +309,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DevSmtpEnvError, EmailProvider, development_insecure_smtp_allowed, parse_resend_secret,
-        smtp_secret_from_lookup,
-    };
+    use super::{DevSmtpEnvError, EmailProvider, parse_resend_secret, smtp_secret_from_lookup};
     fn lookup_with(values: &[(&'static str, &str)]) -> impl Fn(&'static str) -> Option<String> {
         let owned: std::collections::HashMap<&'static str, String> = values
             .iter()
@@ -461,38 +374,6 @@ mod tests {
                 r#"{"api_key":"re_test_key","from":"no-reply@example.test","extra":"value"}"#
             )
             .is_err()
-        );
-    }
-
-    #[test]
-    fn insecure_smtp_is_development_only_and_loopback_only() {
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("development"), Some("1"), "127.0.0.1"),
-            Ok(true)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("development"), Some("1"), "localhost"),
-            Ok(true)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("staging"), Some("1"), "127.0.0.1"),
-            Err(DevSmtpEnvError::InsecureSmtpRequiresDevelopment)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("production"), Some("1"), "localhost"),
-            Err(DevSmtpEnvError::InsecureSmtpRequiresDevelopment)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("development"), Some("1"), "smtp.example.test"),
-            Err(DevSmtpEnvError::InsecureSmtpRequiresLoopback)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("development"), Some("true"), "127.0.0.1"),
-            Err(DevSmtpEnvError::InvalidInsecureFlag)
-        );
-        assert_eq!(
-            development_insecure_smtp_allowed(Some("development"), None, "127.0.0.1"),
-            Ok(false)
         );
     }
 

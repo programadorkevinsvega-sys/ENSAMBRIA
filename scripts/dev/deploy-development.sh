@@ -60,7 +60,7 @@ prepare_email_configuration() {
         || fail "EMAIL_PROVIDER must be exactly smtp or resend"
 
     # One-time migration of credentials from the former combined worker file.
-    # Existing loopback/Mailpit values are preserved for operator review, but
+    # Existing legacy loopback sink values are preserved for operator review, but
     # rejected below; they are never used as a real SMTP relay.
     if [[ ! -e "$smtp_env_file" && -f "$email_worker_env_file" ]]; then
         smtp_content=""

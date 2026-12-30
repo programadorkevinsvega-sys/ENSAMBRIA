@@ -151,7 +151,7 @@ PY
 }
 
 [[ $EUID -eq 0 ]] || fail 'must run as root'
-[[ $release_id =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$$$ ]] || fail 'invalid release id'
+[[ $release_id =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || fail 'invalid release id'
 [[ $run_migrations == true || $run_migrations == false ]] || fail 'RUN_MIGRATIONS must be true or false'
 [[ -f $package && ! -L $package ]] || fail 'package is missing or a symlink'
 [[ ! -e $release && ! -e $temporary_release ]] || fail 'release path already exists'

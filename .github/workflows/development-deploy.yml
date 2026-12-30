@@ -151,8 +151,8 @@ jobs:
           docker exec ensambria-redis-dev redis-cli ping | grep -Fx PONG
           curl --fail --silent --show-error http://127.0.0.1:8223/healthz
           printf '\n'
-          ss -ltn | grep -E '127\\.0\\.0\\.1:(5433|6380|4223|8223)([[:space:]]|$)'
-          if ss -ltn | grep -Eq '127\\.0\\.0\\.1:(1025|8025)([[:space:]]|$)'; then
+          ss -ltn | grep -E '127\.0\.0\.1:(5433|6380|4223|8223)([[:space:]]|$)'
+          if ss -ltn | grep -Eq '127\.0\.0\.1:(1025|8025)([[:space:]]|$)'; then
             printf 'legacy Mailpit port is still listening after cleanup\n' >&2
             exit 1
           fi

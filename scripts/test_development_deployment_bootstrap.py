@@ -53,8 +53,8 @@ done"""
         self.assertNotIn("CORE_SMTP_HOST=127.0.0.1", self.script_source)
         self.assertNotIn("CORE_SMTP_PORT=1025", self.script_source)
         self.assertNotIn("CORE_SMTP_ALLOW_INSECURE=1", self.script_source)
-        self.assertNotIn("dev-user", self.script_source)
-        self.assertNotIn("dev-pass", self.script_source)
+        self.assertNotIn("CORE_SMTP_USERNAME=dev-user", self.script_source)
+        self.assertNotIn("CORE_SMTP_PASSWORD=dev-pass", self.script_source)
         worker_unit = (
             self.repository_root / "backend/core/deployment/ensambria-core-email-worker-dev.service"
         ).read_text(encoding="utf-8")

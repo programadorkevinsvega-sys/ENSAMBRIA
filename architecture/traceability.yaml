@@ -239,8 +239,8 @@ traces:
       - deployment-contract
       - cargo check --locked --workspace --all-targets
       - cargo test --locked --workspace
-    evidence: "Pending PR CI and security review; no live provider delivery is claimed"
-    status: pending
+    evidence: "PR #112 merged to main as fea3b80b40d82f6b2f1bdf9573e9e3183224a216. Exact PR head b899840ab76ce3f58b5c1b8de2d0dd9b45bbea5c passed all applicable jobs in Repository quality run 52633785262 (Rust workspace, PostgreSQL, Redis/NATS HA, Protobuf, deployment contract, docs and dependency security). This confirms implementation and CI, not live mailbox delivery."
+    status: implemented
   - id: F1.2-EMAIL-C8
     requirement: Real controlled-mailbox acceptance for the selected CORE email provider, including delivery, retry, Outbox state and secret non-disclosure
     owner: CORE and operations
@@ -248,9 +248,10 @@ traces:
       - provision the selected provider secret with the existing app-principal role and least-privilege ARN
       - deliver a verification or recovery email to a controlled mailbox and verify the expected content and link lifecycle
       - exercise a controlled transient failure and confirm retry behavior without exposing API keys or message bodies in logs
-      - use Mailpit only for the SMTP development E2E; use a controlled external mailbox for Resend API
+      - exercise either SMTP STARTTLS or Resend API against an external controlled mailbox; no local sink or capture mailbox is part of DEV
     tests:
-      - scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh for the Mailpit path
+      - scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh for interactive registration, verification, recovery and RF-101 using the selected real provider
+      - scripts/test_development_runtime_verification.py and scripts/test_development_deployment_bootstrap.py for provider configuration, persistence and no-local-sink contracts
       - controlled provider acceptance run recorded with selected provider and exact deployment SHA
     evidence: "Pending provider secret provisioning and controlled mailbox execution"
     status: pending

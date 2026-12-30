@@ -87,8 +87,6 @@ done
 chown -R root:"$artifact_group" "$temporary_release"/{core-migrations,business-migrations,platform-migrations}
 find "$temporary_release"/{core-migrations,business-migrations,platform-migrations} -type d -exec chmod 0550 {} +
 find "$temporary_release"/{core-migrations,business-migrations,platform-migrations} -type f -exec chmod 0440 {} +
-mv "$temporary_release" "$release"
-temporary_release=""
 
 write_env() {
     local name=$1
@@ -100,69 +98,32 @@ write_env() {
     mv -f "$temp" "$env_root/$name"
 }
 
-read_env_value() {
-    local file=$1
-    local key=$2
-    awk -v wanted="$key" '
-        index($0, "=") > 0 {
-            name = substr($0, 1, index($0, "=") - 1)
-            if (name == wanted) {
-                count++
-                value = substr($0, index($0, "=") + 1)
-            }
-        }
-        END {
-            if (count > 1) exit 2
-            if (count == 1) {
-                print value
-                exit 0
-            }
-            exit 1
-        }
-    ' "$file"
-}
-
 get_env_value() {
     local file=$1
     local key=$2
-    local value
-    if value="$(read_env_value "$file" "$key")"; then
-        printf '%s' "$value"
-        return 0
-    else
-        local status=$?
-        if [[ $status -eq 1 ]]; then
-            return 1
-        fi
-        fail "duplicate $key entries in $file"
-    fi
+    local count
+    count="$(grep -c "^$key=" "$file" || true)"
+    [[ "$count" =~ ^[0-9]+$ ]] || fail "could not inspect $key in $file"
+    (( count <= 1 )) || fail "duplicate $key entries in $file"
+    (( count == 1 )) || return 1
+    sed -n "s/^$key=//p" "$file"
 }
 
-preserve_or_migrate_email_configuration() {
-    local existing_provider smtp_content key value
+prepare_email_configuration() {
+    local email_provider old_provider key value smtp_content
     if [[ -e "$email_worker_env_file" ]]; then
-        [[ -f "$email_worker_env_file" && ! -L "$email_worker_env_file" ]] \
-            || fail "CORE email worker EnvironmentFile is not a regular file"
-        if existing_provider="$(get_env_value "$email_worker_env_file" EMAIL_PROVIDER)"; then
-            email_provider="$existing_provider"
+        [[ -f "$email_worker_env_file" && ! -L "$email_worker_env_file" ]] || fail "invalid CORE email worker env file"
+        if old_provider="$(get_env_value "$email_worker_env_file" EMAIL_PROVIDER)"; then
+            email_provider="$old_provider"
         else
             email_provider=smtp
         fi
     else
-        # EMAIL_PROVIDER may be supplied once during first bootstrap. Once the
-        # file exists, its value is authoritative and survives future deploys.
         email_provider="${EMAIL_PROVIDER-smtp}"
     fi
-    [[ "$email_provider" == smtp || "$email_provider" == resend ]] \
-        || fail "EMAIL_PROVIDER in $email_worker_env_file must be exactly smtp or resend"
+    [[ "$email_provider" == smtp || "$email_provider" == resend ]] || fail "EMAIL_PROVIDER must be exactly smtp or resend"
 
-    if [[ -e "$smtp_env_file" ]]; then
-        [[ -f "$smtp_env_file" && ! -L "$smtp_env_file" ]] \
-            || fail "CORE SMTP EnvironmentFile is not a regular file"
-    elif [[ -f "$email_worker_env_file" ]]; then
-        # One-time migration from the old combined worker env file. The old
-        # loopback values are preserved for review, never trusted as a working
-        # SMTP configuration.
+    if [[ ! -e "$smtp_env_file" && -f "$email_worker_env_file" ]]; then
         smtp_content=""
         for key in CORE_SMTP_HOST CORE_SMTP_PORT CORE_SMTP_USERNAME CORE_SMTP_PASSWORD CORE_SMTP_FROM_ADDRESS; do
             if value="$(get_env_value "$email_worker_env_file" "$key")"; then
@@ -202,6 +163,10 @@ RUST_LOG=info"
 write_env migrator.env "ENSAMBRIA_ENV=development
 MIGRATIONS_DATABASE_URL=postgres://core_migrator:ensambria_dev@127.0.0.1:5433/ensambria_dev
 RUST_LOG=info"
+prepare_email_configuration
+
+mv "$temporary_release" "$release"
+temporary_release=""
 
 for unit in \
     ensambria-core-dev.service ensambria-core-dev-migrate.service \
@@ -271,6 +236,12 @@ printf 'platform=127.0.0.1:22090,http://127.0.0.1:22190\n'
         fi
     fi
 
+    if [[ -e "$smtp_env_file" ]]; then
+        [[ -f "$smtp_env_file" && ! -L "$smtp_env_file" ]] || fail "invalid CORE SMTP env file"
+        chown root:root "$smtp_env_file"
+        chmod 0600 "$smtp_env_file"
+    fi
+
     write_env core-email-worker.env "ENSAMBRIA_ENV=development
 EMAIL_PROVIDER=$email_provider
 CORE_EMAIL_WORKER_DATABASE_URL=postgres://core_email_worker:ensambria_dev@127.0.0.1:5433/ensambria_dev
@@ -279,69 +250,46 @@ RUST_LOG=info"
     if [[ ! -e "$resend_credential_file" ]]; then
         printf '%s\n' '{"api_key":"REPLACE_WITH_DEV_RESEND_API_KEY","from":"no-reply@example.test"}' > "$resend_credential_file"
     fi
-    [[ -f "$resend_credential_file" && ! -L "$resend_credential_file" ]] \
-        || fail "DEV Resend credential file is invalid"
+    [[ -f "$resend_credential_file" && ! -L "$resend_credential_file" ]] || fail "invalid DEV Resend credential file"
     chown root:root "$resend_credential_file"
     chmod 0600 "$resend_credential_file"
 
     case "$email_provider" in
         smtp)
-            [[ -f "$smtp_env_file" && ! -L "$smtp_env_file" ]] \
-                || fail "SMTP is selected but $smtp_env_file is missing; configure a real SMTP relay first"
+            [[ -f "$smtp_env_file" ]] || fail "SMTP selected but real SMTP config is missing: $smtp_env_file"
             local smtp_host smtp_port smtp_username smtp_password smtp_from
-            smtp_host="$(get_env_value "$smtp_env_file" CORE_SMTP_HOST)" \
-                || fail "CORE_SMTP_HOST is missing from $smtp_env_file"
-            smtp_port="$(get_env_value "$smtp_env_file" CORE_SMTP_PORT)" \
-                || fail "CORE_SMTP_PORT is missing from $smtp_env_file"
-            smtp_username="$(get_env_value "$smtp_env_file" CORE_SMTP_USERNAME)" \
-                || fail "CORE_SMTP_USERNAME is missing from $smtp_env_file"
-            smtp_password="$(get_env_value "$smtp_env_file" CORE_SMTP_PASSWORD)" \
-                || fail "CORE_SMTP_PASSWORD is missing from $smtp_env_file"
-            smtp_from="$(get_env_value "$smtp_env_file" CORE_SMTP_FROM_ADDRESS)" \
-                || fail "CORE_SMTP_FROM_ADDRESS is missing from $smtp_env_file"
-            [[ "$smtp_host" != localhost && "$smtp_host" != 127.0.0.1 && "$smtp_host" != ::1 ]] \
-                || fail "SMTP host must be a real provider; loopback SMTP is no longer supported"
-            [[ "$smtp_port" =~ ^[0-9]{1,5}$ ]] && (( 10#$smtp_port > 0 && 10#$smtp_port <= 65535 )) \
-                || fail "CORE_SMTP_PORT must be a valid TCP port"
-            [[ -n "$smtp_username" && "$smtp_username" != dev-user ]] \
-                || fail "configure the real CORE_SMTP_USERNAME in $smtp_env_file"
-            [[ -n "$smtp_password" && "$smtp_password" != dev-pass ]] \
-                || fail "configure the real CORE_SMTP_PASSWORD in $smtp_env_file"
-            [[ "$smtp_from" == *@* && "$smtp_from" != *@example.test ]] \
-                || fail "CORE_SMTP_FROM_ADDRESS must be a real sender address"
-            if get_env_value "$smtp_env_file" CORE_SMTP_ALLOW_INSECURE >/dev/null; then
-                fail "CORE_SMTP_ALLOW_INSECURE is not supported; DEV SMTP requires STARTTLS"
-            fi
-            chown root:root "$smtp_env_file"
-            chmod 0600 "$smtp_env_file"
+            smtp_host="$(get_env_value "$smtp_env_file" CORE_SMTP_HOST)" || fail "CORE_SMTP_HOST is missing"
+            smtp_port="$(get_env_value "$smtp_env_file" CORE_SMTP_PORT)" || fail "CORE_SMTP_PORT is missing"
+            smtp_username="$(get_env_value "$smtp_env_file" CORE_SMTP_USERNAME)" || fail "CORE_SMTP_USERNAME is missing"
+            smtp_password="$(get_env_value "$smtp_env_file" CORE_SMTP_PASSWORD)" || fail "CORE_SMTP_PASSWORD is missing"
+            smtp_from="$(get_env_value "$smtp_env_file" CORE_SMTP_FROM_ADDRESS)" || fail "CORE_SMTP_FROM_ADDRESS is missing"
+            [[ -n "$smtp_host" && "$smtp_host" != localhost && "$smtp_host" != 127.0.0.1 && "$smtp_host" != ::1 ]] || fail "SMTP host must be a real remote provider"
+            [[ "$smtp_port" =~ ^[0-9]{1,5}$ ]] && (( 10#$smtp_port > 0 && 10#$smtp_port <= 65535 )) || fail "invalid SMTP port"
+            [[ -n "$smtp_username" && "$smtp_username" != dev-user ]] || fail "configure a real SMTP username"
+            [[ -n "$smtp_password" && "$smtp_password" != dev-pass ]] || fail "configure a real SMTP password"
+            [[ "$smtp_from" == *@* && "$smtp_from" != *@example.test ]] || fail "configure a real SMTP sender address"
+            if get_env_value "$smtp_env_file" CORE_SMTP_ALLOW_INSECURE >/dev/null; then fail "insecure SMTP is unsupported; STARTTLS is required"; fi
             ;;
         resend)
             python3 - "$resend_credential_file" <<'PY'
-import json
-import sys
-
+import json, sys
 try:
-    with open(sys.argv[1], encoding="utf-8") as source:
-        secret = json.load(source)
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        secret = json.load(handle)
 except (OSError, json.JSONDecodeError):
-    raise SystemExit("DEV Resend credential file is not valid JSON")
-
+    raise SystemExit("invalid DEV Resend credential JSON")
 if not isinstance(secret, dict) or set(secret) != {"api_key", "from"}:
-    raise SystemExit("DEV Resend credential must contain exactly api_key and from")
-api_key = secret.get("api_key")
-sender = secret.get("from")
+    raise SystemExit("Resend credential must contain exactly api_key and from")
+api_key, sender = secret.get("api_key"), secret.get("from")
 if not isinstance(api_key, str) or not api_key.startswith("re_") or "REPLACE_" in api_key:
-    raise SystemExit("configure a real Resend sending API key in core-email-resend.json")
+    raise SystemExit("configure a real Resend API key")
 if not isinstance(sender, str) or "@" not in sender or sender.endswith("@example.test"):
-    raise SystemExit("configure a real verified Resend sender in core-email-resend.json")
+    raise SystemExit("configure a verified Resend sender")
 PY
             ;;
     esac
-
     printf 'development email provider configuration validated: %s\n' "$email_provider"
 }
-
-preserve_or_migrate_email_configuration
 
 write_env core.env "ENSAMBRIA_ENV=development
 ENSAMBRIA_DEV_INSECURE_GRPC=1

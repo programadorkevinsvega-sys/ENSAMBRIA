@@ -378,29 +378,29 @@ mod tests {
     }
 
     #[test]
-    fn dev_smtp_override_requires_every_field_and_a_valid_port() {
+    fn dev_smtp_configuration_requires_every_field_and_a_valid_port() {
         let empty = lookup_with(&[]);
         assert_eq!(
             smtp_secret_from_lookup(&empty),
             Err(DevSmtpEnvError::MissingVariable("CORE_SMTP_PORT"))
         );
-        let host_only = lookup_with(&[("CORE_SMTP_HOST", "127.0.0.1")]);
+        let host_only = lookup_with(&[("CORE_SMTP_HOST", "smtp.example.org")]);
         assert_eq!(
             smtp_secret_from_lookup(&host_only),
             Err(DevSmtpEnvError::MissingVariable("CORE_SMTP_PORT"))
         );
-        let port_only = lookup_with(&[("CORE_SMTP_PORT", "1025")]);
+        let port_only = lookup_with(&[("CORE_SMTP_PORT", "587")]);
         assert_eq!(
             smtp_secret_from_lookup(&port_only),
             Err(DevSmtpEnvError::MissingVariable("CORE_SMTP_HOST"))
         );
-        let zero_port = lookup_with(&[("CORE_SMTP_HOST", "127.0.0.1"), ("CORE_SMTP_PORT", "0")]);
+        let zero_port = lookup_with(&[("CORE_SMTP_HOST", "smtp.example.org"), ("CORE_SMTP_PORT", "0")]);
         assert_eq!(
             smtp_secret_from_lookup(&zero_port),
             Err(DevSmtpEnvError::InvalidPort)
         );
         let bad_port = lookup_with(&[
-            ("CORE_SMTP_HOST", "127.0.0.1"),
+            ("CORE_SMTP_HOST", "smtp.example.org"),
             ("CORE_SMTP_PORT", "not-a-port"),
         ]);
         assert_eq!(
@@ -408,28 +408,28 @@ mod tests {
             Err(DevSmtpEnvError::InvalidPort)
         );
         let complete = lookup_with(&[
-            ("CORE_SMTP_HOST", "127.0.0.1"),
-            ("CORE_SMTP_PORT", "1025"),
-            ("CORE_SMTP_USERNAME", "dev-user"),
-            ("CORE_SMTP_PASSWORD", "dev-pass"),
-            ("CORE_SMTP_FROM_ADDRESS", "dev@example.test"),
+            ("CORE_SMTP_HOST", "smtp.example.org"),
+            ("CORE_SMTP_PORT", "587"),
+            ("CORE_SMTP_USERNAME", "test-smtp-user"),
+            ("CORE_SMTP_PASSWORD", "test-smtp-password"),
+            ("CORE_SMTP_FROM_ADDRESS", "sender@example.org"),
         ]);
         let secret = smtp_secret_from_lookup(&complete).expect("complete override parses");
         assert_eq!(
             secret,
             super::SmtpSecret {
-                host: "127.0.0.1".to_owned(),
-                port: 1025,
-                username: "dev-user".to_owned(),
-                password: "dev-pass".to_owned(),
-                from_address: "dev@example.test".to_owned()
+                host: "smtp.example.org".to_owned(),
+                port: 587,
+                username: "test-smtp-user".to_owned(),
+                password: "test-smtp-password".to_owned(),
+                from_address: "sender@example.org".to_owned()
             }
         );
         let missing_username = lookup_with(&[
-            ("CORE_SMTP_HOST", "127.0.0.1"),
-            ("CORE_SMTP_PORT", "1025"),
-            ("CORE_SMTP_PASSWORD", "dev-pass"),
-            ("CORE_SMTP_FROM_ADDRESS", "dev@example.test"),
+            ("CORE_SMTP_HOST", "smtp.example.org"),
+            ("CORE_SMTP_PORT", "587"),
+            ("CORE_SMTP_PASSWORD", "test-smtp-password"),
+            ("CORE_SMTP_FROM_ADDRESS", "sender@example.org"),
         ]);
         assert_eq!(
             smtp_secret_from_lookup(&missing_username),

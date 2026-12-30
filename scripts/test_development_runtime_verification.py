@@ -11,11 +11,14 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parents[1]
         self.verifier = self.root / "scripts/dev/verify-development-services.sh"
         self.verifier_source = self.verifier.read_text(encoding="utf-8")
-        self.mailpit_compose = (
-            self.root / "infra/dev/mailpit/docker-compose.yml"
-        ).read_text(encoding="utf-8")
         self.manual_identity_e2e = (
             self.root / "scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh"
+        ).read_text(encoding="utf-8")
+        self.identity_e2e_binary = (
+            self.root / "backend/core/src/bin/core-identity-auth-dev-e2e.rs"
+        ).read_text(encoding="utf-8")
+        self.email_worker_unit = (
+            self.root / "backend/core/deployment/ensambria-core-email-worker-dev.service"
         ).read_text(encoding="utf-8")
         self.platform_http = (
             self.root / "backend/platform/src/http.rs"
@@ -74,9 +77,10 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         ):
             self.assertIn(service, self.verifier_source)
         self.assertIn("systemctl is-active", self.verifier_source)
-        self.assertIn("http://127.0.0.1:8025/", self.verifier_source)
-        self.assertIn("1025", self.verifier_source)
-        self.assertIn("mailpit.http=serving", self.verifier_source)
+        self.assertIn("EMAIL_PROVIDER", self.verifier_source)
+        self.assertIn("email.provider=", self.verifier_source)
+        self.assertNotIn("8025", self.verifier_source)
+        self.assertNotIn("1025", self.verifier_source)
         self.assertIn("systemctl show --property=MainPID", self.verifier_source)
         self.assertIn("--healthcheck 127.0.0.1:22080", self.verifier_source)
         self.assertIn("core-identity-auth-dev-e2e", self.verifier_source)
@@ -124,19 +128,20 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         for token in forbidden:
             self.assertNotIn(token, self.verifier_source)
 
-    def test_development_mailpit_is_pinned_loopback_only_and_never_relays(self):
-        self.assertIn(
-            "ghcr.io/axllent/mailpit:v1.33.1@sha256:c95e8356f55b65520e8b7fd4d74d3e2d06e4a83513f639e316b1e592fbd52646",
-            self.mailpit_compose,
-        )
-        self.assertIn('"127.0.0.1:8025:8025"', self.mailpit_compose)
-        self.assertIn('"127.0.0.1:1025:1025"', self.mailpit_compose)
-        self.assertIn("--smtp-auth-accept-any", self.mailpit_compose)
-        self.assertIn("--smtp-auth-allow-insecure", self.mailpit_compose)
-        self.assertNotIn("--smtp-relay-all", self.mailpit_compose)
-        self.assertNotIn("--smtp-relay-matching", self.mailpit_compose)
-        self.assertNotIn("--smtp-forward-config", self.mailpit_compose)
-        self.assertNotIn("ports:\\n      - \"8025:8025\"", self.mailpit_compose)
+    def test_email_delivery_uses_only_real_external_providers(self):
+        self.assertNotIn("1025", self.deployer)
+        self.assertNotIn("8025", self.deployer)
+        self.assertNotIn("CORE_SMTP_ALLOW_INSECURE=1", self.deployer)
+        self.assertNotIn("CORE_SMTP_HOST=127.0.0.1", self.deployer)
+        self.assertIn("core-email-smtp.env", self.deployer)
+        self.assertIn("core-email-resend.json", self.deployer)
+        self.assertIn("EMAIL_PROVIDER", self.deployer)
+        self.assertIn("STARTTLS", self.deployer)
+        self.assertIn("resend)", self.deployer)
+        self.assertIn("EnvironmentFile=-/etc/apps/ensambria/dev/core-email-smtp.env", self.email_worker_unit)
+        self.assertIn("LoadCredential=resend-secret.json:/etc/apps/ensambria/dev/core-email-resend.json", self.email_worker_unit)
+        self.assertIn("docker rm -f ensambria-mailpit-dev", self.deployment_workflow)
+        self.assertNotIn('docker compose -f "$base/mailpit/docker-compose.yml" up', self.deployment_workflow)
 
     def test_manual_identity_and_rf101_e2e_is_explicitly_dev_only_and_guarded(self):
         self.assertIn('ENSAMBRIA_ENV:-', self.manual_identity_e2e)
@@ -150,7 +155,13 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn("core-identity-auth-dev-e2e", self.manual_identity_e2e)
         self.assertIn("core-tenant-onboarding-e2e", self.manual_identity_e2e)
         self.assertIn("01a28854-224f-73e6-9638-9c3ccd7a3ec8", self.manual_identity_e2e)
-        self.assertIn("127.0.0.1:8025", self.manual_identity_e2e)
+        self.assertIn("--pty", self.manual_identity_e2e)
+        self.assertIn("EMAIL_PROVIDER", self.manual_identity_e2e)
+        self.assertNotIn("8025", self.manual_identity_e2e)
+        self.assertIn("stty", self.identity_e2e_binary)
+        self.assertIn("verify-email?token=", self.identity_e2e_binary)
+        self.assertIn("reset-password?token=", self.identity_e2e_binary)
+        self.assertIn("is_valid_token", self.identity_e2e_binary)
         self.assertNotIn("staging", self.manual_identity_e2e.lower())
         shell = subprocess.run(
             ["bash", "-n", str(self.root / "scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh")],

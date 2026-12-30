@@ -2,8 +2,9 @@
 # Runs the local ENSAMBRIA development stack entirely without AWS, step-ca,
 # TLS or mutual TLS against the infra/dev containers (PostgreSQL 5433, Redis
 # 6380, NATS 4223/8223). It starts CORE, PLATFORM and the Outbox relay, checks
-# their listeners and health endpoints, validates the development SMTP override
-# in check-only mode, and writes a summary under reports/dev-runtime/.
+# their listeners and health endpoints, and writes a summary under
+# reports/dev-runtime/. Email delivery is exercised separately by the deployed
+# CORE worker using the configured real SMTP or Resend provider.
 #
 # Usage:
 #   bash scripts/dev/run-plaintext-stack.sh
@@ -43,7 +44,6 @@ readonly PG_BASE='postgres://%s:ensambria_dev@127.0.0.1:5433/ensambria_dev'
 readonly DATABASE_URL="$(printf "$PG_BASE" core_identity_auth_runtime)"
 readonly TENANCY_URL="$(printf "$PG_BASE" core_tenancy_runtime)"
 readonly OUTBOX_URL="$(printf "$PG_BASE" core_outbox_relay)"
-readonly EMAIL_URL="$(printf "$PG_BASE" core_email_worker)"
 readonly PLATFORM_PRODUCT_URL="$(printf "$PG_BASE" platform_product_catalog_runtime)"
 readonly PLATFORM_COMMERCIAL_URL="$(printf "$PG_BASE" platform_commercial_policies_runtime)"
 readonly PLATFORM_SUBSCRIPTIONS_URL="$(printf "$PG_BASE" platform_saas_subscriptions_runtime)"
@@ -143,15 +143,9 @@ grep -q 'connected successfully' "$RELAY_LOG" || {
   exit 1
 }
 
-step 'SMTP development override (check-only, no network call)'
-env \
-  CORE_EMAIL_WORKER_DATABASE_URL="$EMAIL_URL" \
-  CORE_SMTP_HOST=127.0.0.1 \
-  CORE_SMTP_PORT=1025 \
-  CORE_SMTP_USERNAME=dev-user \
-  CORE_SMTP_PASSWORD=dev-pass \
-  CORE_SMTP_FROM_ADDRESS=dev@example.test \
-  "$ROOT/target/debug/core-email-worker" --check-smtp-config
+step 'email delivery provider'
+printf 'Email delivery is handled by the dedicated DEV CORE worker.\n'
+printf 'Configure a real SMTP STARTTLS relay or Resend API in the VM-local provider files.\n'
 
 step 'runtime listeners'
 ss -ltn | grep -E '22080|22081|22082|22090|22190' || true

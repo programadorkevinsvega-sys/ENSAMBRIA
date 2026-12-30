@@ -12,9 +12,9 @@ Group=ensambria-core-email-worker-dev
 SupplementaryGroups=ensambria-dev-artifacts
 WorkingDirectory=/opt/apps/ensambria-dev
 EnvironmentFile=/etc/apps/ensambria/dev/core-email-worker.env
+EnvironmentFile=-/etc/apps/ensambria/dev/core-email-smtp.env
 LoadCredential=resend-secret.json:/etc/apps/ensambria/dev/core-email-resend.json
 Environment=ENSAMBRIA_ENV=development
-Environment=CORE_SMTP_ALLOW_INSECURE=1
 ExecStart=/opt/apps/ensambria-dev/current/core-email-worker
 Restart=on-failure
 RestartSec=5s

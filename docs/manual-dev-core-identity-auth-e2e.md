@@ -1,48 +1,61 @@
 # E2E manual de identidad, autenticación y RF-101 en DEV
 
-Esta prueba se ejecuta exclusivamente en el despliegue de desarrollo `vm-ovh`. No utiliza staging, AWS Roles Anywhere, SSM ni servicios PostgreSQL/NATS de staging.
+Esta prueba se ejecuta exclusivamente contra el despliegue de desarrollo `vm-ovh`. No utiliza staging ni los secretos de AWS.
 
 ## Alcance
 
-El runner cubre dos tramos vinculados:
+El recorrido cubre:
 
-1. CORE recibe `Register` por gRPC y crea una identidad real. El worker independiente entrega el correo de verificación a Mailpit; el runner extrae el token del mensaje capturado y ejecuta `VerifyEmail`.
-2. La identidad verificada realiza login, autenticación de bearer, refresh de sesión, recuperación de contraseña, login con la contraseña recuperada y logout con comprobación de revocación.
-3. Con el UUID de esa identidad verificada, el runner RF-101 crea un tenant y el Outbox event mediante `create_tenant_with_outbox`. Luego verifica tenant activo, una sola membresía activa del creador, un único rol de sistema `tenant_owner`, asignación con scope `tenant`, `tenant.manage` permitido al creador y denegado a un outsider.
+1. Registro CORE por gRPC y envío del correo de verificación por el proveedor real seleccionado.
+2. Verificación de email mediante el token recibido en el buzón controlado.
+3. Login, autenticación bearer, refresh de sesión, solicitud de recuperación, restablecimiento de contraseña y nuevo login.
+4. Logout y comprobación de revocación del access token.
+5. Con el UUID de esa identidad verificada, creación de tenant y evento Outbox mediante RF-101. Se comprueban tenant activo, una sola membresía activa del creador, rol de sistema `tenant_owner`, asignación con scope `tenant`, permiso `tenant.manage` permitido al creador y denegado a un outsider.
 
-La prueba usa el contrato gRPC público de CORE, el Outbox de identidad, el servicio `ensambria-core-email-worker-dev.service`, Mailpit y PostgreSQL DEV con la identidad runtime `core_tenancy_runtime`. Mailpit está publicado solo en loopback y no reenvía correo a destinatarios externos.
-
-Este runner exige `EMAIL_PROVIDER=smtp` porque extrae los tokens de verificación y recuperación desde Mailpit. Si el worker está configurado con `EMAIL_PROVIDER=resend`, el runner aborta antes de crear la identidad; la aceptación de Resend API debe probarse por separado con una bandeja externa controlada y no se considera evidencia de este recorrido con Mailpit.
+El mismo recorrido se ejecuta con `EMAIL_PROVIDER=smtp` o `EMAIL_PROVIDER=resend`. SMTP utiliza un relay externo con STARTTLS; Resend utiliza la Email API por HTTPS. Ambos pasan por el mismo Outbox CORE.
 
 ## Precondiciones
 
-- El cambio que añade Mailpit, el worker y los runners está integrado en `main` y el workflow `ENSAMBRIA development deploy` terminó correctamente en `vm-ovh`.
+- El cambio de correo CORE está integrado y el workflow `ENSAMBRIA development deploy` terminó correctamente en `vm-ovh`.
 - `ensambria-core-dev.service` y `ensambria-core-email-worker-dev.service` están activos.
-- Mailpit responde localmente en `http://127.0.0.1:8025` y SMTP acepta en `127.0.0.1:1025`.
-- La migración `20261219000005_platform_initial_beauty_wellness_product.sql` está aplicada en PostgreSQL DEV. El runner usa el producto técnico activo `beauty-wellness`, UUID `01a28854-224f-73e6-9638-9c3ccd7a3ec8`, configuración publicada v1.
-- La verificación read-only del workflow `ENSAMBRIA development verify` pasa para el mismo despliegue.
+- `/etc/apps/ensambria/dev/core-email-worker.env` contiene exactamente un selector válido: `EMAIL_PROVIDER=smtp` o `EMAIL_PROVIDER=resend`.
+- Para SMTP, `core-email-smtp.env` contiene los datos de un relay externo y el remitente está autorizado por el proveedor. No se acepta un host loopback ni la excepción STARTTLS deshabilitada.
+- Para Resend, `core-email-resend.json` contiene una sending API key real y un remitente verificado.
+- El buzón utilizado está bajo control del operador y puede recibir correos del remitente seleccionado.
+- No se cambia de proveedor mientras existan mensajes Outbox pendientes asignados al proveedor anterior.
+- La verificación read-only `ENSAMBRIA development verify` pasa para el despliegue actual.
 
-## Ejecución
+Los archivos de credenciales están en `/etc/apps/ensambria/dev/`, son propiedad de root y usan permisos `0600`. DEV no lee las credenciales de correo desde AWS Secrets Manager.
 
-Desde un checkout del repositorio con Tailscale conectado, ejecuta en el equipo operador:
+## Ejecución interactiva
+
+Desde un checkout actualizado del repositorio, ejecuta:
 
 ```bash
-ENSAMBRIA_ENV=development ENSAMBRIA_DEV_E2E_CONFIRM=RUN-DEV-IDENTITY-AUTH-E2E tailscale ssh ubuntu@vm-ovh "sudo -n env ENSAMBRIA_ENV=development ENSAMBRIA_DEV_E2E_CONFIRM=RUN-DEV-IDENTITY-AUTH-E2E bash -s" < scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh
+ssh -tt ubuntu@vm-ovh \
+  'sudo -n env ENSAMBRIA_ENV=development ENSAMBRIA_DEV_E2E_CONFIRM=RUN-DEV-IDENTITY-AUTH-E2E bash -s' \
+  < scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh
 ```
 
-El doble gate evita ejecuciones accidentales: el script exige `ENSAMBRIA_ENV=development` y una confirmación explícita antes de escribir datos. Los binarios se ejecutan como `ensambria-core-dev` mediante unidades transitorias de systemd y cargan el EnvironmentFile del servicio CORE; las contraseñas y tokens no se imprimen.
+El doble gate impide ejecuciones accidentales. El runner solicita una dirección de correo real y controlada. Después del registro, abre el mensaje de verificación y pega únicamente el valor de 64 caracteres hexadecimales que aparece en el parámetro `verify-email?token=`. El token se introduce sin eco en la terminal. Después de solicitar recuperación, repite el proceso con el token de `reset-password?token=`.
 
-## Evidencia
+No pegues el enlace completo ni compartas los tokens en el chat o en logs. Los tokens no se imprimen. Las contraseñas usadas por el runner se generan con aleatoriedad criptográfica, permanecen en memoria y tampoco se imprimen.
 
-La salida satisfactoria debe incluir:
+El binario de identidad se ejecuta como `ensambria-core-dev` en una unidad transitoria de systemd con PTY. Al completarse, imprime `identity_id`; el wrapper solicita al operador que introduzca ese UUID para ejecutar el tramo RF-101 con la misma identidad.
+
+## Evidencia esperada
 
 - `DEV_IDENTITY_AUTH_E2E=passed`
+- `registration_and_email_verification=passed`
+- `login_bearer_authentication_and_refresh=passed`
+- `password_recovery_and_relogin=passed`
+- `logout_revocation=passed`
 - `RF101_OWNER_BOOTSTRAP=passed`
 - `DEV_IDENTITY_AND_RF101_E2E=passed`
-- `creator_identity_id`, `tenant_id`, `outbox_event_id` y `product_id`
+- `creator_identity_id`, `tenant_id`, `outbox_event_id`, `product_id` y proveedor seleccionado.
 
-Conserva la salida íntegra junto al SHA de `main` desplegado y las referencias de los workflows `ENSAMBRIA development deploy` y `ENSAMBRIA development verify`. No registres passwords, tokens de verificación, tokens de recuperación, access tokens ni refresh tokens.
+Conserva la salida íntegra junto al SHA de `main` desplegado y las referencias de los workflows `ENSAMBRIA development deploy` y `ENSAMBRIA development verify`. No registres contraseñas, tokens de verificación/recuperación, access tokens ni refresh tokens.
 
-La identidad de prueba, el tenant y la fila Outbox quedan retenidos en DEV para poder inspeccionar la evidencia; no se borran automáticamente. No ejecutes el mismo script de nuevo sin revisar antes esos registros.
+La identidad de prueba, el tenant y la fila Outbox quedan retenidos en DEV para poder inspeccionar la evidencia; no se borran automáticamente. Revisa esos registros antes de repetir el recorrido.
 
-Esta E2E verifica el recorrido manual de registro/verificación y RF-101 en DEV. No sustituye la matriz integral C4 de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, ni constituye por sí sola la aceptación formal de Fase 1.2.
+Esta E2E acredita el recorrido real de email en DEV y el bootstrap RF-101. No sustituye la matriz integral C4 de identidad, autenticación, sesiones, recuperación, MFA, tenancy y RLS/RBAC, ni constituye por sí sola la aceptación formal de Fase 1.2.

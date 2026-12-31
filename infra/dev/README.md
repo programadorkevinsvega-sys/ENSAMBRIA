@@ -108,7 +108,7 @@ La publicación web conserva todos los backends en loopback:
 
 - CORE health/gRPC: `127.0.0.1:22080` y `127.0.0.1:22081`; nunca se publican.
 - BUSINESS HTTP: `127.0.0.1:22100`; solo recibe el proxy interno del Nginx para las rutas de páginas de correo.
-- Dominio público: `auth-dev.vegtrixgroup.com`, TCP 80/443. Nginx permite `GET/POST /verify-email`, `GET/POST /reset-password` y el recurso first-party `GET /auth-links.js`; cualquier otra ruta devuelve 404.
+- Dominio público: `auth-dev.vegtrixgroup.com`, TCP 80/443. Nginx permite solo las acciones `GET/POST /verify-email` y `GET/POST /reset-password`, más el recurso first-party `GET /auth-links.js`; cualquier otra ruta devuelve 404.
 - Nginx tiene `access_log off` en este vhost porque el query string contiene tokens de un solo uso. Las páginas emiten `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y una CSP que solo admite el script first-party que elimina el token de la barra de direcciones e historial; no cargan recursos de terceros.
 
 ### Provisionamiento (antes de desplegar el cambio que activa el dominio)
@@ -140,7 +140,7 @@ La publicación web conserva todos los backends en loopback:
    ssh -tt ubuntu@vm-ovh 'sudo -n bash /tmp/configure-auth-dev-domain.sh /tmp/auth-dev.nginx.conf'
    ```
 
-   El script reutiliza el Nginx y Certbot que ya estén instalados y activos; si faltan, se detiene sin instalar paquetes ni ocupar los puertos. Verifica que el A record resuelva a la IPv4 pública del host, emite el certificado con HTTP-01, instala el vhost limitado a las dos rutas, valida `nginx -t` y habilita `certbot.timer` para renovación. Si la validación falla, restaura el vhost HTTP de ACME.
+   El script reutiliza el Nginx y Certbot que ya estén instalados y activos; si faltan, se detiene sin instalar paquetes ni ocupar los puertos. Verifica que el A record resuelva a la IPv4 pública del host, emite el certificado con HTTP-01, instala el vhost limitado a las dos rutas de acción y el recurso first-party de limpieza, valida `nginx -t` y habilita `certbot.timer` para renovación. Si la validación falla, restaura el vhost HTTP de ACME.
 
 5. Una vez fusionado y desplegado el cambio de BUSINESS/CORE, copia y ejecuta la verificación de rutas:
 

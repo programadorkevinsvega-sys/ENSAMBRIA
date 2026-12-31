@@ -50,6 +50,16 @@ surfaces:
       - "POST /v1/auth/verification/resend"
       - "GET,POST /v1/business/establishments"
     status: implemented
+  - id: business-runtime.auth-pages.http
+    backend: BUSINESS
+    module: business.establishment-catalog-verticals
+    transport: http
+    source: backend/business-runtime/src/auth_pages.rs
+    routes:
+      - "GET,POST /verify-email"
+      - "GET,POST /reset-password"
+      - "GET /auth-links.js"
+    status: implemented
   - id: business.core-identity-auth.grpc-client
     backend: BUSINESS
     module: business.establishment-catalog-verticals

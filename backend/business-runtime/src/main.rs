@@ -1,5 +1,6 @@
 use std::{error::Error, net::SocketAddr, sync::Arc};
 
+mod auth_pages;
 mod core_adapters;
 mod http;
 

@@ -23,6 +23,7 @@ pub struct ApiState {
 
 pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
+        .merge(crate::auth_pages::router())
         .route("/health", get(|| async { "ok" }))
         .route("/health/ready", get(readiness))
         .route("/v1/auth/register", post(register))
@@ -433,8 +434,8 @@ fn session_response(session: AuthSession) -> AuthResponse {
         challenge_token: None,
     }
 }
-fn auth_error(error: AuthenticationFailure) -> axum::response::Response {
-    let status = match error {
+pub(crate) fn authentication_error_status(error: &AuthenticationFailure) -> StatusCode {
+    match error {
         AuthenticationFailure::InvalidInput => StatusCode::BAD_REQUEST,
         AuthenticationFailure::RateLimited | AuthenticationFailure::TemporarilyLocked => {
             StatusCode::TOO_MANY_REQUESTS
@@ -447,7 +448,11 @@ fn auth_error(error: AuthenticationFailure) -> axum::response::Response {
         | AuthenticationFailure::InvalidChallenge
         | AuthenticationFailure::InvalidMfaFactor => StatusCode::UNAUTHORIZED,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
+    }
+}
+
+fn auth_error(error: AuthenticationFailure) -> axum::response::Response {
+    let status = authentication_error_status(&error);
     (status, Json(serde_json::json!({"error":error.to_string()}))).into_response()
 }
 fn business_error(error: BusinessError) -> axum::response::Response {

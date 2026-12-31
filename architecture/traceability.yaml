@@ -232,6 +232,31 @@ traces:
       - ENSAMBRIA development verify run 52878831902
     evidence: "2026-12-30 DEV E2E passed with EMAIL_PROVIDER=resend; DEV_IDENTITY_AUTH_E2E=passed; RF101_OWNER_BOOTSTRAP=passed; DEV_IDENTITY_AND_RF101_E2E=passed. Active deployed release f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f (release path /opt/apps/ensambria-dev/releases/f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f-52702785037-2); deploy run 52702936162 PASS; host verify run 52878831902 PASS and confirmed that active release. Creator identity 01a2c9c3-53a0-7027-9ee9-fd2b95a3db40; tenant 01a2c9c9-8d61-74eb-bedf-cceb6b40008f; Outbox event 01a2c9c9-8d61-74eb-bedf-ccee7bdf1440; product 01a28854-224f-73e6-9638-9c3ccd7a3ec8. Browser click-through is not part of this pass and remains B-08."
     status: verified
+  - id: F1.2-AUTH-C9
+    requirement: PRD RF-09 and RF-12 plus requerimiento §2.1; secure public HTTPS email action links without publishing backend listeners
+    owner: BUSINESS, CORE and operations
+    cases:
+      - GET /verify-email validates link shape and renders a confirmation form without consuming the token
+      - explicit POST /verify-email consumes the token through the CORE identity contract
+      - GET /reset-password renders a same-origin password form without consuming the token
+      - explicit POST /reset-password completes recovery through the CORE identity contract and enforces the CORE password policy
+      - a first-party script removes the one-time token from the address bar and browser history after page load
+      - auth pages emit no-store, no-referrer, same-origin CSP and anti-framing headers
+      - the Nginx virtual host exposes only the two auth action paths and the first-party cleanup asset; access logs are disabled to avoid persisting query-string tokens
+      - Nginx listens only on 127.0.0.1:8088 and forwards the allowlisted routes to BUSINESS on 127.0.0.1:22100
+      - cloudflared publishes the Cloudflare Tunnel hostname route to the local Nginx HTTP origin; CORE and BUSINESS listeners are never public
+      - Cloudflare terminates public TLS; no local certificate, Certbot, ACME HTTP-01, public DNS A record or public inbound 80/443 is required
+      - Nginx restores the visitor IP only from CF-Connecting-IP supplied by the loopback cloudflared proxy, then rate-limits page, POST and asset requests
+      - Nginx blocks dotfiles and sensitive file extensions, disables access logs and returns 404 for every non-allowlisted route
+    tests:
+      - backend/business-runtime/src/auth_pages.rs unit tests
+      - scripts/test_development_runtime_verification.py
+      - scripts/test_development_deployment_bootstrap.py
+      - infra/reverse-proxy/ensambria-auth-dev-limits.conf
+      - scripts/dev/configure-auth-dev-domain.sh
+      - scripts/dev/verify-auth-dev-domain.sh
+    evidence: "Implementation added in branch feat/dev-public-auth-domain-clean-20261230: BUSINESS GET/POST pages and /auth-links.js, CORE_PUBLIC_BASE_URL=https://auth-dev.vegtrixgroup.com in the DEV deploy script, loopback-only Nginx origin, Cloudflare Tunnel limits configuration, transactional Nginx installer and local/public route verifier. On 2026-12-31, cloudflared was active, nginx -t passed and /.env returned 404 locally and publicly. The active BUSINESS release still returned 404 for all three auth routes; the PR must be deployed before route verification and external click-through. No direct public DNS A record, Certbot, ACME or inbound 80/443 is required; do not mark verified until the live app and browser flow pass."
+    status: implemented
   - id: F1.2-EMAIL-C7
     requirement: PRD RF-09 and RF-12; CORE Outbox delivery supports generic SMTP STARTTLS or Resend Email API selected explicitly by EMAIL_PROVIDER
     owner: CORE and platform security

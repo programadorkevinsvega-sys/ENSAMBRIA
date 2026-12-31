@@ -100,6 +100,69 @@ El despliegue migra una sola vez los campos SMTP del antiguo archivo combinado h
 - CORE y PLATFORM solo aceptan gRPC plaintext con `ENSAMBRIA_ENV=development`, `ENSAMBRIA_DEV_INSECURE_GRPC=1` y listeners loopback.
 - El correo es una excepción deliberada: SMTP externo siempre usa STARTTLS y Resend siempre usa HTTPS, incluso en DEV.
 
+## Dominio HTTPS para enlaces de autenticación DEV
+
+Los correos de desarrollo usan el origen público fijo `https://auth-dev.vegtrixgroup.com`. El deploy configura ese valor en `CORE_PUBLIC_BASE_URL`; no debe apuntar a `127.0.0.1` ni al listener gRPC health de CORE.
+
+### Topología aprobada
+
+Cloudflare termina TLS público y `cloudflared` mantiene un túnel saliente desde `vm-ovh`. El origen del túnel es Nginx local; Nginx reenvía únicamente las rutas de autenticación a BUSINESS.
+
+- Hostname público: `auth-dev.vegtrixgroup.com`.
+- Ruta publicada en Cloudflare Zero Trust: tipo **Aplicación publicada**, hostname `auth-dev.vegtrixgroup.com`, path vacío, servicio `HTTP`, URL `127.0.0.1:8088`.
+- Nginx escucha únicamente en `127.0.0.1:8088`; no necesita certificado local ni listener público 80/443.
+- BUSINESS HTTP escucha en `127.0.0.1:22100`; Nginx solo reenvía `GET/POST /verify-email`, `GET/POST /reset-password` y `GET /auth-links.js`. Las demás rutas devuelven 404.
+- CORE health/gRPC en `127.0.0.1:22080` y `127.0.0.1:22081` nunca se publican.
+- No se crea un A record hacia la IP de la VM, no se abre el firewall para 80/443 y no se usa Certbot/ACME. Cloudflare administra el DNS del túnel y el TLS público.
+- Nginx desactiva access logs en el vhost porque los query strings contienen tokens de un solo uso. Las páginas y el asset emiten no-store; las páginas aplican no-referrer, CSP same-origin y anti-framing.
+
+### Protección de origen y abuso
+
+El archivo `infra/reverse-proxy/ensambria-auth-dev-limits.conf` restaura la IP del visitante desde `CF-Connecting-IP`, pero solo confía en el proxy local `127.0.0.1/::1` usado por `cloudflared`. Aplica límites separados para carga de páginas, envíos POST y el recurso JavaScript; el exceso devuelve HTTP 429. Nginx escucha en loopback, por lo que no se debe publicar el origen ni confiar en cabeceras de visitantes recibidas directamente desde Internet.
+
+En el panel de Cloudflare:
+
+- Mantén el caché desactivado para todo el hostname de autenticación (bypass cache).
+- Mantén activas las reglas administradas WAF disponibles en el plan.
+- Si el plan permite reglas de rate limiting, añade una protección de respaldo para POST a `/verify-email` y `/reset-password` por IP. No apliques desafíos interactivos a los GET de esos enlaces: los escáneres de seguridad de correo pueden abrirlos antes que el destinatario y la operación GET nunca debe consumir el token.
+- No registres ni exportes query strings completos de estas rutas; contienen credenciales de un solo uso.
+
+### Provisionamiento en vm-ovh
+
+1. Confirma que `nginx`, `cloudflared` y BUSINESS estén activos. BUSINESS debe responder `{"status":"ok"}` en `http://127.0.0.1:22100/health/ready`.
+2. Desde la raíz del repositorio, copia los dos archivos Nginx y el instalador:
+
+   ```bash
+   scp scripts/dev/configure-auth-dev-domain.sh \
+     infra/reverse-proxy/auth-dev.nginx.conf \
+     infra/reverse-proxy/ensambria-auth-dev-limits.conf \
+     ubuntu@vm-ovh:/tmp/
+   ```
+
+3. Ejecuta en **vm-ovh**:
+
+   ```bash
+   ssh ubuntu@vm-ovh \
+     'sudo bash /tmp/configure-auth-dev-domain.sh \
+       /tmp/auth-dev.nginx.conf \
+       /tmp/ensambria-auth-dev-limits.conf'
+   ```
+
+   El instalador no instala paquetes ni modifica Cloudflare. Comprueba Nginx, `cloudflared` y readiness de BUSINESS; respalda los archivos Nginx existentes, instala el vhost y los límites, valida `nginx -t` y recarga Nginx. Si falla, restaura los archivos anteriores.
+
+4. En Cloudflare Zero Trust, abre el túnel que ya utiliza `vm-ovh`, selecciona **Agregar una ruta → Aplicación publicada** y configura hostname `auth-dev.vegtrixgroup.com`, path vacío, servicio `HTTP` y URL `127.0.0.1:8088`. No agregues una ruta local `ingress` a cloudflared ni alteres las otras aplicaciones del túnel.
+
+5. Una vez fusionado y desplegado el cambio de BUSINESS, copia y ejecuta el verificador en **vm-ovh**:
+
+   ```bash
+   scp scripts/dev/verify-auth-dev-domain.sh ubuntu@vm-ovh:/tmp/
+   ssh ubuntu@vm-ovh 'sudo bash /tmp/verify-auth-dev-domain.sh'
+   ```
+
+   El verificador usa un token ficticio de 64 caracteres, comprueba las tres rutas tanto en el origen local como a través de Cloudflare, inspecciona headers y verifica 404 para archivos sensibles y rutas no permitidas. Completa además una prueba manual desde un navegador externo con un correo nuevo y controlado. B-08 permanece abierto hasta obtener esa evidencia de click-through real.
+
+**Orden obligatorio:** primero configura y valida el origen local de Nginx y la ruta de Cloudflare; después fusiona y despliega el código BUSINESS que sirve las páginas; finalmente ejecuta la verificación local/pública y la prueba manual de enlaces. No publiques 22080, 22081, 22100 ni 8088 en interfaces públicas.
+
 ## E2E manual de identidad y RF-101
 
 El recorrido manual registra una identidad real, entrega los mensajes de verificación y recuperación mediante el proveedor seleccionado y pide al operador introducir los tokens recibidos en un buzón controlado. Funciona con SMTP o Resend; no requiere una API de bandeja local. La guía está en [E2E manual de identidad, autenticación y RF-101](../../docs/manual-dev-core-identity-auth-e2e.md).

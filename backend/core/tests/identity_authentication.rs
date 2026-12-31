@@ -499,12 +499,30 @@ async fn totp_enrollment_mfa_challenge_recovery_code_and_disable_complete() {
         "an invalid TOTP factor must be rejected without consuming the challenge"
     );
 
+    let invalid_totp_challenge_code = secret.code_at_step(current_step + 10);
+    assert_eq!(
+        service
+            .verify_mfa_challenge(&challenge_token, &invalid_totp_challenge_code)
+            .await
+            .unwrap_err(),
+        ensambria_core::identity_authentication::service::AuthenticationError::InvalidMfaFactor,
+        "an invalid TOTP factor must be rejected without consuming the challenge"
+    );
+
     let totp_challenge_code = secret.code_at_step(current_step + 1);
     let mfa_session = service
         .verify_mfa_challenge(&challenge_token, &totp_challenge_code)
         .await
         .expect("valid TOTP code must complete the MFA challenge");
     assert_eq!(mfa_session.identity_id, identity_id);
+    assert_eq!(
+        service
+            .verify_mfa_challenge(&challenge_token, &totp_challenge_code)
+            .await
+            .unwrap_err(),
+        ensambria_core::identity_authentication::service::AuthenticationError::InvalidChallenge,
+        "a consumed MFA challenge must not create a second session"
+    );
     assert_eq!(
         service
             .verify_mfa_challenge(&challenge_token, &totp_challenge_code)
@@ -545,6 +563,69 @@ async fn totp_enrollment_mfa_challenge_recovery_code_and_disable_complete() {
         service.login(&email, password).await,
         Ok(LoginOutcome::Authenticated(_))
     ));
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn logging_out_one_session_does_not_revoke_other_sessions() {
+    let pool = test_pool().await;
+    let delivery = CapturingEmailDelivery::default();
+    let service = authentication_service(pool.clone(), delivery.clone());
+    let email = format!("{}@example.test", Uuid::now_v7());
+    let password = "correct horse battery staple";
+
+    service
+        .register(&email, Some("Session Isolation Test"), password)
+        .await
+        .expect("registration must complete");
+    let verification_token = delivery.token_from_latest_message("verify-email?token=");
+    let identity_id = service
+        .verify_email(&verification_token)
+        .await
+        .expect("identity must be verified");
+
+    let first_session = match service.login(&email, password).await {
+        Ok(LoginOutcome::Authenticated(session)) => session,
+        _ => panic!("verified identity must authenticate"),
+    };
+    let second_session = match service.login(&email, password).await {
+        Ok(LoginOutcome::Authenticated(session)) => session,
+        _ => panic!("a second independent session must be issued"),
+    };
+    assert_ne!(first_session.session_id, second_session.session_id);
+
+    service
+        .logout(&first_session.access_token)
+        .await
+        .expect("logout must revoke the selected session");
+
+    assert_eq!(
+        service
+            .authenticate_access_token(&first_session.access_token)
+            .await
+            .unwrap_err(),
+        ensambria_core::identity_authentication::service::AuthenticationError::InvalidAccessToken,
+        "the logged-out session must no longer authenticate"
+    );
+    assert_eq!(
+        service
+            .authenticate_access_token(&second_session.access_token)
+            .await
+            .expect("logging out one session must preserve the other"),
+        identity_id
+    );
+
+    service
+        .logout_all(&second_session.access_token)
+        .await
+        .expect("logout-all must still revoke every session for the identity");
+    assert!(
+        service
+            .authenticate_access_token(&second_session.access_token)
+            .await
+            .is_err(),
+        "logout-all must revoke the remaining session"
+    );
     pool.close().await;
 }
 

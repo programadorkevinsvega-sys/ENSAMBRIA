@@ -1,10 +1,10 @@
 # Evidencia DEV — E2E de autenticación BUSINESS HTTP
 
-**Fecha:** 2026-12-31 (America/Bogota).  
-**Entorno:** DEV, host `vm-ovh` (prompt `b3-16-2026-12-23-14-15`).  
-**Servicio BUSINESS:** `http://127.0.0.1:22100`.  
-**Dominio público de enlaces:** `https://auth-dev.vegtrixgroup.com`.  
-**Buzón controlado:** alias `programadorkevinsvega+ensambria-business-http-20261231-05@gmail.com`.  
+**Fecha:** 2026-12-31 (America/Bogota).
+**Entorno:** DEV, host `vm-ovh` (prompt `b3-16-2026-12-23-14-15`).
+**Servicio BUSINESS:** `http://127.0.0.1:22100`.
+**Dominio público de enlaces:** `https://auth-dev.vegtrixgroup.com`.
+**Buzón controlado:** alias `programadorkevinsvega+ensambria-business-http-20261231-05@gmail.com`.
 **Resultado:** `BUSINESS_HTTP_AUTH_E2E=passed`.
 
 ## Alcance y topología comprobada

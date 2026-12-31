@@ -32,6 +32,8 @@ fi
 public_ipv4="${ENSAMBRIA_AUTH_PUBLIC_IPV4:-$(curl -4fsS --max-time 8 https://api.ipify.org)}"     || fail "could not determine this VM's public IPv4 address"
 [[ "$public_ipv4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]     || fail "ENSAMBRIA_AUTH_PUBLIC_IPV4 is not a valid IPv4 address"
 dns_ipv4="$(getent ahostsv4 "$domain" | awk '{print $1}' | sort -u || true)"
+dns_ipv6="$(getent ahostsv6 "$domain" | awk '{print $1}' | sort -u || true)"
+[[ -z "$dns_ipv6" ]] || fail "$domain has AAAA records ($dns_ipv6); remove them until this VM has confirmed public IPv6 ingress"
 [[ -n "$dns_ipv4" ]] || fail "$domain does not resolve; create its DNS A record first"
 grep -Fxq "$public_ipv4" <<<"$dns_ipv4"     || fail "DNS A record must resolve to this VM ($public_ipv4); current answers: $dns_ipv4. Use DNS-only mode during certificate issuance."
 

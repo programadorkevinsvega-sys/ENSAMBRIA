@@ -975,6 +975,12 @@ checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
 name = "ensambria-architecture-e2e"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "ensambria-core-tenancy-contracts",
+ "ensambria-core-identity-auth-contracts",
+ "ensambria-business-runtime",
+ "ensambria-business",
+ "axum",
  "ensambria-core",
  "ensambria-platform",
  "ensambria-platform-contract",

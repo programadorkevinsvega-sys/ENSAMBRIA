@@ -63,25 +63,62 @@ Una primera ejecución del harness terminó antes del registro porque `urllib` u
 
 El harness se corrigió para enviar ese User-Agent únicamente en solicitudes al dominio público. La ejecución final completa pasó. No se cambiaron reglas de Cloudflare, Nginx, firewall ni servicios para resolver el 403; la evidencia solo establece la diferencia observada entre clientes/User-Agent, no atribuye una causa interna específica a Cloudflare.
 
-## Estado de los controles de B-08
+## Verificación de B-08 — completada en DEV
 
-| Control | Estado después de esta ejecución | Límite |
-| --- | --- | --- |
-| GET/POST públicos de verificación y recuperación | **VERIFICADO** | Se ejercitaron ambos GET y POST sobre el dominio público y con tokens válidos. |
-| `auth-links.js` accesible | **VERIFICADO** | HTTP 200; el contenido descargado incluye `history.replaceState`. |
-| Encabezados de seguridad de las dos páginas | **VERIFICADO** | Se inspeccionaron las respuestas reales del dominio público. |
-| GET no consume el token | **VERIFICADO** | El POST posterior tuvo éxito con el token entregado inicialmente al GET. |
-| Rechazo de rutas no autorizadas | **PENDIENTE** | Falta probar respuestas negativas reproducibles, local y públicamente, incluidas rutas sensibles/no allowlisted. |
-| Rate limiting efectivo (HTTP 429) | **PENDIENTE** | No se ejecutó una prueba de carga controlada que demuestre el umbral y la respuesta 429 por IP de visitante. |
-| Limpieza efectiva del token en barra de direcciones e historial | **PENDIENTE** | Se comprobó que el JS servido contiene `history.replaceState`, pero no se observó su ejecución en un navegador real ni el estado posterior de URL/historial. |
+El 2026-12-31 se completaron en `vm-ovh` las tres comprobaciones que estaban pendientes. Los resultados siguientes fueron observados por el operador en la configuración DEV activa y en el navegador Brave.
+
+### Rechazo de rutas y métodos no autorizados
+
+`nginx -t` terminó correctamente. La inspección de `nginx -T` confirmó el vhost `auth-dev.vegtrixgroup.com` escuchando en `127.0.0.1:8088`, la confianza de `CF-Connecting-IP` desde los proxies loopback, las zonas de límites y `limit_req_status 429`.
+
+| Solicitud | Origen local | Dominio público |
+| --- | ---: | ---: |
+| `GET /.env` | 404 | 404 |
+| `GET /.git/config` | 404 | 404 |
+| `GET /v1/auth/login` | 404 | 404 |
+| `GET /v1/auth/recovery` | 404 | 404 |
+| `GET /admin` | 404 | 404 |
+| `GET /auth-links.js/extra` | 404 | 404 |
+| `PUT /verify-email` | 403 | 403 |
+| `POST /auth-links.js` | 403 | 403 |
+
+Las respuestas públicas y locales coinciden con la allowlist: el API `/v1/auth/*` no se publicó y las páginas/recurso mantienen únicamente sus métodos permitidos.
+
+### Rate limiting HTTP 429
+
+Se enviaron cuatro POST consecutivos a `https://auth-dev.vegtrixgroup.com/verify-email`, con cuerpo URL-encoded `token=x`. Ese valor no satisface el formato de token de 64 caracteres hexadecimales, por lo que la aplicación lo rechaza antes de invocar la operación de verificación.
+
+| Intento | Respuesta |
+| ---: | ---: |
+| 1 | HTTP 400 |
+| 2 | HTTP 400 |
+| 3 | HTTP 400 |
+| 4 | HTTP 429 |
+
+Después de la ráfaga, `GET /auth-links.js` respondió HTTP 200. El límite se aplicó sin impedir la descarga del recurso GET permitido.
+
+### Limpieza del token en navegador e historial
+
+Se utilizó únicamente un token ficticio de 64 ceros; no se utilizaron tokens reales ni se envió ningún formulario.
+
+| Página probada | Página y `auth-links.js` | URL después de cargar | Historial Atrás/Adelante |
+| --- | --- | --- | --- |
+| `/verify-email?token=<64 ceros>` | Página HTTP 200; script HTTP 200 | `/verify-email`, sin query | El token no reapareció |
+| `/reset-password?token=<64 ceros>` | Script HTTP 200; página cargó y limpió la URL | `/reset-password`, sin query | El token no reapareció |
+
+El operador confirmó que, después de navegar con Atrás y Adelante en ambas páginas, el parámetro `token` no volvió a aparecer. La respuesta de `auth-links.js` contenía el código que invoca `history.replaceState(null, '', url.pathname)`.
+
+La CSP se mantuvo estricta (`script-src 'self'`); no se añadió `unsafe-inline`. Brave mostró avisos por un intento de script inline bloqueado y por el beacon externo de Cloudflare Insights, también bloqueado por CSP. La evidencia no identifica el origen del intento inline. Estos avisos no impidieron que el recurso first-party `/auth-links.js` se descargara con HTTP 200 ni que la URL quedara limpia.
+
+**Resultado B-08:** las tres pruebas pendientes se completaron y pasaron en DEV el 2026-12-31. Esto resuelve B-08 en el alcance de rutas/métodos, rate limiting y limpieza URL/historial; no equivale a verificar todos los componentes del criterio `F1.2-AUTH-C9` ni a aceptar Fase 1.2.
 
 ## Limitaciones y no-claims
 
-Esta ejecución no verifica MFA, toda la matriz de tenancy/RLS/RBAC, autorización de negocio por tenant/sucursal, ni la aceptación integral de Fase 1.2. Tampoco ejecutó las tres pruebas pendientes de B-08 enumeradas arriba, pruebas reales de SMTP STARTTLS, reintentos transitorios del proveedor ni auditoría integral de no exposición de secretos/logs.
+Estas ejecuciones no verifican MFA, toda la matriz de tenancy/RLS/RBAC, autorización de negocio por tenant/sucursal, ni la aceptación integral de Fase 1.2. Tampoco prueban SMTP STARTTLS, reintentos transitorios del proveedor ni la auditoría integral de no exposición de secretos/logs.
 
 La API `/v1/auth/*` fue probada por loopback y no a través de Cloudflare; esto coincide con el diseño de exposición del vhost. No se probó que esas rutas deban ser públicas.
 
-No se afirma cierre de B-08, verificación total de `F1.2-AUTH-C9`, cierre de Fase 1.2 ni aceptación de Fase 1. La matriz integral C4 y los bloqueos indicados continúan vigentes.
+B-08 queda resuelto en el alcance de las tres pruebas descritas arriba. No se afirma verificación total de `F1.2-AUTH-C9`, cierre de Fase 1.2 ni aceptación de Fase 1. La matriz integral C4 y los bloqueos de correo indicados continúan vigentes.
 
 ## Salida final observada
 

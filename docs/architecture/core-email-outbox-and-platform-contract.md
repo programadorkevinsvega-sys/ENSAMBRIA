@@ -4,6 +4,8 @@
 
 The production composition factory is `identity_authentication::production::authentication_service_from_env(pool)`. It constructs `AuthenticationService<OutboxEmailDelivery>`; production authentication must not instantiate the service with direct SMTP. The service persists verification and recovery tokens as hashes in CORE and enqueues the corresponding message in `core.email_outbox`.
 
+Registration and verification-resend operations emit structured, privacy-safe CORE events after their decision/transaction: an enqueue success, an enqueue rollback, or a suppressed response reason (`identity_already_exists`, `no_pending_identity`, `token_not_issued`). These events must never include recipient addresses, token values, message bodies, or identity identifiers. The public registration/resend responses remain non-enumerating; HTTP 202 does not imply that a new Outbox row was created. A duplicate registration does not create another identity or another verification message, and a verified identity does not receive a new verification token.
+
 Required authentication secrets/configuration are injected into the API process by the deployment secret manager:
 
 - `CORE_MFA_ENCRYPTION_KEY_VERSION`

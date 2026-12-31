@@ -49,7 +49,7 @@ El runner de esta E2E consume directamente los tokens y verifica el flujo de bac
 
 - `GET /verify-email?token=...` muestra una confirmación explícita y no consume el token hasta que el usuario pulsa el botón.
 - `GET /reset-password?token=...` presenta el formulario de nueva contraseña; el POST completa la recuperación mediante el contrato CORE.
-- Las páginas no cargan scripts ni recursos de terceros, prohíben framing, no se cachean y usan `Referrer-Policy: no-referrer`. El vhost Nginx solo permite esas dos rutas y desactiva el access log para no persistir los query strings.
+- Las páginas cargan solo el script first-party `/auth-links.js` para retirar el token de la barra de direcciones e historial; no cargan recursos de terceros, prohíben framing, no se cachean y usan `Referrer-Policy: no-referrer`. El vhost Nginx solo permite esas dos rutas y desactiva el access log para no persistir los query strings.
 
 La comprobación de la VM se ejecuta con `scripts/dev/verify-auth-dev-domain.sh`. Después debe hacerse una prueba manual externa usando un correo nuevo y controlado. No uses los tokens históricos de la E2E anterior.
 

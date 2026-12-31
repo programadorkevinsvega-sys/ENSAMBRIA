@@ -121,7 +121,7 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn("return 404;", self.auth_nginx)
         self.assertIn("auth-dev.vegtrixgroup.com", self.auth_domain_setup)
         self.assertIn("certbot.timer", self.auth_domain_setup)
-        self.assertIn("Cache-Control: no-store", self.auth_domain_verify)
+        self.assertIn("cache-control: no-store", self.auth_domain_verify)
         for script in (
             self.root / "scripts/dev/configure-auth-dev-domain.sh",
             self.root / "scripts/dev/verify-auth-dev-domain.sh",

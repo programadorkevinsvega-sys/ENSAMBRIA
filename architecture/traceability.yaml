@@ -297,3 +297,20 @@ traces:
       - controlled provider acceptance run recorded with selected provider and exact deployment SHA
     evidence: "DEV E2E on 2026-12-30 confirms real Resend delivery of verification and recovery messages to an external controlled mailbox; see docs/evidencia-dev-identidad-rf101-2026-12-30.md. Still pending: controlled transient failure/retry exercise, Outbox state inspection, explicit secret/log non-disclosure review, SMTP STARTTLS acceptance and browser click-through (B-08)."
     status: pending
+  - id: F1.2-EMAIL-C9
+    requirement: Privacy-safe operational diagnosis for registration and verification resend without changing the public account-enumeration contract
+    owner: CORE
+    cases:
+      - duplicate registration remains indistinguishable to callers and does not create another identity or Outbox message
+      - verification resend for an already verified or nonexistent identity remains a generic no-op and does not enqueue mail
+      - structured logs distinguish successful enqueue, duplicate registration suppression, missing pending identity, token issuance suppression and transaction rollback
+      - diagnostic events never include recipient addresses, tokens, message bodies or identity identifiers
+      - manual DEV E2E explicitly requires a mailbox not already registered in the target DEV database
+    tests:
+      - backend/core/tests/authentication_outbox.rs duplicate registration and resend-after-verification assertions
+      - backend/core/src/bin/core-identity-auth-dev-e2e.rs unique controlled mailbox guidance
+      - cargo fmt --all -- --check
+      - cargo test --locked -p ensambria-core --test authentication_outbox
+      - cargo test --locked -p ensambria-core-identity-auth
+    evidence: "Implementation is on branch fix/dev-auth-verification-observability-20261231 and awaits PR CI and integration. Preserve generic public responses; operational logs provide reason codes without PII."
+    status: pending

@@ -90,7 +90,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .into());
     }
 
-    let email = read_line("Real controlled mailbox address for this DEV test: ")?;
+    println!(
+        "Use a real controlled mailbox that has not already been registered in this DEV database."
+    );
+    println!(
+        "A previously verified identity will not receive another verification link; use a fresh Gmail plus-address for a repeat test."
+    );
+    let email = read_line("New, unused controlled mailbox address for this DEV test: ")?;
     if !is_valid_email_address(&email) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

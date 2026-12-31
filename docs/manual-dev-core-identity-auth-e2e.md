@@ -22,6 +22,8 @@ El mismo recorrido se ejecuta con `EMAIL_PROVIDER=smtp` o `EMAIL_PROVIDER=resend
 - Para SMTP, `core-email-smtp.env` contiene los datos de un relay externo y el remitente está autorizado por el proveedor. No se acepta un host loopback ni la excepción STARTTLS deshabilitada.
 - Para Resend, `core-email-resend.json` contiene una sending API key real y un remitente verificado.
 - El buzón utilizado está bajo control del operador y puede recibir correos del remitente seleccionado.
+- Para una E2E de registro, usa una dirección que todavía no exista en este entorno DEV. Un alias nuevo de Gmail con `+tag` permite reutilizar el buzón sin reutilizar la identidad.
+- El registro de una dirección ya existente mantiene una respuesta genérica para evitar enumeración y no crea otra identidad ni otra fila Outbox. Una identidad ya verificada no recibe un segundo enlace de verificación; para probar recuperación usa el flujo de recuperación.
 - No se cambia de proveedor mientras existan mensajes Outbox pendientes asignados al proveedor anterior.
 - La verificación read-only `ENSAMBRIA development verify` pasa para el despliegue actual.
 
@@ -40,6 +42,8 @@ ssh -tt ubuntu@vm-ovh \
 El doble gate impide ejecuciones accidentales. El runner solicita una dirección de correo real y controlada. Después del registro, abre el mensaje de verificación y pega únicamente el valor de 64 caracteres hexadecimales que aparece en el parámetro `verify-email?token=`. El token se introduce sin eco en la terminal. Después de solicitar recuperación, repite el proceso con el token de `reset-password?token=`.
 
 No pegues el enlace completo ni compartas los tokens en el chat o en logs. Los tokens no se imprimen. Las contraseñas usadas por el runner se generan con aleatoriedad criptográfica, permanecen en memoria y tampoco se imprimen.
+
+CORE conserva la respuesta genérica ante registros duplicados y reenvíos para no revelar si una dirección existe o está verificada. Los logs operativos distinguen los casos de correo suprimido (`identity_already_exists`, `no_pending_identity`, `token_not_issued`) de los casos encolados, sin registrar destinatarios, tokens ni contenido.
 
 El binario de identidad se ejecuta como `ensambria-core-dev` en una unidad transitoria de systemd con PTY. Al completarse, imprime `identity_id`; el wrapper solicita al operador que introduzca ese UUID para ejecutar el tramo RF-101 con la misma identidad.
 

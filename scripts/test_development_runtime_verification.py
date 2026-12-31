@@ -92,6 +92,24 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('.route("/health/ready", get(readiness))', self.business_http)
         self.assertIn("readiness_pool: business_pool.clone()", (self.root / "backend/business-runtime/src/main.rs").read_text(encoding="utf-8"))
 
+    def test_verifier_uses_shell_builtin_for_e2e_runner_executability(self):
+        self.assertIn(
+            "sudo -n -u ensambria-core-dev /bin/sh -c 'test -x \"$1\"' sh \"$binary_path\"",
+            self.verifier_source,
+        )
+        for binary in (
+            "core-identity-auth-dev-e2e",
+            "core-tenant-onboarding-e2e",
+        ):
+            self.assertIn(
+                f'verify_executable_as_core_dev "$current_link/{binary}"',
+                self.verifier_source,
+            )
+        self.assertNotIn(
+            "sudo -n -u ensambria-core-dev test -x",
+            self.verifier_source,
+        )
+
     def test_main_push_gate_initializes_and_publishes_migration_classification(self):
         push_gate = self.quality_workflow.split("  main-push-gate:", 1)[1]
         self.assertIn("backend_migrations_changed=false", push_gate)

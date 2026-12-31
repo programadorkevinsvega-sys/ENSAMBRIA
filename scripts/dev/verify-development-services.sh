@@ -9,6 +9,11 @@ fail() {
     exit 1
 }
 
+verify_executable_as_core_dev() {
+    local binary_path=$1
+    sudo -n -u ensambria-core-dev /bin/sh -c 'test -x "$1"' sh "$binary_path"
+}
+
 [[ -L "$current_link" ]] || fail "current release symlink is missing: $current_link"
 release_path="$(readlink -f "$current_link")"
 [[ -d "$release_path" ]] || fail "current release target is missing"
@@ -28,9 +33,9 @@ done
 
 sudo -n -u ensambria-core-dev \
     "$current_link/core" --healthcheck 127.0.0.1:22080
-sudo -n -u ensambria-core-dev test -x "$current_link/core-identity-auth-dev-e2e" \
+verify_executable_as_core_dev "$current_link/core-identity-auth-dev-e2e" \
     || fail "CORE development identity E2E runner is missing or not executable"
-sudo -n -u ensambria-core-dev test -x "$current_link/core-tenant-onboarding-e2e" \
+verify_executable_as_core_dev "$current_link/core-tenant-onboarding-e2e" \
     || fail "CORE development tenant-owner E2E runner is missing or not executable"
 printf 'core.grpc_health=serving\n'
 printf 'core.identity_auth_e2e_runner=available\n'

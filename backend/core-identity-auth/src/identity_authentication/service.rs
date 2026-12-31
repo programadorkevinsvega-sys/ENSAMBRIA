@@ -384,6 +384,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
                 .rollback()
                 .await
                 .map_err(|_| AuthenticationError::Storage)?;
+            tracing::info!(
+                event = "auth.verification_email_suppressed",
+                component = "backend-core-identity-auth",
+                operation = "identity.register",
+                result = "accepted_without_enqueue",
+                reason = "identity_already_exists"
+            );
             return Ok(());
         }
 
@@ -423,7 +430,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
                 ),
             },
         ).await.is_err() {
-            tracing::warn!(event = "auth.verification_email_enqueue_failed");
+            tracing::warn!(
+                event = "auth.verification_email_enqueue_failed",
+                component = "backend-core-identity-auth",
+                operation = "verification.enqueue",
+                source = "registration",
+                result = "transaction_rolled_back"
+            );
             transaction
                 .rollback()
                 .await
@@ -434,6 +447,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
             .commit()
             .await
             .map_err(|_| AuthenticationError::Storage)?;
+        tracing::info!(
+            event = "auth.verification_email_enqueued",
+            component = "backend-core-identity-auth",
+            operation = "verification.enqueue",
+            source = "registration",
+            result = "success"
+        );
         self.record_audit(
             Some(identity_id),
             "auth.identity.registration_requested",
@@ -461,6 +481,17 @@ impl<D: EmailDelivery> AuthenticationService<D> {
         .await
         .map_err(|_| AuthenticationError::Storage)?;
         let Some(identity_id) = pending else {
+            transaction
+                .rollback()
+                .await
+                .map_err(|_| AuthenticationError::Storage)?;
+            tracing::info!(
+                event = "auth.verification_resend_suppressed",
+                component = "backend-core-identity-auth",
+                operation = "verification.resend",
+                result = "accepted_without_enqueue",
+                reason = "no_pending_identity"
+            );
             return Ok(());
         };
         let (token, token_hash) =
@@ -479,6 +510,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
                 .rollback()
                 .await
                 .map_err(|_| AuthenticationError::Storage)?;
+            tracing::info!(
+                event = "auth.verification_resend_suppressed",
+                component = "backend-core-identity-auth",
+                operation = "verification.resend",
+                result = "accepted_without_enqueue",
+                reason = "token_not_issued"
+            );
             return Ok(());
         }
         let link = format!(
@@ -496,7 +534,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
                 ),
             },
         ).await.is_err() {
-            tracing::warn!(event = "auth.verification_email_enqueue_failed");
+            tracing::warn!(
+                event = "auth.verification_email_enqueue_failed",
+                component = "backend-core-identity-auth",
+                operation = "verification.enqueue",
+                source = "resend",
+                result = "transaction_rolled_back"
+            );
             transaction
                 .rollback()
                 .await
@@ -507,6 +551,13 @@ impl<D: EmailDelivery> AuthenticationService<D> {
             .commit()
             .await
             .map_err(|_| AuthenticationError::Storage)?;
+        tracing::info!(
+            event = "auth.verification_email_enqueued",
+            component = "backend-core-identity-auth",
+            operation = "verification.enqueue",
+            source = "resend",
+            result = "success"
+        );
         self.record_audit(
             Some(identity_id),
             "auth.identity.verification_resent",

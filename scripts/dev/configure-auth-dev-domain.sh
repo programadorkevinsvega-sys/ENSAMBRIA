@@ -72,7 +72,8 @@ nginx -t || fail "the existing Nginx configuration is not valid"
 [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled ]] \
     || fail "expected Nginx sites-available/sites-enabled directories are missing"
 [[ -d /etc/nginx/conf.d ]] || fail "Nginx conf.d directory is missing"
-nginx -T 2>&1 | grep -Fq 'include /etc/nginx/conf.d/*.conf;' \
+nginx_dump="$(nginx -T 2>&1)" || fail "could not read the active Nginx configuration"
+grep -Fq 'include /etc/nginx/conf.d/*.conf;' <<<"$nginx_dump" \
     || fail "Nginx does not include /etc/nginx/conf.d/*.conf"
 
 grep -Fq 'listen 127.0.0.1:8088;' "$template_path" \
@@ -103,7 +104,7 @@ if [[ -e $site_available ]]; then
         || fail "$site_available exists but is not a regular file"
 fi
 
-existing_host_count="$(nginx -T 2>/dev/null | grep -Fc "server_name $domain;" || true)"
+existing_host_count="$(grep -Fc "server_name $domain;" <<<"$nginx_dump" || true)"
 if [[ -e $site_available ]]; then
     (( existing_host_count <= 1 )) || fail "$domain is configured in more than one Nginx server block"
 else

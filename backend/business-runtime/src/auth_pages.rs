@@ -144,7 +144,7 @@ async fn reset_password_submit(
 async fn auth_links_script() -> Response {
     let mut response = (
         StatusCode::OK,
-        "(() => {\\n  const url = new URL(window.location.href);\\n  if (url.searchParams.has('token')) {\\n    url.search = '';\\n    window.history.replaceState(null, '', url.pathname);\\n  }\\n})();\\n",
+        "(() => {\n  const url = new URL(window.location.href);\\n  if (url.searchParams.has('token')) {\\n    url.search = '';\\n    window.history.replaceState(null, '', url.pathname);\\n  }\\n})();\\n",
     )
         .into_response();
     response.headers_mut().insert(

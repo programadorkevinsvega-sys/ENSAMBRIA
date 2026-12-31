@@ -90,6 +90,7 @@ done"""
         self.assertIn("access_log off;", nginx)
         self.assertIn("location = /verify-email", nginx)
         self.assertIn("location = /reset-password", nginx)
+        self.assertIn("location = /auth-links.js", nginx)
         self.assertIn("location / {", nginx)
         self.assertIn("return 404;", nginx)
         self.assertIn("proxy_pass http://127.0.0.1:22100;", nginx)

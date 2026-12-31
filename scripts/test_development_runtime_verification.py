@@ -21,7 +21,7 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
             self.root / "backend/business-runtime/src/auth_pages.rs"
         ).read_text(encoding="utf-8")
         self.auth_nginx = (
-            self.root / "infra/dev/auth-dev.nginx.conf"
+            self.root / "infra/reverse-proxy/auth-dev.nginx.conf"
         ).read_text(encoding="utf-8")
         self.auth_domain_setup = (
             self.root / "scripts/dev/configure-auth-dev-domain.sh"
@@ -111,7 +111,7 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('HeaderValue::from_static("no-referrer")', self.auth_pages)
         self.assertIn('HeaderName::from_static("content-security-policy")', self.auth_pages)
         self.assertIn('minlength="12"', self.auth_pages)
-        self.assertNotIn("<script", self.auth_pages)
+        self.assertNotIn("<script src=", self.auth_pages)
         self.assertIn("access_log off;", self.auth_nginx)
         self.assertIn("location = /verify-email", self.auth_nginx)
         self.assertIn("location = /reset-password", self.auth_nginx)

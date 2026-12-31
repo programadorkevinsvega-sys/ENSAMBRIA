@@ -233,7 +233,7 @@ traces:
     evidence: "2026-12-30 DEV E2E passed with EMAIL_PROVIDER=resend; DEV_IDENTITY_AUTH_E2E=passed; RF101_OWNER_BOOTSTRAP=passed; DEV_IDENTITY_AND_RF101_E2E=passed. Active deployed release f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f (release path /opt/apps/ensambria-dev/releases/f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f-52702785037-2); deploy run 52702936162 PASS; host verify run 52878831902 PASS and confirmed that active release. Creator identity 01a2c9c3-53a0-7027-9ee9-fd2b95a3db40; tenant 01a2c9c9-8d61-74eb-bedf-cceb6b40008f; Outbox event 01a2c9c9-8d61-74eb-bedf-ccee7bdf1440; product 01a28854-224f-73e6-9638-9c3ccd7a3ec8. Browser click-through is not part of this pass and remains B-08."
     status: verified
   - id: F1.2-AUTH-C9
-    requirement: PRD RF-101 and identity recovery flow; external email action links use a dedicated HTTPS DEV hostname without publishing backend listeners
+    requirement: PRD RF-09 and RF-12 plus requerimiento §2.1; secure public HTTPS email action links without publishing backend listeners
     owner: BUSINESS, CORE and operations
     cases:
       - GET /verify-email validates link shape and renders a confirmation form without consuming the token

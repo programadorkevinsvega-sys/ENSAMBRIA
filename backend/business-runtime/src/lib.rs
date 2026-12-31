@@ -1,2 +1,2 @@
-pub mod auth_pages;
+mod auth_pages;
 pub mod http;

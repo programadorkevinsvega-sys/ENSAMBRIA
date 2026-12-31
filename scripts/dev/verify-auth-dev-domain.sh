@@ -18,6 +18,10 @@ systemctl is-active --quiet nginx || fail "Nginx is not active"
 nginx -t >/dev/null || fail "Nginx configuration is invalid"
 curl --fail --silent --show-error --max-time 5 http://127.0.0.1:22100/health/ready     | grep -Fqx '{"status":"ok"}' || fail "BUSINESS readiness is not healthy"
 
+script_code="$(curl --resolve "$domain:443:$origin" --silent --show-error --output - --max-time 10 "https://$domain/auth-links.js")" \
+    || fail "could not load the first-party token cleanup script"
+grep -Fq 'history.replaceState' <<<"$script_code" || fail "browser token cleanup script is missing"
+
 for path in "/verify-email?token=$dummy_token" "/reset-password?token=$dummy_token"; do
     code="$(curl --resolve "$domain:443:$origin" --silent --show-error --output /dev/null \
         --write-out '%{http_code}' --max-time 10 "https://$domain$path")"         || fail "HTTPS request failed for $path"
@@ -40,7 +44,7 @@ other_route="$(curl --resolve "$domain:443:$origin" --silent --show-error --outp
 printf 'ENSAMBRIA_AUTH_DEV_DOMAIN_VERIFICATION=passed\n'
 printf 'domain=https://%s\n' "$domain"
 printf 'verify_email_page=200\n'
-printf 'reset_password_page=200\n'
+printf 'reset_password_page=200\n'\nprintf 'auth_links_script=200\\n'
 printf 'cache_referrer_csp_headers=present\n'
 printf 'non_allowlisted_routes=404\n'
 printf 'origin_tested=%s\n' "$origin"

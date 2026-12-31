@@ -72,6 +72,29 @@ done"""
         self.assertIn('[[ "$email_provider" == smtp || "$email_provider" == resend ]]', e2e_script)
         self.assertNotIn('[[ "$email_provider" == smtp ]] || fail', e2e_script)
 
+    def test_core_email_links_use_public_https_domain_without_publishing_internal_ports(self):
+        self.assertIn(
+            "CORE_PUBLIC_BASE_URL=https://auth-dev.vegtrixgroup.com",
+            self.script_source,
+        )
+        self.assertIn("CORE_HEALTH_LISTEN_ADDRESS=127.0.0.1:22080", self.script_source)
+        self.assertIn("CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081", self.script_source)
+
+    def test_auth_domain_setup_requires_dns_tls_and_token_safe_nginx_logging(self):
+        setup = (self.repository_root / "scripts/dev/configure-auth-dev-domain.sh").read_text(encoding="utf-8")
+        nginx = (self.repository_root / "infra/dev/auth-dev.nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("auth-dev.vegtrixgroup.com", setup)
+        self.assertIn("getent ahostsv4", setup)
+        self.assertIn("certbot certonly --webroot", setup)
+        self.assertIn("systemctl enable --now certbot.timer", setup)
+        self.assertIn("access_log off;", nginx)
+        self.assertIn("location = /verify-email", nginx)
+        self.assertIn("location = /reset-password", nginx)
+        self.assertIn("location / {", nginx)
+        self.assertIn("return 404;", nginx)
+        self.assertIn("proxy_pass http://127.0.0.1:22100;", nginx)
+        self.assertNotIn("proxy_pass http://127.0.0.1:22080", nginx)
+
     def test_rollback_disables_worker_when_previous_release_does_not_contain_it(self):
         self.assertIn('if [[ -x "$previous_release/core-email-worker" ]]; then', self.script_source)
         self.assertIn(

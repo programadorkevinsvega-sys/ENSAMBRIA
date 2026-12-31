@@ -255,7 +255,7 @@ traces:
       - infra/reverse-proxy/ensambria-auth-dev-limits.conf
       - scripts/dev/configure-auth-dev-domain.sh
       - scripts/dev/verify-auth-dev-domain.sh
-    evidence: "Implementation added in branch feat/dev-public-auth-domain-clean-20261230: BUSINESS GET/POST pages and /auth-links.js, CORE_PUBLIC_BASE_URL=https://auth-dev.vegtrixgroup.com in the DEV deploy script, loopback-only Nginx origin, Cloudflare Tunnel limits configuration, transactional Nginx installer and local/public route verifier. On 2026-12-31, cloudflared was active, nginx -t passed and /.env returned 404 locally and publicly. The active BUSINESS release still returned 404 for all three auth routes; the PR must be deployed before route verification and external click-through. No direct public DNS A record, Certbot, ACME or inbound 80/443 is required; do not mark verified until the live app and browser flow pass."
+    evidence: "PR #116 and follow-up changes are integrated in main. On 2026-12-31 the operator reported that the public verification and password-reset browser actions completed after deployment of main SHA 2dfebc2038fefa6f2b5dcb01a12af2be5a37f01b. Development deploy run 52909725664 succeeded; verify run 52910342743 confirmed CORE, BUSINESS and PLATFORM processes/listener only and did not exercise auth routes or HTTP security controls. Still required for verification: reproducible local/public GET and POST checks, token removal via auth-links.js, response headers, allowlist, rate limits and negative route checks. Keep status implemented, not verified."
     status: implemented
   - id: F1.2-EMAIL-C7
     requirement: PRD RF-09 and RF-12; CORE Outbox delivery supports generic SMTP STARTTLS or Resend Email API selected explicitly by EMAIL_PROVIDER
@@ -295,7 +295,7 @@ traces:
       - scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh for interactive registration, verification, recovery and RF-101 using the selected real provider
       - scripts/test_development_runtime_verification.py and scripts/test_development_deployment_bootstrap.py for provider configuration, persistence and no-local-sink contracts
       - controlled provider acceptance run recorded with selected provider and exact deployment SHA
-    evidence: "DEV E2E on 2026-12-30 confirms real Resend delivery of verification and recovery messages to an external controlled mailbox; see docs/evidencia-dev-identidad-rf101-2026-12-30.md. Still pending: controlled transient failure/retry exercise, Outbox state inspection, explicit secret/log non-disclosure review, SMTP STARTTLS acceptance and browser click-through (B-08)."
+    evidence: "Operator-reported DEV test on 2026-12-31: verification and recovery messages were delivered by Resend to a controlled mailbox; both Outbox rows were sent with attempts=1 and result=known, and Resend reported delivered. The public verification and password-reset actions were also reported successful. This is partial manual evidence, not full criterion acceptance. Pending: controlled transient failure/retry, reproducible secret/log non-disclosure review and real SMTP STARTTLS mailbox acceptance."
     status: pending
   - id: F1.2-EMAIL-C9
     requirement: Privacy-safe operational diagnosis for registration and verification resend without changing the public account-enumeration contract
@@ -312,5 +312,5 @@ traces:
       - cargo fmt --all -- --check
       - cargo test --locked -p ensambria-core --test authentication_outbox
       - cargo test --locked -p ensambria-core-identity-auth
-    evidence: "Implementation is on branch fix/dev-auth-verification-observability-20261231 and awaits PR CI and integration. Preserve generic public responses; operational logs provide reason codes without PII."
-    status: pending
+    evidence: "Integrated by PR #118 into main SHA 2dfebc2038fefa6f2b5dcb01a12af2be5a37f01b. Exact PR head a9ffb20069a6541c9cef9fc83caa6c64b025c8c0 passed all applicable Repository quality jobs in run 52908653547, including Rust workspace, PostgreSQL, Redis HA, Protobuf, NATS JetStream HA, deployment contract, documentation and dependency security. The merged change adds privacy-safe operational reason events and regression coverage for duplicate registration and suppressed resend while preserving generic public responses. This establishes implementation/integration and CI, not phase acceptance or a separate full privacy audit."
+    status: implemented

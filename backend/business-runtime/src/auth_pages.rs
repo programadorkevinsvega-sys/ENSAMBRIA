@@ -180,11 +180,11 @@ fn page(status: StatusCode, document: String) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderName::from_static("x-content-type-options"),
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(
-        header::X_FRAME_OPTIONS,
+        HeaderName::from_static("x-frame-options"),
         HeaderValue::from_static("DENY"),
     );
     headers.insert(

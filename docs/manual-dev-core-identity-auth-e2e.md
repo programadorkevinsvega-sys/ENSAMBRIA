@@ -45,13 +45,16 @@ El binario de identidad se ejecuta como `ensambria-core-dev` en una unidad trans
 
 ## Apertura de enlaces desde navegador
 
-El runner de esta E2E consume directamente los tokens y verifica el flujo de backend; esa prueba no demuestra por sí sola que el enlace del correo abra una página web. Para verificar el click-through, el subdominio `https://auth-dev.vegtrixgroup.com` debe estar provisionado conforme a [infra/dev/README.md](../infra/dev/README.md#dominio-https-para-enlaces-de-autenticacion-dev), y el release que contiene las páginas BUSINESS debe estar desplegado.
+El runner de esta E2E consume directamente los tokens y verifica el flujo de backend; esa prueba no demuestra por sí sola que el enlace del correo abra una página web. Para verificar el click-through, el release que contiene las páginas BUSINESS debe estar desplegado y el hostname `https://auth-dev.vegtrixgroup.com` debe seguir la topología Cloudflare Tunnel descrita en [infra/dev/README.md](../infra/dev/README.md#dominio-https-para-enlaces-de-autenticacion-dev).
 
+- Cloudflare termina TLS público y el túnel saliente `cloudflared` llega a Nginx por `http://127.0.0.1:8088`.
+- Nginx solo escucha en loopback y reenvía las rutas exactas a BUSINESS en `127.0.0.1:22100`; no se publican puertos del backend ni se requiere Certbot o un certificado local.
 - `GET /verify-email?token=...` muestra una confirmación explícita y no consume el token hasta que el usuario pulsa el botón.
 - `GET /reset-password?token=...` presenta el formulario de nueva contraseña; el POST completa la recuperación mediante el contrato CORE.
-- Las páginas cargan solo el script first-party `/auth-links.js` para retirar el token de la barra de direcciones e historial; no cargan recursos de terceros, prohíben framing, no se cachean y usan `Referrer-Policy: no-referrer`. El vhost Nginx solo permite esas dos rutas y desactiva el access log para no persistir los query strings.
+- Las páginas cargan solo el script first-party `/auth-links.js` para retirar el token de la barra de direcciones e historial; no cargan recursos de terceros, prohíben framing, no se cachean y usan `Referrer-Policy: no-referrer`.
+- Nginx desactiva access logs para no persistir query strings, bloquea archivos ocultos y aplica rate limits por IP de visitante restaurada desde `CF-Connecting-IP`. Cloudflare debe omitir caché para todo el hostname.
 
-La comprobación de la VM se ejecuta con `scripts/dev/verify-auth-dev-domain.sh`. Después debe hacerse una prueba manual externa usando un correo nuevo y controlado. No uses los tokens históricos de la E2E anterior.
+La comprobación se ejecuta con `scripts/dev/verify-auth-dev-domain.sh`. Comprueba las tres rutas en el origen local y en el hostname público, además de headers y bloqueos 404. Después debe hacerse una prueba manual externa usando un correo nuevo y controlado. No uses los tokens históricos de la E2E anterior.
 
 ## Evidencia esperada
 

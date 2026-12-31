@@ -80,20 +80,28 @@ done"""
         self.assertIn("CORE_HEALTH_LISTEN_ADDRESS=127.0.0.1:22080", self.script_source)
         self.assertIn("CORE_GRPC_LISTEN_ADDRESS=127.0.0.1:22081", self.script_source)
 
-    def test_auth_domain_setup_requires_dns_tls_and_token_safe_nginx_logging(self):
+    def test_auth_domain_setup_uses_loopback_nginx_behind_cloudflare_tunnel(self):
         setup = (self.repository_root / "scripts/dev/configure-auth-dev-domain.sh").read_text(encoding="utf-8")
         nginx = (self.repository_root / "infra/reverse-proxy/auth-dev.nginx.conf").read_text(encoding="utf-8")
+        limits = (self.repository_root / "infra/reverse-proxy/ensambria-auth-dev-limits.conf").read_text(encoding="utf-8")
         self.assertIn("auth-dev.vegtrixgroup.com", setup)
-        self.assertIn("getent ahostsv4", setup)
-        self.assertIn("certbot certonly --webroot", setup)
-        self.assertIn("systemctl enable --now certbot.timer", setup)
+        self.assertIn("systemctl is-active --quiet cloudflared", setup)
+        self.assertIn("127.0.0.1:8088", setup)
         self.assertIn("access_log off;", nginx)
+        self.assertIn("listen 127.0.0.1:8088;", nginx)
         self.assertIn("location = /verify-email", nginx)
         self.assertIn("location = /reset-password", nginx)
         self.assertIn("location = /auth-links.js", nginx)
         self.assertIn("location / {", nginx)
         self.assertIn("return 404;", nginx)
         self.assertIn("proxy_pass http://127.0.0.1:22100;", nginx)
+        self.assertIn("real_ip_header CF-Connecting-IP;", limits)
+        self.assertIn("set_real_ip_from 127.0.0.1;", limits)
+        self.assertIn("limit_req_zone", limits)
+        self.assertNotIn("listen 80;", nginx)
+        self.assertNotIn("listen 443", nginx)
+        self.assertNotIn("certbot", setup.lower())
+        self.assertNotIn("ACME", setup)
         self.assertNotIn("proxy_pass http://127.0.0.1:22080", nginx)
 
     def test_rollback_disables_worker_when_previous_release_does_not_contain_it(self):

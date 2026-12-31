@@ -1,8 +1,8 @@
 # Evidencia DEV — identidad CORE y bootstrap RF-101
 
-**Fecha de ejecución:** 2026-12-30 (America/Bogota)  
-**Entorno:** desarrollo, host `vm-ovh`  
-**Proveedor real de correo:** Resend Email API (`EMAIL_PROVIDER=resend`)  
+**Fecha de ejecución:** 2026-12-30 (America/Bogota)
+**Entorno:** desarrollo, host `vm-ovh`
+**Proveedor real de correo:** Resend Email API (`EMAIL_PROVIDER=resend`)
 **Resultado global:** `DEV_IDENTITY_AND_RF101_E2E=passed`
 
 ## Identificación del código y despliegue

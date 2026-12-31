@@ -5,9 +5,8 @@ use axum::{
     extract::{Query, State},
     http::{HeaderName, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
 };
-use ensambria_core_identity_auth_contracts::AuthenticationFailure;
 use serde::Deserialize;
 
 use crate::http::{ApiState, authentication_error_status};

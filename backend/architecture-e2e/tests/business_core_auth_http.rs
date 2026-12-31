@@ -326,11 +326,11 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
     .expect("CORE authentication test service configuration must be valid");
 
     let email = format!("{}@example.test", Uuid::now_v7());
-    let initial_password = "Initial-Only-Password!2026";
+    let initial_password = format!("Initial+Only!{} 世界", Uuid::now_v7());
     let replacement_password = format!("Contraseña🔐+<>&=% 世界/{}", Uuid::now_v7());
 
     authentication
-        .register(&email, Some("BUSINESS CORE HTTP E2E"), initial_password)
+        .register(&email, Some("BUSINESS CORE HTTP E2E"), &initial_password)
         .await
         .expect("test identity must register");
     let verification_token = delivery.token_from_latest_message("verify-email?token=");

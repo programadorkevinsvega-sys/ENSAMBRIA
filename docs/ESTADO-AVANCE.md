@@ -30,7 +30,6 @@ Fuente operativa: [`ROADMAP.md`](../ROADMAP.md) y [registro de Fase 1](registro-
 | B-05 | Validación contractual de reventa Factus pendiente. | Facturación de establecimientos, Fase 7 |
 | B-08 | Los enlaces de verificación y recuperación enviados por correo no son navegables: `CORE_PUBLIC_BASE_URL` se genera como `http://127.0.0.1:22080`, puerto que en CORE solo sirve gRPC health. BUSINESS ofrece los endpoints POST de autenticación, pero faltan las páginas GET de destino. Publicar un subdominio DEV HTTPS, implementar las páginas `/verify-email` y `/reset-password`, dirigir sus POST al API BUSINESS y preservar la URL pública durante futuros despliegues. La E2E token-based de RF-101 no acredita este click-through. | Usabilidad web de identidad/recuperación y aceptación integral de 1.2 |
 
-
 ## Bloqueos resueltos
 
 | ID | Resolución | Evidencia |

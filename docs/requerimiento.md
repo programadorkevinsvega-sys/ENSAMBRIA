@@ -122,6 +122,7 @@ Debe incluir:
 - Usuarios.
 - Roles y permisos.
 - Recuperación de cuentas.
+- Los mensajes de verificación de correo y recuperación de contraseña deben dirigir al usuario a una superficie web HTTPS pública configurable por entorno. La apertura del enlace (GET) no consume el token: el usuario confirma la verificación o envía la nueva contraseña mediante una acción explícita (POST) hacia el backend CORE propietario. Los tokens de un solo uso no deben persistirse en caché ni quedar expuestos en logs o encabezados Referer; los listeners internos de los backends no se publican directamente.
 - MFA cuando corresponda.
 - Gestión de credenciales.
 - Auditoría de seguridad.

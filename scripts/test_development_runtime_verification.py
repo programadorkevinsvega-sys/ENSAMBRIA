@@ -111,7 +111,7 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('HeaderValue::from_static("no-referrer")', self.auth_pages)
         self.assertIn('HeaderName::from_static("content-security-policy")', self.auth_pages)
         self.assertIn('minlength="12"', self.auth_pages)
-        self.assertIn(r#"<script src="/auth-links.js" defer></script>"#, self.auth_pages)
+        self.assertIn('<script src="/auth-links.js" defer></script>', self.auth_pages)
         self.assertIn("history.replaceState", self.auth_pages)
         self.assertIn("access_log off;", self.auth_nginx)
         self.assertIn("location = /verify-email", self.auth_nginx)

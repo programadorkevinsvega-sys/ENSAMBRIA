@@ -23,6 +23,9 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.auth_nginx = (
             self.root / "infra/reverse-proxy/auth-dev.nginx.conf"
         ).read_text(encoding="utf-8")
+        self.auth_nginx_limits = (
+            self.root / "infra/reverse-proxy/ensambria-auth-dev-limits.conf"
+        ).read_text(encoding="utf-8")
         self.auth_domain_setup = (
             self.root / "scripts/dev/configure-auth-dev-domain.sh"
         ).read_text(encoding="utf-8")
@@ -105,8 +108,10 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn("readiness_pool: business_pool.clone()", (self.root / "backend/business-runtime/src/main.rs").read_text(encoding="utf-8"))
 
     def test_public_auth_domain_pages_are_token_safe_and_restricted(self):
-        self.assertIn('"/verify-email", get(verify_email_page).post(verify_email_submit)', self.auth_pages)
-        self.assertIn('"/reset-password", get(reset_password_page).post(reset_password_submit)', self.auth_pages)
+        self.assertIn('"/verify-email",', self.auth_pages)
+        self.assertIn('get(verify_email_page).post(verify_email_submit)', self.auth_pages)
+        self.assertIn('"/reset-password",', self.auth_pages)
+        self.assertIn('get(reset_password_page).post(reset_password_submit)', self.auth_pages)
         self.assertIn('HeaderValue::from_static("no-store, max-age=0")', self.auth_pages)
         self.assertIn('HeaderValue::from_static("no-referrer")', self.auth_pages)
         self.assertIn('HeaderName::from_static("content-security-policy")', self.auth_pages)
@@ -114,14 +119,23 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('<script src="/auth-links.js" defer></script>', self.auth_pages)
         self.assertIn("history.replaceState", self.auth_pages)
         self.assertIn("access_log off;", self.auth_nginx)
+        self.assertIn("listen 127.0.0.1:8088;", self.auth_nginx)
         self.assertIn("location = /verify-email", self.auth_nginx)
         self.assertIn("location = /reset-password", self.auth_nginx)
         self.assertIn("location = /auth-links.js", self.auth_nginx)
         self.assertIn("proxy_pass http://127.0.0.1:22100;", self.auth_nginx)
         self.assertIn("return 404;", self.auth_nginx)
-        self.assertIn("auth-dev.vegtrixgroup.com", self.auth_domain_setup)
-        self.assertIn("certbot.timer", self.auth_domain_setup)
-        self.assertIn("cache-control: no-store", self.auth_domain_verify)
+        self.assertIn("real_ip_header CF-Connecting-IP;", self.auth_nginx_limits)
+        self.assertIn("set_real_ip_from 127.0.0.1;", self.auth_nginx_limits)
+        self.assertIn("limit_req_zone", self.auth_nginx_limits)
+        self.assertIn("127.0.0.1:8088", self.auth_domain_setup)
+        self.assertIn("systemctl is-active --quiet cloudflared", self.auth_domain_setup)
+        self.assertNotIn("certbot", self.auth_domain_setup.lower())
+        self.assertNotIn("listen 443", self.auth_nginx)
+        self.assertIn("127.0.0.1:8088", self.auth_domain_verify)
+        self.assertIn("https://$domain", self.auth_domain_verify)
+        self.assertIn("cloudflared", self.auth_domain_verify)
+        self.assertIn("no-store", self.auth_domain_verify)
         for script in (
             self.root / "scripts/dev/configure-auth-dev-domain.sh",
             self.root / "scripts/dev/verify-auth-dev-domain.sh",

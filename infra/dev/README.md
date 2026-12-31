@@ -152,7 +152,7 @@ La publicación web conserva todos los backends en loopback:
 La verificación usa un token ficticio de 64 caracteres (no consume identidades ni tokens reales), comprueba HTTPS, headers de seguridad y 404 para rutas no permitidas. Después confirma también desde un navegador externo que los correos nuevos abren el dominio correcto. B-08 permanece abierto hasta completar esa prueba real desde fuera de la VM.
 
 **Orden obligatorio:** primero DNS, firewall y certificado; luego fusionar/desplegar el cambio de aplicación que reemplaza `CORE_PUBLIC_BASE_URL`; finalmente verificar las páginas. Así no se envían correos con un dominio todavía no publicado.
- 
+
 ## E2E manual de identidad y RF-101
 
 El recorrido manual registra una identidad real, entrega los mensajes de verificación y recuperación mediante el proveedor seleccionado y pide al operador introducir los tokens recibidos en un buzón controlado. Funciona con SMTP o Resend; no requiere una API de bandeja local. La guía está en [E2E manual de identidad, autenticación y RF-101](../../docs/manual-dev-core-identity-auth-e2e.md).

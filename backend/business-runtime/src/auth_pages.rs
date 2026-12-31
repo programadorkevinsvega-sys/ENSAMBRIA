@@ -34,6 +34,7 @@ pub(crate) fn router() -> Router<Arc<ApiState>> {
     Router::new()
         .route("/verify-email", get(verify_email_page).post(verify_email_submit))
         .route("/reset-password", get(reset_password_page).post(reset_password_submit))
+        .route("/auth-links.js", get(auth_links_script))
 }
 
 async fn verify_email_page(Query(query): Query<AuthLinkQuery>) -> Response {
@@ -140,6 +141,27 @@ async fn reset_password_submit(
     }
 }
 
+async fn auth_links_script() -> Response {
+    let mut response = (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/javascript; charset=utf-8"),
+        )],
+        "(() => {\n  const url = new URL(window.location.href);\n  if (url.searchParams.has('token')) {\n    url.search = '';\n    window.history.replaceState(null, '', url.pathname);\n  }\n})();\n",
+    )
+        .into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+    response.headers_mut().insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
 fn is_valid_token(token: &str) -> bool {
     token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -190,7 +212,7 @@ fn page(status: StatusCode, document: String) -> Response {
     headers.insert(
         HeaderName::from_static("content-security-policy"),
         HeaderValue::from_static(
-            "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
+            "default-src 'none'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'",
         ),
     );
     response

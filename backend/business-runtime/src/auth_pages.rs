@@ -178,6 +178,7 @@ fn page_document(title: &str, body: &str) -> String {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/auth-links.js" defer></script>
 <title>{title} · ENSAMBRIA</title>
 </head>
 <body>
@@ -236,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn auth_pages_use_only_same_origin_forms_and_no_script() {
+    fn auth_pages_use_only_same_origin_forms_and_token_cleanup_script() {
         let verify = page_document(
             "Confirma tu correo",
             r#"<form method="post" action="/verify-email"></form>"#,
@@ -249,8 +250,8 @@ mod tests {
         assert!(verify.contains(r#"action="/verify-email""#));
         assert!(reset.contains(r#"action="/reset-password""#));
         assert!(reset.contains(r#"name="new_password""#));
-        assert!(!verify.contains("<script"));
-        assert!(!reset.contains("<script"));
+        assert!(verify.contains(r#"<script src="/auth-links.js" defer></script>"#));
+        assert!(reset.contains(r#"<script src="/auth-links.js" defer></script>"#));
     }
 
     #[test]

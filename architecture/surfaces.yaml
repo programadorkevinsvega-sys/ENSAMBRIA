@@ -35,9 +35,6 @@ surfaces:
     source: backend/business-runtime/src/http.rs
     routes:
       - "GET /health"
-      - "GET,POST /verify-email"
-      - "GET,POST /reset-password"
-      - "GET /auth-links.js"
       - "POST /v1/auth/register"
       - "POST /v1/auth/login"
       - "POST /v1/auth/verify-email"
@@ -52,6 +49,16 @@ surfaces:
       - "POST /v1/auth/logout-all"
       - "POST /v1/auth/verification/resend"
       - "GET,POST /v1/business/establishments"
+    status: implemented
+  - id: business-runtime.auth-pages.http
+    backend: BUSINESS
+    module: business.establishment-catalog-verticals
+    transport: http
+    source: backend/business-runtime/src/auth_pages.rs
+    routes:
+      - "GET,POST /verify-email"
+      - "GET,POST /reset-password"
+      - "GET /auth-links.js"
     status: implemented
   - id: business.core-identity-auth.grpc-client
     backend: BUSINESS

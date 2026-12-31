@@ -121,6 +121,7 @@ Cloudflare termina TLS público y `cloudflared` mantiene un túnel saliente desd
 El archivo `infra/reverse-proxy/ensambria-auth-dev-limits.conf` restaura la IP del visitante desde `CF-Connecting-IP`, pero solo confía en el proxy local `127.0.0.1/::1` usado por `cloudflared`. Aplica límites separados para carga de páginas, envíos POST y el recurso JavaScript; el exceso devuelve HTTP 429. Nginx escucha en loopback, por lo que no se debe publicar el origen ni confiar en cabeceras de visitantes recibidas directamente desde Internet.
 
 En el panel de Cloudflare:
+
 - Mantén el caché desactivado para todo el hostname de autenticación (bypass cache).
 - Mantén activas las reglas administradas WAF disponibles en el plan.
 - Si el plan permite reglas de rate limiting, añade una protección de respaldo para POST a `/verify-email` y `/reset-password` por IP. No apliques desafíos interactivos a los GET de esos enlaces: los escáneres de seguridad de correo pueden abrirlos antes que el destinatario y la operación GET nunca debe consumir el token.

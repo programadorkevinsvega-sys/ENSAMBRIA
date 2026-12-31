@@ -142,11 +142,15 @@ async fn reset_password_submit(
 }
 
 async fn auth_links_script() -> Response {
-    let mut response = (
-        StatusCode::OK,
-        "(() => {\n  const url = new URL(window.location.href);\\n  if (url.searchParams.has('token')) {\\n    url.search = '';\\n    window.history.replaceState(null, '', url.pathname);\\n  }\\n})();\\n",
-    )
-        .into_response();
+    let script = r#"(() => {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('token')) {
+    url.search = '';
+    window.history.replaceState(null, '', url.pathname);
+  }
+})();
+"#;
+    let mut response = (StatusCode::OK, script).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/javascript; charset=utf-8"),

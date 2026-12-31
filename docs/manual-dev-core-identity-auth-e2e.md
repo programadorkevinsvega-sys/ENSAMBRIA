@@ -49,7 +49,7 @@ El binario de identidad se ejecuta como `ensambria-core-dev` en una unidad trans
 
 ## Apertura de enlaces desde navegador
 
-El runner de esta E2E consume directamente los tokens y verifica el flujo de backend; esa prueba no demuestra por sí sola que el enlace del correo abra una página web. Para verificar el click-through, el release que contiene las páginas BUSINESS debe estar desplegado y el hostname `https://auth-dev.vegtrixgroup.com` debe seguir la topología Cloudflare Tunnel descrita en [infra/dev/README.md](../infra/dev/README.md#dominio-https-para-enlaces-de-autenticacion-dev).
+El runner de esta E2E consume directamente los tokens y verifica el flujo de backend; esa prueba CORE gRPC no demuestra por sí sola que el enlace del correo abra una página web. La prueba separada de BUSINESS HTTP ejecutada el 2026-12-31 sí verificó GET/POST públicos de verificación y recuperación, headers, registro/login, refresh y logout en DEV; su alcance y límites están en [evidencia E2E BUSINESS HTTP](evidencia-dev-business-http-auth-2026-12-31.md). Para completar B-08 todavía faltan el rechazo de rutas no autorizadas, HTTP 429 por rate limiting y comprobar en un navegador real la retirada efectiva del token de URL/historial. La topología del click-through usa el hostname `https://auth-dev.vegtrixgroup.com` descrito en [infra/dev/README.md](../infra/dev/README.md#dominio-https-para-enlaces-de-autenticacion-dev).
 
 - Cloudflare termina TLS público y el túnel saliente `cloudflared` llega a Nginx por `http://127.0.0.1:8088`.
 - Nginx solo escucha en loopback y reenvía las rutas exactas a BUSINESS en `127.0.0.1:22100`; no se publican puertos del backend ni se requiere Certbot o un certificado local.

@@ -12,7 +12,8 @@ use serde::Deserialize;
 
 use crate::http::{ApiState, authentication_error_status};
 
-const INVALID_LINK_TEXT: &str = "Este enlace no es válido, ya expiró o ya fue utilizado. Solicita uno nuevo desde ENSAMBRIA.";
+const INVALID_LINK_TEXT: &str =
+    "Este enlace no es válido, ya expiró o ya fue utilizado. Solicita uno nuevo desde ENSAMBRIA.";
 
 #[derive(Deserialize)]
 struct AuthLinkQuery {
@@ -32,8 +33,14 @@ struct ResetPasswordForm {
 
 pub(crate) fn router() -> Router<Arc<ApiState>> {
     Router::new()
-        .route("/verify-email", get(verify_email_page).post(verify_email_submit))
-        .route("/reset-password", get(reset_password_page).post(reset_password_submit))
+        .route(
+            "/verify-email",
+            get(verify_email_page).post(verify_email_submit),
+        )
+        .route(
+            "/reset-password",
+            get(reset_password_page).post(reset_password_submit),
+        )
         .route("/auth-links.js", get(auth_links_script))
 }
 
@@ -264,15 +271,21 @@ mod tests {
         let headers = response.headers();
 
         assert_eq!(
-            headers.get("cache-control").and_then(|value| value.to_str().ok()),
+            headers
+                .get("cache-control")
+                .and_then(|value| value.to_str().ok()),
             Some("no-store, max-age=0")
         );
         assert_eq!(
-            headers.get("referrer-policy").and_then(|value| value.to_str().ok()),
+            headers
+                .get("referrer-policy")
+                .and_then(|value| value.to_str().ok()),
             Some("no-referrer")
         );
         assert_eq!(
-            headers.get("x-frame-options").and_then(|value| value.to_str().ok()),
+            headers
+                .get("x-frame-options")
+                .and_then(|value| value.to_str().ok()),
             Some("DENY")
         );
         assert!(headers.contains_key("content-security-policy"));

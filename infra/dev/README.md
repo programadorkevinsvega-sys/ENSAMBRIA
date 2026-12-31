@@ -100,6 +100,61 @@ El despliegue migra una sola vez los campos SMTP del antiguo archivo combinado h
 - CORE y PLATFORM solo aceptan gRPC plaintext con `ENSAMBRIA_ENV=development`, `ENSAMBRIA_DEV_INSECURE_GRPC=1` y listeners loopback.
 - El correo es una excepción deliberada: SMTP externo siempre usa STARTTLS y Resend siempre usa HTTPS, incluso en DEV.
 
+## Dominio HTTPS para enlaces de autenticación DEV
+
+Los correos de desarrollo usan el origen público fijo `https://auth-dev.vegtrixgroup.com`. El deploy configura ese valor en `CORE_PUBLIC_BASE_URL`; no debe apuntar a `127.0.0.1` ni al listener gRPC health de CORE.
+
+La publicación web conserva todos los backends en loopback:
+
+- CORE health/gRPC: `127.0.0.1:22080` y `127.0.0.1:22081`; nunca se publican.
+- BUSINESS HTTP: `127.0.0.1:22100`; solo recibe el proxy interno del Nginx para las rutas de páginas de correo.
+- Dominio público: `auth-dev.vegtrixgroup.com`, TCP 80/443. Nginx permite únicamente `GET/POST /verify-email` y `GET/POST /reset-password`; cualquier otra ruta devuelve 404.
+- Nginx tiene `access_log off` en este vhost porque el query string contiene tokens de un solo uso. Las páginas emiten `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y una CSP sin scripts ni recursos externos.
+
+### Provisionamiento (antes de desplegar el cambio que activa el dominio)
+
+1. En el panel DNS de `vegtrixgroup.com`, crea un registro **A**:
+   - Nombre: `auth-dev`
+   - Dirección: IPv4 pública de `vm-ovh`
+   - TTL: 300 segundos (o el mínimo permitido)
+   - Proxy/CDN: desactivado / DNS-only durante la emisión del certificado.
+   - No crees un registro AAAA mientras la entrada IPv6 pública no esté configurada y probada.
+
+   Obtén la IPv4 pública ejecutando desde tu equipo:
+
+   ```bash
+   ssh ubuntu@vm-ovh 'curl -4fsS https://api.ipify.org; printf "\\n"'
+   ```
+
+2. Asegura en el firewall de OVH y en el firewall del host que TCP 80 y 443 entrantes llegan a `vm-ovh`. No abras los puertos 22080, 22081 ni 22100.
+
+3. Desde la raíz del repositorio, copia el instalador y la plantilla al host:
+
+   ```bash
+   scp scripts/dev/configure-auth-dev-domain.sh infra/reverse-proxy/auth-dev.nginx.conf \\
+     ubuntu@vm-ovh:/tmp/
+   ```
+
+4. Ejecuta el instalador en **vm-ovh** por SSH interactivo. Solicitará un correo de contacto ACME para Let's Encrypt:
+
+   ```bash
+   ssh -tt ubuntu@vm-ovh \\
+     'sudo -n bash /tmp/configure-auth-dev-domain.sh /tmp/auth-dev.nginx.conf'
+   ```
+
+   El script reutiliza el Nginx y Certbot que ya estén instalados y activos; si faltan, se detiene sin instalar paquetes ni ocupar los puertos. Verifica que el A record resuelva a la IPv4 pública del host, emite el certificado con HTTP-01, instala el vhost limitado a las dos rutas, valida `nginx -t` y habilita `certbot.timer` para renovación. Si la validación falla, restaura el vhost HTTP de ACME.
+
+5. Una vez fusionado y desplegado el cambio de BUSINESS/CORE, copia y ejecuta la verificación de rutas:
+
+   ```bash
+   scp scripts/dev/verify-auth-dev-domain.sh ubuntu@vm-ovh:/tmp/
+   ssh ubuntu@vm-ovh 'sudo -n bash /tmp/verify-auth-dev-domain.sh'
+   ```
+
+La verificación usa un token ficticio de 64 caracteres (no consume identidades ni tokens reales), comprueba HTTPS, headers de seguridad y 404 para rutas no permitidas. Después confirma también desde un navegador externo que los correos nuevos abren el dominio correcto. B-08 permanece abierto hasta completar esa prueba real desde fuera de la VM.
+
+**Orden obligatorio:** primero DNS, firewall y certificado; luego fusionar/desplegar el cambio de aplicación que reemplaza `CORE_PUBLIC_BASE_URL`; finalmente verificar las páginas. Así no se envían correos con un dominio todavía no publicado.
+ 
 ## E2E manual de identidad y RF-101
 
 El recorrido manual registra una identidad real, entrega los mensajes de verificación y recuperación mediante el proveedor seleccionado y pide al operador introducir los tokens recibidos en un buzón controlado. Funciona con SMTP o Resend; no requiere una API de bandeja local. La guía está en [E2E manual de identidad, autenticación y RF-101](../../docs/manual-dev-core-identity-auth-e2e.md).

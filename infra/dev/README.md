@@ -117,7 +117,7 @@ La publicación web conserva todos los backends en loopback:
    - Nombre: `auth-dev`
    - Dirección: IPv4 pública de `vm-ovh`
    - TTL: 300 segundos (o el mínimo permitido)
-   - Proxy/CDN: desactivado / DNS-only durante la emisión del certificado.
+   - Proxy/CDN: desactivado / DNS-only de forma permanente para este flujo HTTP-01 directo a `vm-ovh`, incluida la renovación automática.
    - No crees un registro AAAA mientras la entrada IPv6 pública no esté configurada y probada.
 
    Obtén la IPv4 pública ejecutando desde tu equipo:

@@ -500,7 +500,9 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
     let enrollment_payload = serde_json::from_slice::<serde_json::Value>(&enrollment_response.body)
         .expect("TOTP enrollment response must be valid JSON");
     assert_eq!(
-        enrollment_payload.get("status").and_then(serde_json::Value::as_str),
+        enrollment_payload
+            .get("status")
+            .and_then(serde_json::Value::as_str),
         Some("pending"),
         "TOTP enrollment must remain pending until a valid code is confirmed"
     );
@@ -534,12 +536,18 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
         })),
     )
     .await;
-    assert_http_status(&enrollment_confirm, 200, "HTTP TOTP enrollment confirmation");
+    assert_http_status(
+        &enrollment_confirm,
+        200,
+        "HTTP TOTP enrollment confirmation",
+    );
     let confirmation_payload =
         serde_json::from_slice::<serde_json::Value>(&enrollment_confirm.body)
             .expect("TOTP confirmation response must be valid JSON");
     assert_eq!(
-        confirmation_payload.get("status").and_then(serde_json::Value::as_str),
+        confirmation_payload
+            .get("status")
+            .and_then(serde_json::Value::as_str),
         Some("enabled"),
         "MFA must become enabled only after TOTP confirmation"
     );

@@ -102,6 +102,17 @@ async fn registration_and_recovery_are_enqueued_then_delivered_by_the_worker() {
     )
     .await
     .expect("registration should enqueue verification");
+
+    // Duplicate registration remains indistinguishable to callers and must not
+    // create a second one-time verification link for the same pending identity.
+    auth.register(
+        &email,
+        Some("Duplicate Registration"),
+        "another valid password",
+    )
+    .await
+    .expect("duplicate registration should remain non-enumerating");
+
     let queued: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM core_identity_auth.email_outbox WHERE recipient = $1 AND status = 'pending'",
     )
@@ -122,6 +133,21 @@ async fn registration_and_recovery_are_enqueued_then_delivered_by_the_worker() {
     auth.verify_email(&verification_token)
         .await
         .expect("outbox-delivered verification token activates identity");
+
+    // Verification resend for an already-active identity is intentionally a
+    // no-op; the HTTP/gRPC surface keeps its generic response to prevent
+    // account enumeration.
+    auth.resend_verification(&email)
+        .await
+        .expect("resend for a verified identity remains non-enumerating");
+    let verification_messages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM core_identity_auth.email_outbox WHERE recipient = $1 AND subject = 'Verifica tu cuenta ENSAMBRIA'",
+    )
+    .bind(&email)
+    .fetch_one(&worker_pool)
+    .await
+    .expect("inspect verification outbox rows");
+    assert_eq!(verification_messages, 1);
 
     auth.request_recovery(&email)
         .await

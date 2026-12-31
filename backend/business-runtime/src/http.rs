@@ -443,6 +443,7 @@ pub(crate) fn authentication_error_status(error: &AuthenticationFailure) -> Stat
         AuthenticationFailure::InvalidCredentials
         | AuthenticationFailure::InvalidAccessToken
         | AuthenticationFailure::InvalidRefreshToken
+        | AuthenticationFailure::RefreshReuseDetected
         | AuthenticationFailure::InvalidRecoveryToken
         | AuthenticationFailure::InvalidVerificationToken
         | AuthenticationFailure::InvalidChallenge

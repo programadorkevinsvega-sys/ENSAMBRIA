@@ -17,6 +17,18 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.identity_e2e_binary = (
             self.root / "backend/core/src/bin/core-identity-auth-dev-e2e.rs"
         ).read_text(encoding="utf-8")
+        self.auth_pages = (
+            self.root / "backend/business-runtime/src/auth_pages.rs"
+        ).read_text(encoding="utf-8")
+        self.auth_nginx = (
+            self.root / "infra/dev/auth-dev.nginx.conf"
+        ).read_text(encoding="utf-8")
+        self.auth_domain_setup = (
+            self.root / "scripts/dev/configure-auth-dev-domain.sh"
+        ).read_text(encoding="utf-8")
+        self.auth_domain_verify = (
+            self.root / "scripts/dev/verify-auth-dev-domain.sh"
+        ).read_text(encoding="utf-8")
         self.email_worker_unit = (
             self.root / "backend/core/deployment/ensambria-core-email-worker-dev.service"
         ).read_text(encoding="utf-8")
@@ -91,6 +103,34 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn('sqlx::query_scalar::<_, i32>("SELECT 1")', self.business_http)
         self.assertIn('.route("/health/ready", get(readiness))', self.business_http)
         self.assertIn("readiness_pool: business_pool.clone()", (self.root / "backend/business-runtime/src/main.rs").read_text(encoding="utf-8"))
+
+    def test_public_auth_domain_pages_are_token_safe_and_restricted(self):
+        self.assertIn('"/verify-email", get(verify_email_page).post(verify_email_submit)', self.auth_pages)
+        self.assertIn('"/reset-password", get(reset_password_page).post(reset_password_submit)', self.auth_pages)
+        self.assertIn('HeaderValue::from_static("no-store, max-age=0")', self.auth_pages)
+        self.assertIn('HeaderValue::from_static("no-referrer")', self.auth_pages)
+        self.assertIn('HeaderName::from_static("content-security-policy")', self.auth_pages)
+        self.assertIn('minlength="12"', self.auth_pages)
+        self.assertNotIn("<script", self.auth_pages)
+        self.assertIn("access_log off;", self.auth_nginx)
+        self.assertIn("location = /verify-email", self.auth_nginx)
+        self.assertIn("location = /reset-password", self.auth_nginx)
+        self.assertIn("proxy_pass http://127.0.0.1:22100;", self.auth_nginx)
+        self.assertIn("return 404;", self.auth_nginx)
+        self.assertIn("auth-dev.vegtrixgroup.com", self.auth_domain_setup)
+        self.assertIn("certbot.timer", self.auth_domain_setup)
+        self.assertIn("Cache-Control: no-store", self.auth_domain_verify)
+        for script in (
+            self.root / "scripts/dev/configure-auth-dev-domain.sh",
+            self.root / "scripts/dev/verify-auth-dev-domain.sh",
+        ):
+            result = subprocess.run(
+                ["bash", "-n", str(script)],
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_verifier_uses_shell_builtin_for_e2e_runner_executability(self):
         self.assertIn(

@@ -108,8 +108,8 @@ La publicación web conserva todos los backends en loopback:
 
 - CORE health/gRPC: `127.0.0.1:22080` y `127.0.0.1:22081`; nunca se publican.
 - BUSINESS HTTP: `127.0.0.1:22100`; solo recibe el proxy interno del Nginx para las rutas de páginas de correo.
-- Dominio público: `auth-dev.vegtrixgroup.com`, TCP 80/443. Nginx permite únicamente `GET/POST /verify-email` y `GET/POST /reset-password`; cualquier otra ruta devuelve 404.
-- Nginx tiene `access_log off` en este vhost porque el query string contiene tokens de un solo uso. Las páginas emiten `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y una CSP sin scripts ni recursos externos.
+- Dominio público: `auth-dev.vegtrixgroup.com`, TCP 80/443. Nginx permite `GET/POST /verify-email`, `GET/POST /reset-password` y el recurso first-party `GET /auth-links.js`; cualquier otra ruta devuelve 404.
+- Nginx tiene `access_log off` en este vhost porque el query string contiene tokens de un solo uso. Las páginas emiten `Cache-Control: no-store`, `Referrer-Policy: no-referrer` y una CSP que solo admite el script first-party que elimina el token de la barra de direcciones e historial; no cargan recursos de terceros.
 
 ### Provisionamiento (antes de desplegar el cambio que activa el dominio)
 
@@ -131,15 +131,13 @@ La publicación web conserva todos los backends en loopback:
 3. Desde la raíz del repositorio, copia el instalador y la plantilla al host:
 
    ```bash
-   scp scripts/dev/configure-auth-dev-domain.sh infra/reverse-proxy/auth-dev.nginx.conf \\
-     ubuntu@vm-ovh:/tmp/
+   scp scripts/dev/configure-auth-dev-domain.sh infra/reverse-proxy/auth-dev.nginx.conf ubuntu@vm-ovh:/tmp/
    ```
 
 4. Ejecuta el instalador en **vm-ovh** por SSH interactivo. Solicitará un correo de contacto ACME para Let's Encrypt:
 
    ```bash
-   ssh -tt ubuntu@vm-ovh \\
-     'sudo -n bash /tmp/configure-auth-dev-domain.sh /tmp/auth-dev.nginx.conf'
+   ssh -tt ubuntu@vm-ovh 'sudo -n bash /tmp/configure-auth-dev-domain.sh /tmp/auth-dev.nginx.conf'
    ```
 
    El script reutiliza el Nginx y Certbot que ya estén instalados y activos; si faltan, se detiene sin instalar paquetes ni ocupar los puertos. Verifica que el A record resuelva a la IPv4 pública del host, emite el certificado con HTTP-01, instala el vhost limitado a las dos rutas, valida `nginx -t` y habilita `certbot.timer` para renovación. Si la validación falla, restaura el vhost HTTP de ACME.

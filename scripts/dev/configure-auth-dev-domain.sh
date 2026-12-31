@@ -20,12 +20,12 @@ fail() {
 
 cleanup() {
     local result=$?
-    if [[ -n "$temporary_config" ]]; then rm -f "$temporary_config"; fi
-    if [[ -n "$backup_config" ]]; then rm -f "$backup_config"; fi
-    if (( result != 0 )) && [[ "$final_config_installed" == true && -n "$site_available" && -n "$backup_config" && -f "$backup_config" ]]; then
+    if (( result != 0 )) && [[ "$final_config_installed" == true && -n "$backup_config" && -f "$backup_config" ]]; then
         install -o root -g root -m 0644 "$backup_config" "$site_available" || true
         nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
     fi
+    if [[ -n "$temporary_config" ]]; then rm -f "$temporary_config"; fi
+    if [[ -n "$backup_config" ]]; then rm -f "$backup_config"; fi
     exit "$result"
 }
 trap cleanup EXIT

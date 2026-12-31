@@ -290,7 +290,7 @@ traces:
       - provision the selected provider secret with the existing app-principal role and least-privilege ARN
       - deliver a verification or recovery email to a controlled mailbox and verify the expected content and link lifecycle
       - exercise a controlled transient failure and confirm retry behavior without exposing API keys or message bodies in logs
-      - exercise either SMTP STARTTLS or Resend API against an external controlled mailbox; no local sink or capture mailbox is part of DEV
+      - exercise both SMTP STARTTLS and Resend Email API against separate real external controlled mailboxes; no local sink or capture mailbox is part of DEV
     tests:
       - scripts/dev/run-identity-auth-and-tenant-owner-e2e.sh for interactive registration, verification, recovery and RF-101 using the selected real provider
       - scripts/test_development_runtime_verification.py and scripts/test_development_deployment_bootstrap.py for provider configuration, persistence and no-local-sink contracts

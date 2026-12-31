@@ -232,6 +232,27 @@ traces:
       - ENSAMBRIA development verify run 52878831902
     evidence: "2026-12-30 DEV E2E passed with EMAIL_PROVIDER=resend; DEV_IDENTITY_AUTH_E2E=passed; RF101_OWNER_BOOTSTRAP=passed; DEV_IDENTITY_AND_RF101_E2E=passed. Active deployed release f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f (release path /opt/apps/ensambria-dev/releases/f2d6e1f5dfa0288afa4bcdfec21be75f14661e7f-52702785037-2); deploy run 52702936162 PASS; host verify run 52878831902 PASS and confirmed that active release. Creator identity 01a2c9c3-53a0-7027-9ee9-fd2b95a3db40; tenant 01a2c9c9-8d61-74eb-bedf-cceb6b40008f; Outbox event 01a2c9c9-8d61-74eb-bedf-ccee7bdf1440; product 01a28854-224f-73e6-9638-9c3ccd7a3ec8. Browser click-through is not part of this pass and remains B-08."
     status: verified
+  - id: F1.2-AUTH-C9
+    requirement: PRD RF-101 and identity recovery flow; external email action links use a dedicated HTTPS DEV hostname without publishing backend listeners
+    owner: BUSINESS, CORE and operations
+    cases:
+      - GET /verify-email validates link shape and renders a confirmation form without consuming the token
+      - explicit POST /verify-email consumes the token through the CORE identity contract
+      - GET /reset-password renders a same-origin password form without consuming the token
+      - explicit POST /reset-password completes recovery through the CORE identity contract and enforces the CORE password policy
+      - a first-party script removes the one-time token from the address bar and browser history after page load
+      - auth pages emit no-store, no-referrer, same-origin CSP and anti-framing headers
+      - the Nginx virtual host exposes only the two auth action paths and the first-party cleanup asset; access logs are disabled to avoid persisting query-string tokens
+      - CORE health/gRPC and BUSINESS API listeners remain bound to loopback; only Nginx 80/443 are public
+      - TLS is issued with ACME HTTP-01 and renewed automatically
+    tests:
+      - backend/business-runtime/src/auth_pages.rs unit tests
+      - scripts/test_development_runtime_verification.py
+      - scripts/test_development_deployment_bootstrap.py
+      - scripts/dev/configure-auth-dev-domain.sh
+      - scripts/dev/verify-auth-dev-domain.sh
+    evidence: "Implementation added in branch feat/dev-public-auth-domain-20261230: BUSINESS GET/POST pages and /auth-links.js, CORE_PUBLIC_BASE_URL=https://auth-dev.vegtrixgroup.com in the DEV deploy script, Nginx allowlist template, idempotent Certbot/Nginx setup and route/header verifier. DNS A record, public firewall TCP 80/443, certificate issuance, active Nginx deployment and external browser click-through are still pending; do not mark verified until runtime evidence is attached."
+    status: implemented
   - id: F1.2-EMAIL-C7
     requirement: PRD RF-09 and RF-12; CORE Outbox delivery supports generic SMTP STARTTLS or Resend Email API selected explicitly by EMAIL_PROVIDER
     owner: CORE and platform security

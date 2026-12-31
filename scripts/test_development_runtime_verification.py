@@ -116,6 +116,7 @@ class DevelopmentRuntimeVerificationTests(unittest.TestCase):
         self.assertIn("access_log off;", self.auth_nginx)
         self.assertIn("location = /verify-email", self.auth_nginx)
         self.assertIn("location = /reset-password", self.auth_nginx)
+        self.assertIn("location = /auth-links.js", self.auth_nginx)
         self.assertIn("proxy_pass http://127.0.0.1:22100;", self.auth_nginx)
         self.assertIn("return 404;", self.auth_nginx)
         self.assertIn("auth-dev.vegtrixgroup.com", self.auth_domain_setup)

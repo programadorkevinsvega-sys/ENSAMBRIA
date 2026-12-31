@@ -82,7 +82,7 @@ done"""
 
     def test_auth_domain_setup_requires_dns_tls_and_token_safe_nginx_logging(self):
         setup = (self.repository_root / "scripts/dev/configure-auth-dev-domain.sh").read_text(encoding="utf-8")
-        nginx = (self.repository_root / "infra/dev/auth-dev.nginx.conf").read_text(encoding="utf-8")
+        nginx = (self.repository_root / "infra/reverse-proxy/auth-dev.nginx.conf").read_text(encoding="utf-8")
         self.assertIn("auth-dev.vegtrixgroup.com", setup)
         self.assertIn("getent ahostsv4", setup)
         self.assertIn("certbot certonly --webroot", setup)

@@ -44,7 +44,8 @@ other_route="$(curl --resolve "$domain:443:$origin" --silent --show-error --outp
 printf 'ENSAMBRIA_AUTH_DEV_DOMAIN_VERIFICATION=passed\n'
 printf 'domain=https://%s\n' "$domain"
 printf 'verify_email_page=200\n'
-printf 'reset_password_page=200\n'\nprintf 'auth_links_script=200\\n'
+printf 'reset_password_page=200\n'
+printf 'auth_links_script=200\n'
 printf 'cache_referrer_csp_headers=present\n'
 printf 'non_allowlisted_routes=404\n'
 printf 'origin_tested=%s\n' "$origin"

@@ -165,21 +165,30 @@ async fn http_request(
         .write_all(body)
         .await
         .expect("HTTP request body must be written");
-    stream
-        .shutdown()
-        .await
-        .expect("HTTP request write side must close cleanly");
-
     let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .await
-        .expect("BUSINESS HTTP response must be read");
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        stream.read_to_end(&mut response),
+    )
+    .await
+    .expect("BUSINESS HTTP response must arrive within ten seconds")
+    .expect("BUSINESS HTTP response must be read");
 
     let header_end = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
-        .expect("HTTP response must contain a header terminator");
+        .unwrap_or_else(|| {
+            let status_line = response
+                .split(|byte| *byte == b'\n')
+                .next()
+                .unwrap_or_default();
+            panic!(
+                "BUSINESS HTTP {method} {} returned {} bytes without complete response headers (status line: {})",
+                path.split('?').next().unwrap_or(path),
+                response.len(),
+                String::from_utf8_lossy(status_line).trim()
+            );
+        });
     let headers = String::from_utf8(response[..header_end].to_vec())
         .expect("HTTP response headers must be valid UTF-8");
     let status = headers

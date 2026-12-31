@@ -19,9 +19,7 @@ impl<D: EmailDelivery> CoreIdentityAuthenticationGrpc<D> {
     }
 }
 
-impl IdentityAuthenticationGrpc
-    for CoreIdentityAuthenticationGrpc<super::email_outbox::OutboxEmailDelivery>
-{
+impl<D: EmailDelivery> IdentityAuthenticationGrpc for CoreIdentityAuthenticationGrpc<D> {
     fn execute(
         &self,
         request: tonic::Request<grpc::ExecuteRequest>,

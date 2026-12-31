@@ -10,11 +10,9 @@ use ensambria_business_runtime::http::{ApiState, router};
 use ensambria_core::{
     core_migrations::run_core_migrations_from_path,
     identity_authentication::{
-        grpc::CoreIdentityAuthenticationGrpc,
         crypto::secret_encryption::Aes256GcmSecretProtector,
-        service::{
-            AuthenticationService, EmailDelivery, EmailDeliveryError, EmailMessage,
-        },
+        grpc::CoreIdentityAuthenticationGrpc,
+        service::{AuthenticationService, EmailDelivery, EmailDeliveryError, EmailMessage},
     },
     tenancy_access::CoreTenancyAccess,
     tenancy_grpc::CoreTenancyAccessGrpc,
@@ -26,10 +24,7 @@ use ensambria_core_identity_auth_contracts::{
         IdentityAuthenticationServer, execute_request::Operation,
     },
 };
-use ensambria_core_tenancy_contracts::{
-    GrpcTenancyAccess,
-    grpc::TenancyAccessServer,
-};
+use ensambria_core_tenancy_contracts::{GrpcTenancyAccess, grpc::TenancyAccessServer};
 use sqlx::{PgConnection, PgPool};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -69,9 +64,7 @@ impl CapturingEmailDelivery {
         body.split(marker)
             .nth(1)
             .and_then(|value| value.split_whitespace().next())
-            .map(|value| {
-                value.trim_end_matches(|character: char| !character.is_ascii_hexdigit())
-            })
+            .map(|value| value.trim_end_matches(|character: char| !character.is_ascii_hexdigit()))
             .filter(|value| value.len() == 64)
             .expect("the captured link must contain a 256-bit opaque token")
             .to_owned()
@@ -198,8 +191,7 @@ async fn http_request(
 
     let raw_body = &response[header_end + 4..];
     let body = if headers.lines().any(|line| {
-        line.to_ascii_lowercase()
-            .starts_with("transfer-encoding:")
+        line.to_ascii_lowercase().starts_with("transfer-encoding:")
             && line.to_ascii_lowercase().contains("chunked")
     }) {
         decode_chunked_body(raw_body)
@@ -224,13 +216,11 @@ fn decode_chunked_body(raw: &[u8]) -> Vec<u8> {
             .position(|window| window == b"\r\n")
             .map(|offset| cursor + offset)
             .expect("chunked response must contain a chunk-size line");
-        let size_line = std::str::from_utf8(&raw[cursor..line_end])
-            .expect("chunk size must be valid ASCII");
-        let size = usize::from_str_radix(
-            size_line.split(';').next().unwrap_or_default().trim(),
-            16,
-        )
-        .expect("chunk size must be hexadecimal");
+        let size_line =
+            std::str::from_utf8(&raw[cursor..line_end]).expect("chunk size must be valid ASCII");
+        let size =
+            usize::from_str_radix(size_line.split(';').next().unwrap_or_default().trim(), 16)
+                .expect("chunk size must be hexadecimal");
         cursor = line_end + 2;
 
         if size == 0 {
@@ -486,10 +476,7 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
         );
     }
 
-    let bearer_headers = [(
-        "Authorization",
-        format!("Bearer {login_access_token}"),
-    )];
+    let bearer_headers = [("Authorization", format!("Bearer {login_access_token}"))];
     let bearer_check = http_request(
         http_address,
         "POST",
@@ -514,15 +501,11 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
     let rotated_access_token = response_token(&rotated_response.body, "access_token");
     let rotated_refresh_token = response_token(&rotated_response.body, "refresh_token");
     assert!(
-        rotated_access_token != login_access_token
-            && rotated_refresh_token != login_refresh_token,
+        rotated_access_token != login_access_token && rotated_refresh_token != login_refresh_token,
         "refresh must issue new access and refresh tokens"
     );
 
-    let revoked_access_headers = [(
-        "Authorization",
-        format!("Bearer {login_access_token}"),
-    )];
+    let revoked_access_headers = [("Authorization", format!("Bearer {login_access_token}"))];
     let revoked_access_response = http_request(
         http_address,
         "POST",
@@ -553,10 +536,8 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
         "reuse of rotated refresh token",
     );
 
-    let revoked_rotated_access_headers = [(
-        "Authorization",
-        format!("Bearer {rotated_access_token}"),
-    )];
+    let revoked_rotated_access_headers =
+        [("Authorization", format!("Bearer {rotated_access_token}"))];
     let revoked_rotated_access = http_request(
         http_address,
         "POST",
@@ -587,10 +568,7 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
     assert_http_status(&second_login, 200, "login after refresh family revocation");
     let second_access_token = response_token(&second_login.body, "access_token");
 
-    let second_bearer_headers = [(
-        "Authorization",
-        format!("Bearer {second_access_token}"),
-    )];
+    let second_bearer_headers = [("Authorization", format!("Bearer {second_access_token}"))];
     let logout_response = http_request(
         http_address,
         "POST",

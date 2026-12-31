@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 ensambria-aws-runtime-config = { path = "../aws-runtime-config" }
-axum = { version = "0.8", features = ["json"] }
+axum = { version = "0.8", features = ["form", "json"] }
 ensambria-business = { path = "../business" }
 ensambria-core-identity-auth-contracts = { path = "../contracts/core-identity-auth-contracts" }
 ensambria-core-tenancy-contracts = { path = "../contracts/core-tenancy-contracts" }

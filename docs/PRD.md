@@ -86,6 +86,8 @@ Los RF de esta sección definen restricciones arquitectónicas y controles trans
 
 **RF-12.** CORE debe implementar flujos de recuperación de cuenta (restablecimiento de contraseña por email verificado). (requerimiento §2.1)
 
+**Contrato de enlaces de identidad RF-09/RF-12.** Los mensajes de verificación y recuperación deben usar un origen HTTPS público configurable por entorno. El GET del enlace solo presenta la acción; no consume el token. La verificación y el restablecimiento se ejecutan mediante un POST explícito al backend propietario. Los tokens no se almacenan en caché ni se filtran por logs o Referer; los listeners internos de CORE/BUSINESS permanecen privados detrás de la superficie pública autorizada.
+
 **Contrato técnico de correo transaccional de RF-09/RF-12.** El worker Outbox de CORE debe soportar SMTP genérico con STARTTLS y Resend Email API por HTTPS, seleccionados mediante EMAIL_PROVIDER=smtp|resend (default smtp). Cada proveedor usa un secreto independiente en AWS Secrets Manager, accesible únicamente por la identidad del worker a través del broker; las credenciales nunca se almacenan en .env ni se exponen a CORE API, BUSINESS o migradores. La API de Resend reutiliza el UUID persistido del Outbox como Idempotency-Key y clasifica los conflictos HTTP 409 para reintentar solo la solicitud concurrente con la misma clave. La selección del transporte no modifica los flujos de verificación o recuperación ni su semántica de negocio.
 
 **RF-13.** CORE debe mantener una identidad técnica inmutable por tenant (UUID v7), separada de las membresías y roles dentro del tenant. (requerimiento §2.1, ADR-0005)

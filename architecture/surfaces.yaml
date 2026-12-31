@@ -35,6 +35,9 @@ surfaces:
     source: backend/business-runtime/src/http.rs
     routes:
       - "GET /health"
+      - "GET,POST /verify-email"
+      - "GET,POST /reset-password"
+      - "GET /auth-links.js"
       - "POST /v1/auth/register"
       - "POST /v1/auth/login"
       - "POST /v1/auth/verify-email"

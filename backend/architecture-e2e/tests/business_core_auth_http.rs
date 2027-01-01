@@ -10,7 +10,7 @@ use ensambria_business_runtime::http::{ApiState, router};
 use ensambria_core::{
     core_migrations::run_core_migrations_from_path,
     identity_authentication::{
-        crypto::secret_encryption::Aes256GcmSecretProtector,
+        crypto::{secret_encryption::Aes256GcmSecretProtector, totp::TotpSecret},
         grpc::CoreIdentityAuthenticationGrpc,
         service::{AuthenticationService, EmailDelivery, EmailDeliveryError, EmailMessage},
     },
@@ -486,7 +486,7 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
     }
 
     let bearer_headers = [("Authorization", format!("Bearer {login_access_token}"))];
-    let bearer_check = http_request(
+    let enrollment_response = http_request(
         http_address,
         "POST",
         "/v1/auth/mfa/enrollment/begin",
@@ -495,7 +495,117 @@ async fn recovery_form_and_login_preserve_password_bytes_across_business_core_bo
         &json_body(serde_json::json!({ "current_password": replacement_password })),
     )
     .await;
-    assert_http_status(&bearer_check, 200, "Bearer-authenticated endpoint");
+    assert_http_status(&enrollment_response, 200, "HTTP TOTP enrollment begin");
+
+    let enrollment_payload = serde_json::from_slice::<serde_json::Value>(&enrollment_response.body)
+        .expect("TOTP enrollment response must be valid JSON");
+    assert_eq!(
+        enrollment_payload
+            .get("status")
+            .and_then(serde_json::Value::as_str),
+        Some("pending"),
+        "TOTP enrollment must remain pending until a valid code is confirmed"
+    );
+    let enrollment_uri = enrollment_payload
+        .get("otpauth_uri")
+        .and_then(serde_json::Value::as_str)
+        .expect("TOTP enrollment must return an otpauth URI");
+    let encoded_secret = enrollment_uri
+        .split("secret=")
+        .nth(1)
+        .and_then(|value| value.split('&').next())
+        .expect("otpauth URI must contain its TOTP secret");
+    let totp_secret = TotpSecret::from_base32(encoded_secret)
+        .expect("HTTP TOTP enrollment secret must be valid base32");
+    let current_step = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock must be after the Unix epoch")
+        .as_secs()
+        / 30;
+    let enrollment_code = totp_secret.code_at_step(current_step);
+
+    let enrollment_confirm = http_request(
+        http_address,
+        "POST",
+        "/v1/auth/mfa/enrollment/confirm",
+        Some("application/json"),
+        &bearer_headers,
+        &json_body(serde_json::json!({
+            "current_password": replacement_password,
+            "code": enrollment_code
+        })),
+    )
+    .await;
+    assert_http_status(
+        &enrollment_confirm,
+        200,
+        "HTTP TOTP enrollment confirmation",
+    );
+    let confirmation_payload =
+        serde_json::from_slice::<serde_json::Value>(&enrollment_confirm.body)
+            .expect("TOTP confirmation response must be valid JSON");
+    assert_eq!(
+        confirmation_payload
+            .get("status")
+            .and_then(serde_json::Value::as_str),
+        Some("enabled"),
+        "MFA must become enabled only after TOTP confirmation"
+    );
+    let recovery_codes = confirmation_payload
+        .get("recovery_codes")
+        .and_then(serde_json::Value::as_array)
+        .expect("MFA confirmation must return one-time recovery codes");
+    assert_eq!(recovery_codes.len(), 10);
+
+    let mfa_login = http_request(
+        http_address,
+        "POST",
+        "/v1/auth/login",
+        Some("application/json"),
+        &[],
+        &json_body(serde_json::json!({
+            "email": email,
+            "password": replacement_password
+        })),
+    )
+    .await;
+    assert_http_status(&mfa_login, 202, "HTTP login requiring MFA");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&mfa_login.body)
+            .expect("MFA login response must be valid JSON")
+            .get("status")
+            .and_then(serde_json::Value::as_str),
+        Some("mfa_required"),
+        "password authentication must not create a session before the second factor"
+    );
+    let challenge_token = response_token(&mfa_login.body, "challenge_token");
+    let challenge_code = totp_secret.code_at_step(current_step + 1);
+    let mfa_challenge = http_request(
+        http_address,
+        "POST",
+        "/v1/auth/mfa/challenge",
+        Some("application/json"),
+        &[],
+        &json_body(serde_json::json!({
+            "challenge_token": challenge_token,
+            "factor": challenge_code
+        })),
+    )
+    .await;
+    assert_http_status(&mfa_challenge, 200, "HTTP TOTP challenge");
+    let mfa_access_token = response_token(&mfa_challenge.body, "access_token");
+
+    let mfa_headers = [("Authorization", format!("Bearer {mfa_access_token}"))];
+    let mfa_disable = http_request(
+        http_address,
+        "POST",
+        "/v1/auth/mfa/disable",
+        Some("application/json"),
+        &mfa_headers,
+        &json_body(serde_json::json!({ "current_password": replacement_password })),
+    )
+    .await;
+    assert_http_status(&mfa_disable, 200, "HTTP MFA disable");
 
     let rotated_response = http_request(
         http_address,
